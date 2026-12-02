@@ -570,7 +570,8 @@ fn opens_pck_formats_2_through_4_and_exports_original_assets() -> Result<()> {
             .unwrap()
             .contains(&format!("Godot 4.7.2 · PCK format {version} · 3 mục")));
         let picture = assets.iter().find(|a| a.format == "PNG").unwrap();
-        assert_eq!(picture.origin.source_path(), pack.canonicalize()?);
+        // App dùng dunce nên đường dẫn Windows không có tiền tố \\?\.
+        assert_eq!(picture.origin.source_path(), dunce::canonicalize(&pack)?);
         assert!(picture.origin.display().ends_with("res://ảnh/màu.png"));
         assert_eq!(source::bytes(picture, 1024 * 1024)?, image);
         assert_eq!(
