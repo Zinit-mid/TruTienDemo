@@ -4,7 +4,10 @@ use game_asset_studio::model::{
 };
 use glow::HasContext as _;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static FRAME_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
 pub struct Camera {
@@ -46,6 +49,8 @@ impl Camera {
 struct DrawKey {
     material: Option<usize>,
     textured: bool,
+    /// Đoạn thẳng của khung lưới thay vì tam giác.
+    lines: bool,
 }
 
 struct Batch {
@@ -54,25 +59,69 @@ struct Batch {
     count: i32,
 }
 
+/// Dữ liệu đỉnh đã sẵn sàng cho GPU. Mỗi khung có `id` riêng để bộ vẽ chỉ tải lại
+/// bộ đệm khi nội dung thay đổi.
 pub struct Frame {
+    id: u64,
     bytes: Vec<u8>,
     batches: Vec<Batch>,
     depth: f32,
 }
 
 impl Frame {
-    pub fn new(surfaces: Vec<Surface>, appearance: &Appearance, camera: Camera) -> Self {
-        let rotate = camera.rotate();
-        let mut frame = Self {
+    fn empty() -> Self {
+        Self {
+            id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
             bytes: Vec::new(),
             batches: Vec::new(),
             depth: 1.0,
+        }
+    }
+
+    /// Khung lưới vẽ bằng GL_LINES, nhẹ hơn nhiều so với vẽ từng đoạn qua egui.
+    pub fn wireframe(lines: &[[[f32; 3]; 2]], camera: Camera) -> Self {
+        let rotate = camera.rotate();
+        let mut frame = Self::empty();
+        let key = DrawKey {
+            material: None,
+            textured: false,
+            lines: true,
         };
+        frame.bytes.reserve(lines.len() * 2 * 36);
+        let start = 0;
+        let mut count = 0;
+        for &[a, b] in lines {
+            let (a, b) = (rotate(a), rotate(b));
+            if !a.iter().chain(&b).all(|v| v.is_finite()) {
+                continue;
+            }
+            for point in [a, b] {
+                frame.depth = frame.depth.max(point[2].abs());
+                frame.bytes.extend(
+                    point
+                        .into_iter()
+                        .chain([0.0; 2])
+                        .chain([1.0; 4])
+                        .flat_map(f32::to_ne_bytes),
+                );
+            }
+            count += 2;
+        }
+        if count > 0 {
+            frame.batches.push(Batch { key, start, count });
+        }
+        frame
+    }
+
+    pub fn new(surfaces: Vec<Surface>, appearance: &Appearance, camera: Camera) -> Self {
+        let rotate = camera.rotate();
+        let mut frame = Self::empty();
         let mut transparent = Vec::new();
         for surface in surfaces {
             let key = DrawKey {
                 material: surface.material,
                 textured: surface.textured,
+                lines: false,
             };
             let blend = appearance.material(surface.material).alpha_mode == AlphaMode::Blend;
             for &[mut a, mut b, mut c] in surface.vertices.as_chunks::<3>().0 {
@@ -131,6 +180,7 @@ pub struct Renderer {
     white: glow::Texture,
     textures: HashMap<usize, glow::Texture>,
     preview_serial: Option<u64>,
+    uploaded: Option<u64>,
 }
 
 struct Uniforms {
@@ -210,6 +260,7 @@ impl Renderer {
                 white,
                 textures: HashMap::new(),
                 preview_serial: None,
+                uploaded: None,
             })
         }
     }
@@ -271,12 +322,28 @@ impl Renderer {
             gl.use_program(Some(self.program));
             gl.bind_vertex_array(Some(self.array));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &frame.bytes, glow::STREAM_DRAW);
+            if self.uploaded != Some(frame.id) {
+                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &frame.bytes, glow::DYNAMIC_DRAW);
+                self.uploaded = Some(frame.id);
+            }
             let u = &self.uniforms;
             gl.uniform_2_f32(u.scale.as_ref(), scale[0], scale[1]);
             gl.uniform_1_f32(u.depth.as_ref(), frame.depth.recip() * 0.98);
             gl.uniform_1_i32(u.image.as_ref(), 0);
             for batch in &frame.batches {
+                if batch.key.lines {
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.white));
+                    gl.disable(glow::CULL_FACE);
+                    gl.disable(glow::BLEND);
+                    gl.disable(glow::DEPTH_TEST);
+                    gl.uniform_4_f32_slice(u.color.as_ref(), &LINE_COLOR);
+                    gl.uniform_3_f32_slice(u.emissive.as_ref(), &[0.0; 3]);
+                    gl.uniform_1_i32(u.mode.as_ref(), 0);
+                    gl.uniform_1_i32(u.unlit.as_ref(), 1);
+                    gl.draw_arrays(glow::LINES, batch.start, batch.count);
+                    gl.enable(glow::DEPTH_TEST);
+                    continue;
+                }
                 let material = appearance.material(batch.key.material);
                 let texture = if batch.key.textured {
                     material.texture.and_then(|id| {
@@ -329,13 +396,16 @@ impl Renderer {
     }
 }
 
+/// Màu khung lưới (ACCENT của giao diện) ở không gian tuyến tính.
+const LINE_COLOR: [f32; 4] = [0.105, 0.723, 0.468, 1.0];
+
 pub fn paint(
     painter: &egui::Painter,
     rect: egui::Rect,
     renderer: Arc<Mutex<Renderer>>,
     serial: u64,
     appearance: Arc<Appearance>,
-    frame: Frame,
+    frame: Arc<Frame>,
     camera: Camera,
 ) {
     let scale = camera.scale(rect) * 2.0;

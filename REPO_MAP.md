@@ -4,9 +4,9 @@
 |---|---|
 | src/main.rs | Điểm khởi động eframe, biểu tượng và vị trí dữ liệu |
 | src/studio.rs | Studio, View, Preview, Worker, bộ lọc, timeline và chủ đề |
-| src/source.rs | detect, scan, read, bytes, copy_and_hash |
-| src/catalog.rs | Asset, Group, Origin, database, preferences, backup |
-| src/jobs.rs | Job, Control, execute, export, sprites |
+| src/source.rs | detect, scan, Archives, read, bytes, copy_and_hash |
+| src/catalog.rs | Asset, Group, Origin, asset_id, database, migrate, remove_unseen, remove_missing, backup |
+| src/jobs.rs | Job, Control, execute, export, export_dependency, sprites |
 | src/media.rs | decode, Format, Grid, Frame |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/model/appearance.rs | Vật liệu, sampler và giải mã texture màu gốc |

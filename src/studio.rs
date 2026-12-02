@@ -1,7 +1,7 @@
 use crate::model_view::{self, Camera, Renderer};
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
-    catalog::{self, Asset, Group, Origin},
+    catalog::{self, byte_label, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
     media::{self, Format, Grid},
     model, source,
@@ -105,12 +105,39 @@ enum Preview {
 
 type PreviewEvent = (u64, Result<Option<Loaded>, String>);
 
+/// Khóa của khung 3D đã dựng. Khi không đổi, app dùng lại dữ liệu đỉnh và GPU không
+/// phải nhận lại bộ đệm.
+#[derive(Clone, Copy, PartialEq)]
+struct ViewKey {
+    serial: u64,
+    clip: Option<usize>,
+    seconds: u32,
+    bones: bool,
+    solid: bool,
+    pitch: u32,
+    yaw: u32,
+}
+
+struct ViewCache {
+    key: ViewKey,
+    frame: Option<Arc<model_view::Frame>>,
+    lines: Vec<[[f32; 3]; 2]>,
+    bones: Vec<[[f32; 3]; 2]>,
+}
+
 pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
+    /// Chuỗi tìm kiếm chữ thường của từng tài nguyên, cùng thứ tự với `assets`.
+    search: Vec<String>,
+    /// Sở thích chưa ghi được vì thư viện đang bận. Ghi lại ở các khung sau.
+    unsaved: HashMap<String, (bool, Option<Group>)>,
+    last_retry: Instant,
+    source_missing: bool,
+    view_cache: Option<ViewCache>,
     view: View,
     visible: Vec<usize>,
     rebuild: bool,
@@ -154,7 +181,10 @@ impl Studio {
                 .open(dir.join("studio.lock"))?;
             lock.try_lock()
                 .map_err(|_| anyhow::anyhow!("Thư viện đang được sử dụng bởi một cửa sổ khác"))?;
-            Ok((catalog::database(&db_path)?, lock))
+            let db = catalog::database(&db_path)?;
+            // Luồng giao diện không chờ lâu khi tác vụ nền đang ghi.
+            db.busy_timeout(Duration::from_millis(250))?;
+            Ok((db, lock))
         })();
         let (db, instance, startup_error) = match result {
             Ok((connection, lock)) => (Some(connection), Some(lock), None),
@@ -167,7 +197,11 @@ impl Studio {
         let mut suspended = None;
         if let Some(connection) = &db {
             let loaded = (|| -> anyhow::Result<()> {
-                assets = catalog::assets(connection)?;
+                let (loaded, skipped) = catalog::load_assets(connection)?;
+                assets = loaded;
+                if skipped > 0 {
+                    message = format!("Đã bỏ qua {skipped} mục hỏng trong thư viện");
+                }
                 settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
                 summary = catalog::get_state(connection, jobs::LAST_RUN)?;
                 suspended = catalog::get_state(connection, jobs::PENDING)?;
@@ -179,12 +213,18 @@ impl Studio {
         }
         apply_theme(ctx, &settings);
         let (preview_tx, preview_rx) = mpsc::channel();
+        let search = assets.iter().map(search_key).collect();
         Self {
             db,
             db_path,
             _instance: instance,
             startup_error,
             assets,
+            search,
+            unsaved: HashMap::new(),
+            last_retry: Instant::now(),
+            source_missing: false,
+            view_cache: None,
             view: View::All,
             visible: Vec::new(),
             rebuild: true,
@@ -220,6 +260,51 @@ impl Studio {
 
     pub fn open_inputs(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
         self.select_roots(roots, ctx);
+    }
+
+    fn set_assets(&mut self, mut assets: Vec<Asset>) {
+        for asset in &mut assets {
+            if let Some(&(favorite, group)) = self.unsaved.get(&asset.id) {
+                asset.favorite = favorite;
+                asset.custom_group = group;
+            }
+        }
+        self.search = assets.iter().map(search_key).collect();
+        self.assets = assets;
+        self.rebuild = true;
+    }
+
+    /// Ghi các sở thích còn chờ. Lỗi "đang bận" để lại cho lần thử sau.
+    fn save_preferences(&mut self) {
+        let Some(db) = &self.db else {
+            return;
+        };
+        self.last_retry = Instant::now();
+        let mut failure = None;
+        self.unsaved.retain(|id, &mut (favorite, group)| {
+            match catalog::set_preferences(db, id, favorite, group) {
+                Ok(()) => false,
+                Err(error) => {
+                    failure = Some(error);
+                    true
+                }
+            }
+        });
+        if let Some(error) = failure {
+            let busy = error
+                .downcast_ref::<rusqlite::Error>()
+                .and_then(rusqlite::Error::sqlite_error_code)
+                .is_some_and(|code| {
+                    matches!(
+                        code,
+                        rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                    )
+                });
+            if !busy {
+                self.unsaved.clear();
+                self.message = format!("Không lưu được phân loại: {error:#}");
+            }
+        }
     }
 
     fn set_view(&mut self, view: View) {
@@ -311,19 +396,30 @@ impl Studio {
                     }
                 }
             }
+            self.save_preferences();
             if let Some(db) = &self.db {
                 let focused_id = self.focused.map(|i| self.assets[i].id.clone());
-                match catalog::assets(db) {
-                    Ok(assets) => {
-                        self.assets = assets;
+                match catalog::load_assets(db) {
+                    Ok((assets, skipped)) => {
+                        self.set_assets(assets);
+                        if skipped > 0 {
+                            self.message = format!("Đã bỏ qua {skipped} mục hỏng trong thư viện");
+                        }
                         self.focused = focused_id
                             .and_then(|id| self.assets.iter().position(|asset| asset.id == id));
-                        self.rebuild = true;
+                        self.selected
+                            .retain(|id| self.assets.iter().any(|asset| &asset.id == id));
                         self.request_preview();
                     }
                     Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
                 }
             }
+        }
+        if !self.unsaved.is_empty() {
+            if self.last_retry.elapsed() >= Duration::from_millis(500) {
+                self.save_preferences();
+            }
+            ctx.request_repaint_after(Duration::from_millis(500));
         }
         while let Ok((serial, result)) = self.preview_rx.try_recv() {
             self.preview_busy = false;
@@ -337,11 +433,15 @@ impl Studio {
                     gpu_downscaled,
                 })) => Preview::Picture(Picture {
                     size,
-                    texture: ctx.load_texture(
-                        "asset-preview",
-                        preview,
-                        egui::TextureOptions::NEAREST,
-                    ),
+                    texture: {
+                        // Ảnh nhỏ (thường là pixel art/sprite) giữ điểm ảnh sắc nét.
+                        let options = if size[0].max(size[1]) <= 512 {
+                            egui::TextureOptions::NEAREST
+                        } else {
+                            egui::TextureOptions::LINEAR
+                        };
+                        ctx.load_texture("asset-preview", preview, options)
+                    },
                     gpu_downscaled,
                 }),
                 Ok(Some(Loaded::Model(model))) => Preview::Model(model),
@@ -371,6 +471,11 @@ impl Studio {
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
+        self.view_cache = None;
+        // Kiểm tra đĩa một lần khi đổi mục, không kiểm tra mỗi khung hình.
+        self.source_missing = self
+            .focused
+            .is_some_and(|index| !self.assets[index].origin.path().is_file());
         self.photo = if let Some(index) = self.focused {
             self.waiting_preview = Some((self.serial, self.assets[index].clone()));
             Preview::Loading
@@ -422,9 +527,7 @@ impl Studio {
                     return None;
                 }
                 if !words.is_empty() {
-                    let content =
-                        format!("{} {} {}", asset.name, asset.format, asset.origin.display())
-                            .to_lowercase();
+                    let content = &self.search[index];
                     if !words.iter().all(|word| content.contains(word)) {
                         return None;
                     }
@@ -1006,9 +1109,14 @@ impl Studio {
                                     ui.checkbox(&mut self.solid_model, "Hiện vật liệu và texture");
                                 }
                                 show_model(
-                                    ui, model, &self.motion, &mut self.camera,
-                                    self.model_renderer.as_ref().ok().filter(|_| self.solid_model),
+                                    ui,
+                                    model,
+                                    &self.motion,
+                                    &mut self.camera,
+                                    self.model_renderer.as_ref().ok(),
+                                    self.solid_model,
                                     self.serial,
+                                    &mut self.view_cache,
                                 );
                                 if let Some(notice) = &model.notice {
                                     ui.label(notice);
@@ -1039,9 +1147,7 @@ impl Studio {
                             ui.monospace(sha);
                         }
                         ui.label(self.assets[i].origin.display());
-                        let (Origin::File(path) | Origin::Zip { archive: path, .. }) =
-                            &self.assets[i].origin;
-                        if !path.is_file() {
+                        if self.source_missing {
                             ui.colored_label(
                                 ui.visuals().warn_fg_color,
                                 "Đường dẫn nguồn hiện không có tệp.",
@@ -1066,11 +1172,11 @@ impl Studio {
                                 }
                             });
                         if changed {
-                            if let Some(db) = &self.db {
-                                if let Err(error) = catalog::preferences(db, asset) {
-                                    self.message = format!("Không lưu được phân loại: {error:#}");
-                                }
-                            }
+                            self.unsaved.insert(
+                                asset.id.clone(),
+                                (asset.favorite, asset.custom_group),
+                            );
+                            self.save_preferences();
                             self.rebuild = true;
                         }
                     });
@@ -1119,13 +1225,13 @@ impl Studio {
                     .changed();
                 ui.horizontal(|ui| {
                     ui.label("Tỷ lệ giao diện");
-                    changed |= ui
-                        .add(
-                            egui::Slider::new(&mut self.settings.scale, 0.85..=1.4)
-                                .step_by(0.05)
-                                .fixed_decimals(2),
-                        )
-                        .changed();
+                    let slider = ui.add(
+                        egui::Slider::new(&mut self.settings.scale, 0.85..=1.4)
+                            .step_by(0.05)
+                            .fixed_decimals(2),
+                    );
+                    // Chỉ áp dụng và lưu khi thả chuột, tránh nhảy bố cục và ghi DB liên tục.
+                    changed |= slider.drag_stopped() || (slider.changed() && !slider.dragged());
                 });
                 if changed {
                     self.save_settings(ctx);
@@ -1137,17 +1243,21 @@ impl Studio {
                     .add_enabled(self.ready(), egui::Button::new("Sao lưu thư viện"))
                     .clicked()
                 {
-                    if let (Some(db), Some(destination)) = (
-                        &self.db,
-                        rfd::FileDialog::new()
-                            .set_title("Chọn thư mục sao lưu")
-                            .pick_folder(),
-                    ) {
-                        self.message = match catalog::backup(db, &destination) {
-                            Ok(path) => format!("Đã sao lưu tới {}", path.display()),
-                            Err(error) => format!("Sao lưu thất bại: {error:#}"),
-                        };
+                    if let Some(destination) = rfd::FileDialog::new()
+                        .set_title("Chọn thư mục sao lưu")
+                        .pick_folder()
+                    {
+                        self.start(Job::Backup { destination }, ctx);
                     }
+                }
+                if ui
+                    .add_enabled(self.ready(), egui::Button::new("Dọn mục mất nguồn"))
+                    .on_hover_text(
+                        "Xóa khỏi thư viện các mục mà tệp hoặc gói ZIP không còn trên đĩa",
+                    )
+                    .clicked()
+                {
+                    self.start(Job::Prune, ctx);
                 }
                 ui.separator();
                 ui.label(format!("Phiên bản {}", env!("CARGO_PKG_VERSION")));
@@ -1409,30 +1519,20 @@ impl MotionPlayer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_model(
     ui: &mut egui::Ui,
     model: &model::Model,
     motion: &MotionPlayer,
     camera: &mut Camera,
     renderer: Option<&Arc<std::sync::Mutex<Renderer>>>,
+    solid: bool,
     serial: u64,
+    cache: &mut Option<ViewCache>,
 ) {
     if model.lines.is_empty() && !model.has_skeleton() {
         return;
     }
-    let mut pose = if renderer.is_some() {
-        model.surface_pose(motion.clip, motion.seconds, motion.show_bones)
-    } else if motion.clip.is_some() || motion.show_bones {
-        model.pose(motion.clip, motion.seconds, motion.show_bones)
-    } else {
-        model::Pose::default()
-    };
-    let lines = if renderer.is_none() && motion.clip.is_none() && !motion.show_bones {
-        model.lines.as_slice()
-    } else {
-        pose.lines.as_slice()
-    };
-    let bones = pose.bones.as_slice();
     ui.label("Kéo để xoay · Lăn chuột để thu phóng");
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 275.0), Sense::drag());
@@ -1451,6 +1551,45 @@ fn show_model(
     if ui.small_button("Đặt lại góc nhìn").clicked() {
         *camera = Camera::default();
     }
+    let key = ViewKey {
+        serial,
+        clip: motion.clip,
+        seconds: motion.seconds.to_bits(),
+        bones: motion.show_bones,
+        solid: solid && renderer.is_some(),
+        pitch: camera.pitch.to_bits(),
+        yaw: camera.yaw.to_bits(),
+    };
+    if cache.as_ref().is_none_or(|cached| cached.key != key) {
+        let posed = motion.clip.is_some() || motion.show_bones;
+        let (frame, lines, bones) = if key.solid {
+            let mut pose = model.surface_pose(motion.clip, motion.seconds, motion.show_bones);
+            let surfaces = std::mem::take(&mut pose.surfaces);
+            let frame = model_view::Frame::new(surfaces, &model.appearance, *camera);
+            (Some(Arc::new(frame)), Vec::new(), pose.bones)
+        } else {
+            let pose = posed.then(|| model.pose(motion.clip, motion.seconds, motion.show_bones));
+            let (lines, bones) = match pose {
+                Some(pose) => (pose.lines, pose.bones),
+                None => (model.lines.clone(), Vec::new()),
+            };
+            if renderer.is_some() {
+                let frame = model_view::Frame::wireframe(&lines, *camera);
+                (Some(Arc::new(frame)), Vec::new(), bones)
+            } else {
+                (None, lines, bones)
+            }
+        };
+        *cache = Some(ViewCache {
+            key,
+            frame,
+            lines,
+            bones,
+        });
+    }
+    let Some(cached) = cache.as_ref() else {
+        return;
+    };
     let rotate = camera.rotate();
     let scale = camera.scale(rect);
     let project = |point: [f32; 3]| {
@@ -1467,27 +1606,30 @@ fn show_model(
         [rect.center_top(), rect.center_bottom()],
         Stroke::new(1.0_f32, OUTLINE),
     );
-    if let Some(renderer) = renderer {
-        let surfaces = std::mem::take(&mut pose.surfaces);
-        let frame = model_view::Frame::new(surfaces, &model.appearance, *camera);
+    if let (Some(renderer), Some(frame)) = (renderer, &cached.frame) {
         model_view::paint(
             &paint,
             rect,
             Arc::clone(renderer),
             serial,
             Arc::clone(&model.appearance),
-            frame,
+            Arc::clone(frame),
             *camera,
         );
     }
-    for &[a, b] in lines {
+    // Chỉ dùng khi không có OpenGL.
+    for &[a, b] in &cached.lines {
         paint.line_segment([project(a), project(b)], Stroke::new(1.0_f32, ACCENT));
     }
     let bone_color = Color32::from_rgb(255, 192, 103);
-    for &[a, b] in bones {
+    for &[a, b] in &cached.bones {
         paint.line_segment([project(a), project(b)], Stroke::new(2.0_f32, bone_color));
         paint.circle_filled(project(b), 3.0, bone_color);
     }
+}
+
+fn search_key(asset: &Asset) -> String {
+    format!("{} {} {}", asset.name, asset.format, asset.origin.display()).to_lowercase()
 }
 
 fn install_font(ctx: &egui::Context) {
@@ -1557,17 +1699,4 @@ fn apply_theme(ctx: &egui::Context, settings: &Settings) {
         .insert(egui::TextStyle::Button, FontId::proportional(14.5));
     ctx.set_style(style);
     ctx.set_zoom_factor(settings.scale.clamp(0.85, 1.4));
-}
-
-fn byte_label(bytes: u64) -> String {
-    const MIB: f64 = 1024.0 * 1024.0;
-    if bytes >= 1024 * 1024 * 1024 {
-        format!("{:.1} GiB", bytes as f64 / (1024.0 * MIB))
-    } else if bytes >= 1024 * 1024 {
-        format!("{:.1} MiB", bytes as f64 / MIB)
-    } else if bytes >= 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{bytes} B")
-    }
 }

@@ -18,13 +18,14 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Toolchain
         shell: pwsh
+        # Phiên bản Rust cố định trong rust-toolchain.toml để bản build tái lập được.
         run: |
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          rustup toolchain install
+          rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint
@@ -43,9 +44,21 @@ jobs:
           Copy-Item README.md,FEATURES.md,DEPENDENCIES.md dist/
           $hash = (Get-FileHash dist/Game-Asset-Studio.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Game-Asset-Studio.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Game-Asset-Studio-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  msrv:
+    # Kiểm tra rust-version khai báo trong Cargo.toml vẫn build được.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Toolchain 1.89
+        run: rustup toolchain install 1.89.0 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Check
+        run: cargo +1.89.0 check --workspace --all-targets --locked

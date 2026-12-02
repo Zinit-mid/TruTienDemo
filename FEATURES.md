@@ -1,4 +1,4 @@
-# Phạm vi v0.3
+# Phạm vi v0.3.1
 
 | Loại | Nhận diện / liệt kê | Xem trước | Xuất |
 |---|---|---|---|
@@ -6,12 +6,12 @@
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
 | Sprite lưới đều | Người dùng nhập số hàng/cột | Phát lặp, FPS, timeline, từng khung | PNG và JSON có pivot, alpha, khung bao, thời gian |
-| GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
+| GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc. Mô hình có tệp phụ được xuất vào thư mục riêng kèm .bin và texture theo đường dẫn tương đối. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |
 | UnityFS, Godot PCK, Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 
-Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapixel. ZIP bỏ qua liên kết tượng trưng, đường dẫn vượt gói, mục vượt 4 GiB hoặc tỷ lệ giải nén bất thường. Các gói lồng nhau được liệt kê như tệp. Phần xem 3D dựng tối đa 13.333 tam giác. OpenGL hiển thị màu gốc của vật liệu, màu đỉnh, UV, bộ lọc texture, bề mặt hai mặt, vật liệu unlit và các chế độ alpha OPAQUE/MASK/BLEND với sắp xếp trong suốt theo độ sâu tam giác. Có thể chuyển sang khung lưới. Bộ phát dùng LINEAR, STEP và CUBICSPLINE cho các kênh di chuyển, xoay và tỷ lệ. Texture PNG/JPEG có thể nằm trong GLB, data URI hoặc tệp tương đối trong thư mục hoặc ZIP. Một texture tối đa 4.096 px mỗi chiều và 24 MiB khi nén. Khung xem dùng đèn đơn giản và chưa tính đủ PBR, normal map, metallic/roughness, texture phát sáng hoặc morph target. Kết quả xuất mô hình có texture hoặc buffer ngoài cần mang các tệp phụ theo đường dẫn tham chiếu.
+Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapixel. ZIP bỏ qua liên kết tượng trưng, đường dẫn vượt gói, mục vượt 4 GiB hoặc tỷ lệ giải nén bất thường. Các gói lồng nhau được liệt kê như tệp. Phần xem 3D dựng tối đa 13.333 tam giác. OpenGL hiển thị màu gốc của vật liệu, màu đỉnh, UV, bộ lọc texture, bề mặt hai mặt, vật liệu unlit và các chế độ alpha OPAQUE/MASK/BLEND với sắp xếp trong suốt theo độ sâu tam giác. Có thể chuyển sang khung lưới. Bộ phát dùng LINEAR, STEP và CUBICSPLINE cho các kênh di chuyển, xoay và tỷ lệ. Texture PNG/JPEG có thể nằm trong GLB, data URI hoặc tệp tương đối trong thư mục hoặc ZIP. Một texture tối đa 4.096 px mỗi chiều và 24 MiB khi nén. Khung xem dùng đèn đơn giản và chưa tính đủ PBR, normal map, metallic/roughness, texture phát sáng hoặc morph target. Khi xuất mô hình có texture hoặc buffer ngoài, app chép các tệp phụ theo đường dẫn tham chiếu. Tệp phụ thiếu được ghi lỗi trong manifest.
 
 Các phần còn thiếu gồm adapter Unity/Unreal/Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.

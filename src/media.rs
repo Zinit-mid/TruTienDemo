@@ -7,7 +7,11 @@ use std::io::{BufWriter, Cursor, Seek, Write};
 const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
-    let data = source::bytes(asset, READ_LIMIT)?;
+    decode_with(asset, &mut source::Archives::default())
+}
+
+pub fn decode_with(asset: &Asset, archives: &mut source::Archives) -> Result<RgbaImage> {
+    let data = source::bytes_with(asset, READ_LIMIT, archives)?;
     let reader = || -> Result<_> {
         let cursor = Cursor::new(data.as_slice());
         let mut reader = if asset.format == "TGA" {
