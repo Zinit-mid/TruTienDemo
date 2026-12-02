@@ -1394,6 +1394,8 @@ impl MotionPlayer {
         if ui
             .add(
                 egui::Slider::new(&mut self.seconds, 0.0..=clip.duration)
+                    // Rounding on passive redraw would report a change and stop playback.
+                    .clamping(egui::SliderClamping::Edits)
                     .suffix(" s")
                     .fixed_decimals(2),
             )
