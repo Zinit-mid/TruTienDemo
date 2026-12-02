@@ -4,7 +4,7 @@ use crate::{
 };
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::Engine as _;
-use gltf::{buffer, mesh::Mode};
+use gltf::buffer;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Component, Path};
@@ -12,24 +12,30 @@ use zip::ZipArchive;
 
 const ASSET_LIMIT: u64 = 128 * 1024 * 1024;
 const BUFFER_LIMIT: u64 = 192 * 1024 * 1024;
-const SEGMENT_LIMIT: usize = 40_000;
+mod motion;
+pub use motion::{Clip, Pose};
 
 pub struct Model {
     pub information: Value,
     pub lines: Vec<[[f32; 3]; 2]>,
     pub notice: Option<String>,
+    scene: Option<Box<motion::Scene>>,
 }
 
 pub fn preview(asset: &Asset) -> Result<Model> {
     let input = source::bytes(asset, ASSET_LIMIT)?;
     let gltf = gltf::Gltf::from_slice(&input).context("glTF không hợp lệ")?;
     let info = information(&gltf.document);
-    let (lines, notice) = match geometry(asset, &gltf) {
-        Ok((lines, limited)) => (
-            lines,
-            limited.then(|| format!("Xem trước tối đa {SEGMENT_LIMIT} cạnh")),
-        ),
+    let (scene, lines, notice) = match read_buffers(asset, &gltf)
+        .and_then(|buffers| motion::Scene::read(&gltf.document, &buffers))
+    {
+        Ok(scene) => {
+            let lines = scene.pose(None, 0.0, false).lines;
+            let notice = scene.notice();
+            (Some(Box::new(scene)), lines, notice)
+        }
         Err(error) => (
+            None,
             Vec::new(),
             Some(format!("Không dựng được lưới 3D: {error:#}")),
         ),
@@ -38,7 +44,28 @@ pub fn preview(asset: &Asset) -> Result<Model> {
         information: info,
         lines,
         notice,
+        scene,
     })
+}
+
+impl Model {
+    pub fn clips(&self) -> &[Clip] {
+        self.scene
+            .as_ref()
+            .map_or(&[], |scene| scene.clips.as_slice())
+    }
+
+    pub fn has_skeleton(&self) -> bool {
+        self.scene
+            .as_ref()
+            .is_some_and(|scene| scene.has_skeleton())
+    }
+
+    pub fn pose(&self, clip: Option<usize>, seconds: f32, bones: bool) -> Pose {
+        self.scene
+            .as_ref()
+            .map_or_else(Pose::default, |scene| scene.pose(clip, seconds, bones))
+    }
 }
 
 pub fn inspect(asset: &Asset) -> Result<Value> {
@@ -78,7 +105,7 @@ fn information(document: &gltf::Document) -> Value {
     })
 }
 
-fn geometry(asset: &Asset, gltf: &gltf::Gltf) -> Result<(Vec<[[f32; 3]; 2]>, bool)> {
+fn read_buffers(asset: &Asset, gltf: &gltf::Gltf) -> Result<Vec<Vec<u8>>> {
     let mut buffers = Vec::new();
     let mut byte_count = 0;
     for buffer in gltf.buffers() {
@@ -98,50 +125,7 @@ fn geometry(asset: &Asset, gltf: &gltf::Gltf) -> Result<(Vec<[[f32; 3]; 2]>, boo
         ensure!(bytes.len() >= buffer.length(), "Bộ đệm glTF thiếu dữ liệu");
         buffers.push(bytes);
     }
-    let scene = gltf
-        .default_scene()
-        .or_else(|| gltf.scenes().next())
-        .ok_or_else(|| anyhow!("Không có scene"))?;
-    let mut lines = Vec::new();
-    let mut pending: Vec<_> = scene
-        .nodes()
-        .map(|node| (node, node_transform_identity(), 0_usize))
-        .collect();
-    while let Some((node, parent, depth)) = pending.pop() {
-        ensure!(depth < 256, "Cây mô hình lồng quá sâu");
-        let world = compose(parent, node.transform().matrix());
-        if let Some(mesh) = node.mesh() {
-            for primitive in mesh.primitives() {
-                if primitive.mode() != Mode::Triangles {
-                    continue;
-                }
-                let reader = primitive.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-                let Some(positions) = reader.read_positions() else {
-                    continue;
-                };
-                let positions: Vec<_> = positions.map(|p| apply(world, p)).collect();
-                let mut indices: Box<dyn Iterator<Item = u32>> = match reader.read_indices() {
-                    Some(values) => Box::new(values.into_u32()),
-                    None => Box::new(0..positions.len() as u32),
-                };
-                while let (Some(a), Some(b), Some(c)) =
-                    (indices.next(), indices.next(), indices.next())
-                {
-                    if lines.len() + 3 > SEGMENT_LIMIT {
-                        return Ok((normalize(lines), true));
-                    }
-                    let vertices = [a, b, c].map(|i| positions.get(i as usize).copied());
-                    if let [Some(a), Some(b), Some(c)] = vertices {
-                        if a.into_iter().chain(b).chain(c).all(f32::is_finite) {
-                            lines.extend([[a, b], [b, c], [c, a]]);
-                        }
-                    }
-                }
-            }
-        }
-        pending.extend(node.children().map(|child| (child, world, depth + 1)));
-    }
-    Ok((normalize(lines), false))
+    Ok(buffers)
 }
 
 fn read_buffer(asset: &Asset, uri: &str, expected: usize) -> Result<Vec<u8>> {
@@ -217,42 +201,4 @@ fn read_buffer(asset: &Asset, uri: &str, expected: usize) -> Result<Vec<u8>> {
             source::bytes(&dependency, expected as u64)
         }
     }
-}
-
-fn node_transform_identity() -> [[f32; 4]; 4] {
-    std::array::from_fn(|column| std::array::from_fn(|row| if column == row { 1.0 } else { 0.0 }))
-}
-
-fn compose(left: [[f32; 4]; 4], right: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    std::array::from_fn(|column| {
-        std::array::from_fn(|row| (0..4).map(|i| left[i][row] * right[column][i]).sum())
-    })
-}
-
-fn apply(matrix: [[f32; 4]; 4], p: [f32; 3]) -> [f32; 3] {
-    std::array::from_fn(|row| matrix[3][row] + (0..3).map(|i| matrix[i][row] * p[i]).sum::<f32>())
-}
-
-fn normalize(mut lines: Vec<[[f32; 3]; 2]>) -> Vec<[[f32; 3]; 2]> {
-    if lines.is_empty() {
-        return lines;
-    }
-    let mut min = [f32::INFINITY; 3];
-    let mut max = [f32::NEG_INFINITY; 3];
-    for p in lines.iter().flatten() {
-        for i in 0..3 {
-            min[i] = min[i].min(p[i]);
-            max[i] = max[i].max(p[i]);
-        }
-    }
-    let extent = (0..3)
-        .map(|i| f64::from(max[i]) - f64::from(min[i]))
-        .fold(1.0e-9, f64::max);
-    for p in lines.iter_mut().flatten() {
-        for i in 0..3 {
-            let center = (f64::from(max[i]) + f64::from(min[i])) * 0.5;
-            p[i] = ((f64::from(p[i]) - center) / extent) as f32;
-        }
-    }
-    lines
 }

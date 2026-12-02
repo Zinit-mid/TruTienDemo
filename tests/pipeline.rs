@@ -298,3 +298,80 @@ fn same_size_source_change_invalidates_catalog_hash() -> Result<()> {
     assert_eq!(source::bytes(&refreshed[0], 1024)?, b"def");
     Ok(())
 }
+
+#[path = "fixture/rig.rs"]
+mod rig_fixture;
+
+#[test]
+fn samples_skinned_poses_and_reimports_original_animation_clips() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("rig.glb");
+    let original = rig_fixture::glb();
+    fs::write(&path, &original)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let preview = model::preview(&assets[0])?;
+    assert_eq!(preview.notice, None);
+    assert!(preview.has_skeleton());
+    assert_eq!(
+        preview
+            .clips()
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Lift", "Turn", "Stretch", "Ease"]
+    );
+    assert!(preview
+        .clips()
+        .iter()
+        .all(|c| c.playable && c.duration == 2.0));
+    let bind = preview.pose(None, 0.0, true);
+    assert_eq!(bind.bones.len(), 1);
+    let close = |actual: f32, expected: f32| {
+        assert!(
+            (actual - expected).abs() < 1.0e-5,
+            "actual={actual}, expected={expected}"
+        );
+    };
+    assert_eq!(bind.lines[0][0], [-0.5, -0.25, 0.0]);
+    assert_eq!(bind.lines[1][1], [0.5, -0.25, 0.0]);
+    let lift = preview.pose(Some(0), 1.0, true);
+    assert_eq!(lift.lines[0][0], bind.lines[0][0]);
+    close(lift.lines[0][1][1] - bind.lines[0][1][1], 0.25);
+    close(lift.lines[1][1][1] - bind.lines[1][1][1], 0.5);
+    close(lift.bones[0][1][1] - bind.bones[0][1][1], 0.5);
+    let turn = preview.pose(Some(1), 1.0, false);
+    close(turn.lines[1][1][0], std::f32::consts::FRAC_1_SQRT_2 / 2.0);
+    close(
+        turn.lines[1][1][1] - bind.lines[1][1][1],
+        std::f32::consts::FRAC_1_SQRT_2 / 2.0,
+    );
+    assert_eq!(preview.pose(Some(2), 1.99, false).lines, bind.lines);
+    close(preview.pose(Some(2), 2.0, false).lines[1][1][0], 1.5);
+    close(preview.pose(Some(3), 1.0, false).lines[1][1][0], 1.0);
+    assert_eq!(
+        preview.pose(Some(0), 3.0, false).lines,
+        preview.pose(Some(0), 2.0, false).lines
+    );
+    assert_eq!(preview.pose(Some(0), f32::NAN, false).lines, bind.lines);
+    let target = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets,
+            format: Format::Original,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let exported = target.join(manifest["assets"][0]["path"].as_str().unwrap());
+    assert_eq!(fs::read(&exported)?, original);
+    let (returned, _) = scan(vec![exported], &db)?;
+    for asset in &returned {
+        let model = model::preview(asset)?;
+        assert_eq!(model.pose(Some(0), 1.0, true).lines, lift.lines);
+    }
+    Ok(())
+}

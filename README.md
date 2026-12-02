@@ -1,6 +1,6 @@
 # Game Asset Studio
 
-Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Phiên bản đầu tập trung vào tệp rời, ZIP, ảnh 2D và lưới sprite. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
+Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
 
 ## Chạy bản portable
 
@@ -13,6 +13,10 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+### Xem chuyển động 3D
+
+Chọn một tệp GLB/glTF trong thư viện. Trong khung **Xem trước**, chọn tên clip thay cho **Tư thế gốc**, rồi bấm **Phát** hoặc kéo thanh thời gian. Bật **Hiện bộ xương** để đối chiếu khớp với lưới đang biến dạng. Bản Windows kèm tệp **Mau-Chuyen-Dong.glb** có bốn clip để thử.
 
 Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính và tác vụ đang chạy. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Khi khởi động lại, nút **Chạy tiếp** mở lại tác vụ đã lưu. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
 

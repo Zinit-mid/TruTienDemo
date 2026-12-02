@@ -1,4 +1,10 @@
-# Kiểm thử v0.1.0
+# Kiểm thử v0.2.0
+
+- Linux x86_64, Rust stable 1.100.1. Format, Clippy và 7 bài kiểm thử tích hợp đã qua.
+- Fixture GLB kiểm tra hai xương, pha trọng số, inverse bind matrix, nội suy LINEAR, STEP và CUBICSPLINE. Các bài thử so sánh tọa độ đỉnh và khớp tại thời điểm xác định, xác nhận linh hoạt thời gian ngoài khoảng và nhập lại GLB đã xuất với cùng tư thế.
+- Bộ kiểm thử cũ vẫn chạy cho ZIP, chuyển ảnh, sprite, catalog và chống ghi đè.
+
+## Kết quả v0.1.0
 
 Đã chạy cargo fmt, cargo clippy với toàn bộ cảnh báo là lỗi và cargo test --workspace --locked trên Linux x86_64, Rust stable 1.100.1. Cả 6 bài kiểm thử tích hợp đều PASS với fixture tự tạo.
 

@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.2.0
+
+- Chọn clip, phát, tạm dừng, tua, lặp và đổi tốc độ GLB/glTF.
+- Xem lưới biến dạng theo xương và bật lớp hiển thị bộ xương.
+- Kèm GLB mẫu có hai xương và bốn clip.
+
 ## 0.1.0
 
 - Thư viện tài nguyên cục bộ với SQLite, bộ lọc, yêu thích, nhóm thủ công và SHA-256.

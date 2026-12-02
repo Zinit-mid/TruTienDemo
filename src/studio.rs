@@ -123,6 +123,7 @@ pub struct Studio {
     preview_rx: mpsc::Receiver<PreviewEvent>,
     waiting_preview: Option<(u64, Asset)>,
     preview_busy: bool,
+    motion: MotionPlayer,
     yaw: f32,
     pitch: f32,
     zoom: f32,
@@ -196,6 +197,7 @@ impl Studio {
             preview_rx,
             waiting_preview: None,
             preview_busy: false,
+            motion: MotionPlayer::default(),
             yaw: -0.52,
             pitch: 0.30,
             zoom: 1.0,
@@ -361,6 +363,7 @@ impl Studio {
 
     fn request_preview(&mut self) {
         self.serial += 1;
+        self.motion = MotionPlayer::default();
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
@@ -991,9 +994,24 @@ impl Studio {
                                 }
                             }
                             Preview::Model(model) => {
+                                self.motion.controls(ui, model);
+                                let pose = (self.motion.clip.is_some() || self.motion.show_bones)
+                                    .then(|| {
+                                        model.pose(
+                                            self.motion.clip,
+                                            self.motion.seconds,
+                                            self.motion.show_bones,
+                                        )
+                                    });
+                                let lines = pose
+                                    .as_ref()
+                                    .map_or(model.lines.as_slice(), |pose| pose.lines.as_slice());
+                                let bones =
+                                    pose.as_ref().map_or(&[][..], |pose| pose.bones.as_slice());
                                 wireframe(
                                     ui,
-                                    model,
+                                    lines,
+                                    bones,
                                     &mut self.yaw,
                                     &mut self.pitch,
                                     &mut self.zoom,
@@ -1150,7 +1168,7 @@ impl Studio {
                         ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
                         ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
-                        ("glTF/GLB", "Xem lưới tam giác tĩnh, thuộc tính skeleton/clip và tệp phụ. Xuất tệp gốc. An toàn nhất khi GLB tự chứa toàn bộ dữ liệu."),
+                        ("glTF/GLB", "Xem lưới tam giác, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Unity / Godot / Unreal", "Nhận diện một số chữ ký UnityFS, Godot PCK và UASSET. Bản này chưa đọc được nội dung bên trong."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
@@ -1270,14 +1288,132 @@ fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui
     painter.image(picture.texture.id(), rect, uv, Color32::WHITE);
 }
 
+struct MotionPlayer {
+    clip: Option<usize>,
+    seconds: f32,
+    tick: Option<Instant>,
+    speed: f32,
+    repeat: bool,
+    show_bones: bool,
+}
+
+impl Default for MotionPlayer {
+    fn default() -> Self {
+        Self {
+            clip: None,
+            seconds: 0.0,
+            tick: None,
+            speed: 1.0,
+            repeat: true,
+            show_bones: false,
+        }
+    }
+}
+
+impl MotionPlayer {
+    fn controls(&mut self, ui: &mut egui::Ui, model: &model::Model) {
+        if model.has_skeleton() {
+            ui.checkbox(&mut self.show_bones, "Hiện bộ xương");
+        }
+        let clips = model.clips();
+        if clips.is_empty() {
+            return;
+        }
+        let previous = self.clip;
+        egui::ComboBox::from_id_salt("gltf-clip")
+            .selected_text(
+                self.clip
+                    .map_or("Tư thế gốc", |clip| clips[clip].name.as_str()),
+            )
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.clip, None, "Tư thế gốc");
+                for (i, clip) in clips.iter().enumerate() {
+                    let label = if clip.playable {
+                        clip.name.clone()
+                    } else {
+                        format!("{} (chưa phát được)", clip.name)
+                    };
+                    ui.selectable_value(&mut self.clip, Some(i), label);
+                }
+            });
+        if self.clip != previous {
+            self.seconds = 0.0;
+            self.tick = None;
+        }
+        let Some(clip) = self.clip.map(|index| &clips[index]) else {
+            return;
+        };
+        if clip.has_morph {
+            ui.label("Xem trước bỏ qua kênh morph target.");
+        }
+        if !clip.playable {
+            ui.label("Clip không có kênh di chuyển, xoay hoặc tỷ lệ đọc được.");
+            return;
+        }
+        if clip.duration <= 0.0 {
+            ui.label("Clip có một tư thế tại 0 giây.");
+            return;
+        }
+        if let Some(tick) = self.tick {
+            let now = Instant::now();
+            let next = self.seconds + (now - tick).as_secs_f32() * self.speed;
+            if !self.repeat && next >= clip.duration {
+                self.seconds = clip.duration;
+                self.tick = None;
+            } else {
+                self.seconds = next.rem_euclid(clip.duration);
+                self.tick = Some(now);
+                ui.ctx().request_repaint_after(Duration::from_millis(16));
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button(if self.tick.is_some() {
+                    "Tạm dừng"
+                } else {
+                    "Phát"
+                })
+                .clicked()
+                && self.tick.take().is_none()
+            {
+                if self.seconds >= clip.duration {
+                    self.seconds = 0.0;
+                }
+                self.tick = Some(Instant::now());
+                ui.ctx().request_repaint();
+            }
+            ui.checkbox(&mut self.repeat, "Lặp");
+            egui::ComboBox::from_id_salt("gltf-speed")
+                .selected_text(format!("{}×", self.speed))
+                .show_ui(ui, |ui| {
+                    for speed in [0.5, 1.0, 1.5, 2.0] {
+                        ui.selectable_value(&mut self.speed, speed, format!("{speed}×"));
+                    }
+                });
+        });
+        if ui
+            .add(
+                egui::Slider::new(&mut self.seconds, 0.0..=clip.duration)
+                    .suffix(" s")
+                    .fixed_decimals(2),
+            )
+            .changed()
+        {
+            self.tick = None;
+        }
+        ui.label(format!("{:.2} / {:.2} giây", self.seconds, clip.duration));
+    }
+}
+
 fn wireframe(
     ui: &mut egui::Ui,
-    model: &model::Model,
+    lines: &[[[f32; 3]; 2]],
+    bones: &[[[f32; 3]; 2]],
     yaw: &mut f32,
     pitch: &mut f32,
     zoom: &mut f32,
 ) {
-    if model.lines.is_empty() {
+    if lines.is_empty() && bones.is_empty() {
         return;
     }
     ui.label("Kéo để xoay · Lăn chuột để thu phóng");
@@ -1315,8 +1451,13 @@ fn wireframe(
         [rect.center_top(), rect.center_bottom()],
         Stroke::new(1.0_f32, OUTLINE),
     );
-    for [a, b] in &model.lines {
-        paint.line_segment([project(*a), project(*b)], Stroke::new(1.0_f32, ACCENT));
+    for &[a, b] in lines {
+        paint.line_segment([project(a), project(b)], Stroke::new(1.0_f32, ACCENT));
+    }
+    let bone_color = Color32::from_rgb(255, 192, 103);
+    for &[a, b] in bones {
+        paint.line_segment([project(a), project(b)], Stroke::new(2.0_f32, bone_color));
+        paint.circle_filled(project(b), 3.0, bone_color);
     }
 }
 

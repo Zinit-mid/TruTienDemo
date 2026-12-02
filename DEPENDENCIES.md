@@ -5,6 +5,7 @@
 | eframe/egui 0.31 | UI native, OpenGL | MIT hoặc Apache-2.0 |
 | image 0.25 | Giải mã và chuyển ảnh | MIT hoặc Apache-2.0 |
 | zip 4.6 | Đọc ZIP Deflate/Stored | MIT |
+| glam 0.30 | Ma trận, quaternion và nội suy mô hình | MIT hoặc Apache-2.0 |
 | gltf 1.4 | Đọc glTF 2.0 | MIT hoặc Apache-2.0 |
 | rusqlite 0.32 | Thư viện SQLite | MIT, SQLite thuộc phạm vi công cộng |
 | rfd 0.15 | Hộp chọn tệp của hệ điều hành | MIT |
