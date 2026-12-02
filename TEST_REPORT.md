@@ -6,10 +6,12 @@
 |---|---|---|---|
 | T01–T04 | P0 | Quét đường dẫn tiếng Việt và gói ZIP | PASS. Nhận dạng PNG từ chữ ký. Bỏ mục ../ và gói hỏng, tiếp tục quét. Đối chiếu bytes nguồn. |
 | T05 | P0 | Tách sprite PNG và chuyển WebP | PASS. Kiểm tra kích thước, màu RGBA, alpha, pivot, khung bao, thời điểm và từ chối lưới sai. |
-| T06–T08 | P0 | Đọc GLB, metadata clip và xuất lại | PASS cho lưới tĩnh và giữ bytes/clip; chưa kiểm thử animation chạy trên skeleton hoặc nhập engine khác. |
+| T06–T08 | P0 | Đọc GLB, metadata clip và xuất lại | PASS cho lưới tĩnh và giữ bytes/clip. Godot 4.7.2 nhập lại GLB do app xuất và tìm thấy một mesh cùng clip WalkFixture. Fixture này kiểm tra chuyển động vị trí, chưa kiểm tra skin và skeleton. |
 | T12, T16 | P0 | Xuất tiếp khi mất nguồn và chống ghi đè | PASS. Manifest ghi lỗi từng tệp, SHA-256 và đường dẫn. Đích đã đổi được bảo toàn. Nguồn đổi nội dung nhưng giữ nguyên kích thước buộc quét lại và xóa hash đã cũ. |
 | T13, T15 | P0/P1 | SQLite, khôi phục tác vụ quét và tệp trùng | PASS cho hủy hợp tác, nạp lại job sau mở DB, yêu thích, phân nhóm, hash và bản sao DB. |
 | T09, T10, T11, T14, T17, T19 | P0/P1 | Render đa hướng, attachment, chuyển âm thanh, sự cố, benchmark và updater | Chưa nghiệm thu hoặc ngoài phạm vi v0.1.0. |
-| T18, T20 | P0 | UI Windows và máy Windows sạch | PASS cho khởi động, nạp PNG và xem đúng màu trong UI Linux/Xvfb. EXE build chéo Windows x64 thành công; kiểm tra PE32+ và SHA-256. Chưa kiểm thử GUI trên máy Windows thật. |
+| T18, T20 | P0 | UI Windows và máy Windows sạch | PASS cho khởi động, nạp PNG, xem đúng màu và chọn frame lưới trong UI Linux/Xvfb. EXE build chéo Windows x64 thành công; kiểm tra PE32+ và SHA-256. Chưa kiểm thử GUI trên máy Windows thật. |
+
+GitHub Actions Windows x64 trên commit fae4311 hoàn tất format, lint, 6 bài kiểm thử, build release và tải artifact. [Xem kết quả](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46914931468).
 
 Mã kiểm thử nằm ở tests/pipeline.rs. Một dòng có nhiều ID chỉ xác minh phần mô tả tại chính dòng đó.
