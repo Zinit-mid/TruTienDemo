@@ -1162,6 +1162,7 @@ impl Studio {
                         ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
+                        ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
                         ("Unity / Unreal", "Nhận diện chữ ký UnityFS và UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),

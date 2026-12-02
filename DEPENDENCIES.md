@@ -4,6 +4,7 @@
 |---|---|---|
 | eframe/egui 0.31 | UI native, OpenGL | MIT hoặc Apache-2.0 |
 | image 0.25 | Giải mã và chuyển ảnh | MIT hoặc Apache-2.0 |
+| bcdec_rs 0.2.1 | Giải mã block BC1–BC5/BC7 của texture CTEX | MIT |
 | zip 4.6 | Đọc ZIP Deflate/Stored | MIT |
 | glam 0.30 | Ma trận, quaternion và nội suy mô hình | MIT hoặc Apache-2.0 |
 | gltf 1.4 | Đọc glTF 2.0 | MIT hoặc Apache-2.0 |

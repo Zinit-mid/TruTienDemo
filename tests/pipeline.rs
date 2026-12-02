@@ -629,3 +629,148 @@ fn pck_bounds_flags_checksum_and_catalog_survive_bad_entries() -> Result<()> {
     assert!(source::bytes(safe, 16).is_err());
     Ok(())
 }
+
+#[path = "fixture/ctex.rs"]
+mod ctex_fixture;
+
+#[test]
+fn ctex_png_webp_preview_and_pck_export_preserve_alpha() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let picture = RgbaImage::from_fn(4, 2, |x, y| Rgba([x as u8 * 35, y as u8 * 95, 165, 130]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png)?;
+    let mut webp = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut webp, image::ImageFormat::WebP)?;
+    let mut mip = std::io::Cursor::new(Vec::new());
+    RgbaImage::from_pixel(2, 1, Rgba([1, 2, 3, 255]))
+        .write_to(&mut mip, image::ImageFormat::Png)?;
+    let from_png = ctex_fixture::wrap(1, 5, 4, 2, &[png.get_ref(), mip.get_ref()]);
+    let from_webp = ctex_fixture::wrap(2, 5, 4, 2, &[webp.get_ref()]);
+    let loose = temp.path().join("signature-only.bin");
+    fs::write(&loose, &from_webp)?;
+    let pack = temp.path().join("textures.pck");
+    fs::write(
+        &pack,
+        pck_fixture::pack(4, 2, &[(".godot/imported/paint.ctex", &from_png, 0)]),
+    )?;
+    let db = catalog::database(&temp.path().join("ctex.sqlite3"))?;
+    let (assets, summary) = scan(vec![loose, pack], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let images: Vec<_> = assets
+        .iter()
+        .filter(|asset| asset.format == "CTEX")
+        .collect();
+    assert_eq!(images.len(), 2);
+    for asset in &images {
+        assert_eq!(asset.group, Group::Image);
+        assert_eq!(game_asset_studio::media::decode(asset)?, picture);
+    }
+    let packed = images
+        .into_iter()
+        .find(|asset| matches!(asset.origin, Origin::Pck(_)))
+        .unwrap();
+    for format in [Format::Original, Format::Png] {
+        let target = jobs::output_dir(temp.path())?;
+        let result = jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![packed.clone()],
+                format,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        assert_eq!(result.progress.warnings, 0, "{:?}", result.log);
+        let manifest = read_json(&target.join("manifest.json"))?;
+        let converted = fs::read(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+        if format == Format::Original {
+            assert_eq!(converted, from_png);
+        } else {
+            assert_eq!(image::load_from_memory(&converted)?.into_rgba8(), picture);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ctex_raw_and_bc_decode_edge_blocks_and_validate_mipmaps() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = catalog::database(&temp.path().join("ctex.sqlite3"))?;
+    let mut bc1 = [0_u8; 8];
+    bc1[..2].copy_from_slice(&0xf800_u16.to_le_bytes());
+    let mut bc3 = [0_u8; 16];
+    bc3[0] = 127;
+    bc3[8..].copy_from_slice(&bc1);
+    let mut bc2 = [0x88_u8; 16];
+    bc2[8..].copy_from_slice(&bc1);
+    let mut bc4 = [0_u8; 8];
+    bc4[0] = 92;
+    let mut bc5 = [0_u8; 16];
+    bc5[0] = 92;
+    bc5[8] = 104;
+    let packed = [
+        (
+            "raw.ctex",
+            ctex_fixture::wrap(0, 1, 1, 1, &[&[90, 125]]),
+            [90, 90, 90, 125],
+        ),
+        (
+            "bc1.ctex",
+            ctex_fixture::wrap(0, 17, 3, 2, &[&bc1, &bc1]),
+            [255, 0, 0, 255],
+        ),
+        (
+            "bc3.ctex",
+            ctex_fixture::wrap(0, 19, 3, 2, &[&bc3]),
+            [255, 0, 0, 127],
+        ),
+        (
+            "bc2.ctex",
+            ctex_fixture::wrap(0, 18, 3, 2, &[&bc2]),
+            [255, 0, 0, 136],
+        ),
+        (
+            "bc4.ctex",
+            ctex_fixture::wrap(0, 20, 3, 2, &[&bc4]),
+            [92, 0, 0, 255],
+        ),
+        (
+            "bc5.ctex",
+            ctex_fixture::wrap(0, 21, 3, 2, &[&bc5]),
+            [92, 104, 0, 255],
+        ),
+    ];
+    let mut paths = Vec::new();
+    for (name, data, _) in &packed {
+        let path = temp.path().join(name);
+        fs::write(&path, data)?;
+        paths.push(path);
+    }
+    let (assets, _) = scan(paths, &db)?;
+    for (name, _, color) in packed {
+        let asset = assets.iter().find(|asset| asset.name == name).unwrap();
+        let image = game_asset_studio::media::decode(asset)?;
+        let (w, h) = image.dimensions();
+        assert_eq!(image.get_pixel(w - 1, h - 1).0, color);
+    }
+
+    let invalid = temp.path().join("truncated.ctex");
+    let mut data = ctex_fixture::wrap(0, 17, 3, 2, &[&bc1, &bc1]);
+    data.pop();
+    fs::write(&invalid, data)?;
+    let unsupported = temp.path().join("basis.ctex");
+    fs::write(&unsupported, ctex_fixture::wrap(3, 5, 1, 1, &[&[0]]))?;
+    let (assets, _) = scan(vec![invalid, unsupported], &db)?;
+    for (name, hint) in [
+        ("truncated.ctex", "cắt ngắn"),
+        ("basis.ctex", "Basis Universal"),
+    ] {
+        let item = assets.iter().find(|asset| asset.name == name).unwrap();
+        assert!(game_asset_studio::media::decode(item)
+            .unwrap_err()
+            .to_string()
+            .contains(hint));
+    }
+    Ok(())
+}

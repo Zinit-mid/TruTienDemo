@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.5.0
+
+- Xem và chuyển đổi texture CTEX rời hoặc trong PCK/ZIP.
+- Đọc PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Ảnh đầu ra dùng mipmap lớn nhất.
+- Bổ sung CTEX có PNG nhúng vào gói PCK mẫu.
+
 ## 0.4.0
 
 - Đọc danh mục PCK độc lập format 2–4, hiển thị phiên bản Godot và nguồn res://.
