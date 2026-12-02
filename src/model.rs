@@ -7,18 +7,23 @@ use base64::Engine as _;
 use gltf::buffer;
 use serde_json::{json, Value};
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path};
+use std::sync::Arc;
 use zip::ZipArchive;
 
 const ASSET_LIMIT: u64 = 128 * 1024 * 1024;
 const BUFFER_LIMIT: u64 = 192 * 1024 * 1024;
+mod appearance;
 mod motion;
-pub use motion::{Clip, Pose};
+pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
+pub use motion::{Clip, Pose, Surface, SurfaceVertex};
 
 pub struct Model {
     pub information: Value,
     pub lines: Vec<[[f32; 3]; 2]>,
     pub notice: Option<String>,
+    pub appearance: Arc<Appearance>,
     scene: Option<Box<motion::Scene>>,
 }
 
@@ -26,24 +31,29 @@ pub fn preview(asset: &Asset) -> Result<Model> {
     let input = source::bytes(asset, ASSET_LIMIT)?;
     let gltf = gltf::Gltf::from_slice(&input).context("glTF không hợp lệ")?;
     let info = information(&gltf.document);
-    let (scene, lines, notice) = match read_buffers(asset, &gltf)
-        .and_then(|buffers| motion::Scene::read(&gltf.document, &buffers))
-    {
-        Ok(scene) => {
-            let lines = scene.pose(None, 0.0, false).lines;
-            let notice = scene.notice();
-            (Some(Box::new(scene)), lines, notice)
-        }
-        Err(error) => (
+    let result = (|| -> Result<_> {
+        let buffers = read_buffers(asset, &gltf)?;
+        let mut scene = motion::Scene::read(&gltf.document, &buffers)?;
+        let (appearance, warnings) =
+            Appearance::read(asset, &gltf.document, &buffers, &scene.material_indices());
+        scene.add_warnings(warnings);
+        let lines = scene.pose(None, 0.0, false, false).lines;
+        let notice = scene.notice();
+        Ok((Some(Box::new(scene)), lines, notice, appearance))
+    })();
+    let (scene, lines, notice, appearance) = result.unwrap_or_else(|error| {
+        (
             None,
             Vec::new(),
             Some(format!("Không dựng được lưới 3D: {error:#}")),
-        ),
-    };
+            Appearance::default(),
+        )
+    });
     Ok(Model {
         information: info,
         lines,
         notice,
+        appearance: Arc::new(appearance),
         scene,
     })
 }
@@ -62,9 +72,14 @@ impl Model {
     }
 
     pub fn pose(&self, clip: Option<usize>, seconds: f32, bones: bool) -> Pose {
-        self.scene
-            .as_ref()
-            .map_or_else(Pose::default, |scene| scene.pose(clip, seconds, bones))
+        self.scene.as_ref().map_or_else(Pose::default, |scene| {
+            scene.pose(clip, seconds, bones, false)
+        })
+    }
+    pub fn surface_pose(&self, clip: Option<usize>, seconds: f32, bones: bool) -> Pose {
+        self.scene.as_ref().map_or_else(Pose::default, |scene| {
+            scene.pose(clip, seconds, bones, true)
+        })
     }
 }
 
@@ -111,7 +126,7 @@ fn read_buffers(asset: &Asset, gltf: &gltf::Gltf) -> Result<Vec<Vec<u8>>> {
     for buffer in gltf.buffers() {
         byte_count += buffer.length() as u64;
         ensure!(byte_count <= BUFFER_LIMIT, "Bộ đệm 3D vượt 192 MiB");
-        let bytes = match buffer.source() {
+        let mut bytes = match buffer.source() {
             buffer::Source::Bin => {
                 let data = gltf
                     .blob
@@ -123,27 +138,37 @@ fn read_buffers(asset: &Asset, gltf: &gltf::Gltf) -> Result<Vec<Vec<u8>>> {
             buffer::Source::Uri(uri) => read_buffer(asset, uri, buffer.length())?,
         };
         ensure!(bytes.len() >= buffer.length(), "Bộ đệm glTF thiếu dữ liệu");
+        bytes.truncate(buffer.length());
         buffers.push(bytes);
     }
     Ok(buffers)
 }
 
 fn read_buffer(asset: &Asset, uri: &str, expected: usize) -> Result<Vec<u8>> {
+    let data = read_dependency(asset, uri, expected as u64)?;
+    ensure!(data.len() == expected, "Kích thước tệp phụ không khớp");
+    Ok(data)
+}
+
+fn read_dependency(asset: &Asset, uri: &str, limit: u64) -> Result<Vec<u8>> {
     if let Some(data) = uri.strip_prefix("data:") {
         let (kind, data) = data
             .split_once(',')
             .ok_or_else(|| anyhow!("data URI không hợp lệ"))?;
         ensure!(
-            kind.ends_with(";base64") && data.len() <= expected.saturating_add(3).saturating_mul(2),
+            kind.ends_with(";base64") && data.len() as u64 <= (limit.div_ceil(3) * 4),
             "data URI nằm ngoài phạm vi hỗ trợ"
         );
-        return Ok(base64::engine::general_purpose::STANDARD.decode(data)?);
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+        ensure!(bytes.len() as u64 <= limit, "Tệp phụ vượt giới hạn đọc");
+        return Ok(bytes);
     }
+    let decoded = percent_encoding::percent_decode_str(uri).decode_utf8()?;
     ensure!(
-        !uri.contains(['\\', ':', '%', '?', '#', '\0']),
+        !uri.contains(['?', '#']) && !decoded.contains(['\\', ':', '\0']),
         "URI tệp phụ không hỗ trợ: {uri}"
     );
-    let relative = Path::new(uri);
+    let relative = Path::new(decoded.as_ref());
     ensure!(
         relative
             .components()
@@ -164,29 +189,26 @@ fn read_buffer(asset: &Asset, uri: &str, expected: usize) -> Result<Vec<u8>> {
                 full_path.starts_with(&parent) && full_path.is_file(),
                 "Tệp phụ nằm ngoài thư mục mô hình"
             );
-            ensure!(
-                fs::metadata(&full_path)?.len() == expected as u64,
-                "Kích thước tệp phụ không khớp"
-            );
-            Ok(fs::read(full_path)?)
+            let file = fs::File::open(full_path)?;
+            ensure!(file.metadata()?.len() <= limit, "Tệp phụ vượt giới hạn đọc");
+            let mut bytes = Vec::new();
+            file.take(limit + 1).read_to_end(&mut bytes)?;
+            ensure!(bytes.len() as u64 <= limit, "Tệp phụ vượt giới hạn đọc");
+            Ok(bytes)
         }
         Origin::Zip { archive, name, .. } => {
             let path = name.replace('\\', "/");
             let prefix = path.rsplit_once('/').map_or("", |(prefix, _)| prefix);
             let filename = if prefix.is_empty() {
-                uri.to_owned()
+                decoded.into_owned()
             } else {
-                format!("{prefix}/{uri}")
+                format!("{prefix}/{decoded}")
             };
             let mut zip = ZipArchive::new(fs::File::open(archive)?)?;
             let index = zip
                 .index_for_name(&filename)
                 .ok_or_else(|| anyhow!("Thiếu tệp phụ {uri} trong ZIP"))?;
             let entry = zip.by_index(index)?;
-            ensure!(
-                entry.size() == expected as u64,
-                "Kích thước tệp phụ không khớp"
-            );
             let dependency = Asset {
                 name: filename.clone(),
                 origin: Origin::Zip {
@@ -198,7 +220,7 @@ fn read_buffer(asset: &Asset, uri: &str, expected: usize) -> Result<Vec<u8>> {
                 size: entry.size(),
                 ..asset.clone()
             };
-            source::bytes(&dependency, expected as u64)
+            source::bytes(&dependency, limit)
         }
     }
 }

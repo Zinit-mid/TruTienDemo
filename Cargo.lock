@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -1110,6 +1110,7 @@ dependencies = [
  "glam",
  "gltf",
  "image",
+ "percent-encoding",
  "rfd",
  "rusqlite",
  "serde",

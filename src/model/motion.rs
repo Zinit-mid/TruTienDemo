@@ -18,6 +18,20 @@ type Edge = [[f32; 3]; 2];
 pub struct Pose {
     pub lines: Vec<Edge>,
     pub bones: Vec<Edge>,
+    pub surfaces: Vec<Surface>,
+}
+
+pub struct Surface {
+    pub material: Option<usize>,
+    pub textured: bool,
+    pub vertices: Vec<SurfaceVertex>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SurfaceVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
 }
 
 pub struct Clip {
@@ -125,12 +139,16 @@ struct Skin {
 struct Primitive {
     node: usize,
     skin: Option<usize>,
+    material: Option<usize>,
+    textured: bool,
     vertices: Vec<Vertex>,
     triangles: Vec<[usize; 3]>,
 }
 
 struct Vertex {
     point: Vec3,
+    uv: [f32; 2],
+    color: [f32; 4],
     weights: Vec<(usize, f32)>,
 }
 
@@ -250,7 +268,7 @@ impl Scene {
             extent: 1.0,
             warnings,
         };
-        let bind = scene.pose(None, 0.0, false);
+        let bind = scene.pose(None, 0.0, false, false);
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = Vec3::splat(f32::NEG_INFINITY);
         for point in bind.lines.iter().flatten() {
@@ -265,6 +283,17 @@ impl Scene {
         Ok(scene)
     }
 
+    pub(super) fn material_indices(&self) -> HashSet<usize> {
+        self.primitives
+            .iter()
+            .filter_map(|primitive| primitive.material)
+            .collect()
+    }
+
+    pub(super) fn add_warnings(&mut self, warnings: Vec<String>) {
+        self.warnings.extend(warnings);
+    }
+
     pub(super) fn notice(&self) -> Option<String> {
         (!self.warnings.is_empty()).then(|| self.warnings.join("\n"))
     }
@@ -273,7 +302,13 @@ impl Scene {
         !self.bone_edges.is_empty()
     }
 
-    pub(super) fn pose(&self, clip: Option<usize>, time: f32, show_bones: bool) -> Pose {
+    pub(super) fn pose(
+        &self,
+        clip: Option<usize>,
+        time: f32,
+        show_bones: bool,
+        solid: bool,
+    ) -> Pose {
         let mut local = self.locals.clone();
         if let Some(clip) = clip.and_then(|index| self.clips.get(index)) {
             let time = if time.is_finite() {
@@ -332,11 +367,28 @@ impl Scene {
                     normalize(point)
                 })
                 .collect();
-            for &[a, b, c] in &primitive.triangles {
-                let [a, b, c] = [points[a], points[b], points[c]];
-                if a.into_iter().chain(b).chain(c).all(f32::is_finite) {
+            let mut surface = Surface {
+                material: primitive.material,
+                textured: primitive.textured,
+                vertices: Vec::new(),
+            };
+            for &triangle in &primitive.triangles {
+                let [a, b, c] = triangle.map(|index| points[index]);
+                if !a.into_iter().chain(b).chain(c).all(f32::is_finite) {
+                    continue;
+                }
+                if solid {
+                    surface.vertices.extend(triangle.map(|index| SurfaceVertex {
+                        position: points[index],
+                        uv: primitive.vertices[index].uv,
+                        color: primitive.vertices[index].color,
+                    }));
+                } else {
                     result.lines.extend([[a, b], [b, c], [c, a]]);
                 }
+            }
+            if !surface.vertices.is_empty() {
+                result.surfaces.push(surface);
             }
         }
         if show_bones {
@@ -428,6 +480,34 @@ fn read_meshes<'a>(
                 .ok_or_else(|| anyhow!("Thiếu dữ liệu đỉnh"))?
                 .collect();
             let count = positions.len();
+            let material = primitive.material();
+            let base_texture = material.pbr_metallic_roughness().base_color_texture();
+            let transform = base_texture
+                .as_ref()
+                .and_then(|info| info.texture_transform());
+            let uv_set = transform
+                .as_ref()
+                .and_then(|t| t.tex_coord())
+                .or_else(|| base_texture.as_ref().map(|info| info.tex_coord()));
+            let uvs = uv_set
+                .and_then(|set| {
+                    if primitive.get(&Semantic::TexCoords(set))?.count() != count {
+                        return None;
+                    }
+                    Some(reader.read_tex_coords(set)?.into_f32().collect::<Vec<_>>())
+                })
+                .filter(|points| points.len() == count);
+            if uv_set.is_some() && uvs.is_none() && warnings.len() < 16 {
+                warnings.push(format!(
+                    "Thiếu TEXCOORD cho vật liệu #{}",
+                    material.index().map_or(0, |id| id + 1)
+                ));
+            }
+            let colors = primitive
+                .get(&Semantic::Colors(0))
+                .filter(|accessor| accessor.count() == count)
+                .and_then(|_| reader.read_colors(0))
+                .map(|values| values.into_rgba_f32().collect::<Vec<_>>());
             let mut influences = Vec::new();
             if let Some(skin) = skin {
                 let joints = &skins[skin]
@@ -532,6 +612,13 @@ fn read_meshes<'a>(
                         }
                         vertices.push(Vertex {
                             point: Vec3::from_array(point),
+                            uv: preview_uv(uvs.as_ref().map(|uv| uv[source]), transform.as_ref()),
+                            color: colors
+                                .as_ref()
+                                .and_then(|colors| colors.get(source))
+                                .copied()
+                                .filter(|color| color.iter().all(|component| component.is_finite()))
+                                .unwrap_or([1.0; 4]),
                             weights,
                         });
                         vertices.len() - 1
@@ -543,6 +630,8 @@ fn read_meshes<'a>(
             result.push(Primitive {
                 node,
                 skin,
+                material: material.index(),
+                textured: uvs.is_some(),
                 vertices,
                 triangles,
             });
@@ -553,6 +642,26 @@ fn read_meshes<'a>(
         }
     }
     Ok(result)
+}
+
+fn preview_uv(
+    uv: Option<[f32; 2]>,
+    transform: Option<&gltf::texture::TextureTransform<'_>>,
+) -> [f32; 2] {
+    let uv = uv.unwrap_or_default();
+    let result = if let Some(t) = transform {
+        let [x, y] = std::array::from_fn(|i| uv[i] * t.scale()[i]);
+        let [offset_x, offset_y] = t.offset();
+        let (sin, cos) = t.rotation().sin_cos();
+        [offset_x + x * cos - y * sin, offset_y + x * sin + y * cos]
+    } else {
+        uv
+    };
+    if result.iter().all(|component| component.is_finite()) {
+        result
+    } else {
+        [0.0; 2]
+    }
 }
 
 fn read_clips<'a>(

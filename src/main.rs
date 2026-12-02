@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod model_view;
 mod studio;
 
 use eframe::egui;
@@ -36,10 +37,11 @@ fn main() -> eframe::Result {
         "Game Asset Studio",
         eframe::NativeOptions {
             viewport,
+            depth_buffer: 24,
             ..Default::default()
         },
         Box::new(|cc| {
-            let mut studio = studio::Studio::new(&cc.egui_ctx, data_dir());
+            let mut studio = studio::Studio::new(&cc.egui_ctx, cc.gl.as_deref(), data_dir());
             let sources = std::env::args_os().skip(1).map(PathBuf::from).collect();
             studio.open_inputs(sources, &cc.egui_ctx);
             Ok(Box::new(studio))

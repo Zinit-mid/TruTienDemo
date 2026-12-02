@@ -33,7 +33,7 @@ impl Binary {
     }
 }
 
-pub fn glb() -> Vec<u8> {
+pub fn glb(textured: bool) -> Vec<u8> {
     let mut data = Binary::default();
     let positions = data.floats(&[[0., 0., 0.], [1., 1., 0.], [2., 0., 0.]], "VEC3");
     data.accessors[positions]["min"] = json!([0., 0., 0.]);
@@ -73,7 +73,7 @@ pub fn glb() -> Vec<u8> {
             "samplers":[{"input":times,"output":output,"interpolation":interpolation}]
         })
     };
-    let mut text = serde_json::to_vec(&json!({
+    let mut doc = json!({
         "asset":{"version":"2.0"}, "scene":0, "scenes":[{"nodes":[0,1]}],
         "nodes":[
             {"name":"ControlledMesh","mesh":0,"skin":0},
@@ -87,9 +87,49 @@ pub fn glb() -> Vec<u8> {
             animation("Turn",2,"rotation",rotation,"LINEAR"),
             animation("Stretch",1,"scale",scale,"STEP"),
             animation("Ease",2,"translation",cubic,"CUBICSPLINE")
-        ],
-        "bufferViews":data.views,"accessors":data.accessors,"buffers":[{"byteLength":data.bytes.len()}]
-    })).unwrap();
+        ]
+    });
+    if textured {
+        let uv = data.floats(&[[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]], "VEC2");
+        let colors = data.floats(&[[1.0, 1.0, 1.0, 1.0]; 3], "VEC4");
+        let mut png = std::io::Cursor::new(Vec::new());
+        let palette = [
+            [241, 43, 50, 255],
+            [37, 210, 86, 255],
+            [36, 114, 244, 255],
+            [245, 205, 37, 255],
+        ];
+        let pixels =
+            image::RgbaImage::from_fn(2, 2, |x, y| image::Rgba(palette[(y * 2 + x) as usize]));
+        pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let view = data.views.len();
+        data.views.push(
+            json!({"buffer": 0, "byteOffset": data.bytes.len(), "byteLength": png.get_ref().len()}),
+        );
+        data.bytes.extend(png.into_inner());
+        while !data.bytes.len().is_multiple_of(4) {
+            data.bytes.push(0);
+        }
+        let primitive = &mut doc["meshes"][0]["primitives"][0];
+        primitive["attributes"]["TEXCOORD_1"] = json!(uv);
+        primitive["attributes"]["COLOR_0"] = json!(colors);
+        primitive["material"] = json!(0);
+        doc["materials"] = json!([{
+            "name": "Four colors", "doubleSided": true, "alphaMode": "MASK", "alphaCutoff": 0.4,
+            "extensions":{"KHR_materials_unlit":{}},
+            "pbrMetallicRoughness":{"baseColorFactor":[1.0, 1.0, 1.0, 1.0], "baseColorTexture":{
+                "index": 0, "extensions":{"KHR_texture_transform":{"texCoord": 1, "scale": [0.75,0.75], "offset": [0.125,0.125]}}
+            }}
+        }]);
+        doc["extensionsUsed"] = json!(["KHR_materials_unlit", "KHR_texture_transform"]);
+        doc["textures"] = json!([{"sampler":0,"source":0}]);
+        doc["samplers"] = json!([{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33648}]);
+        doc["images"] = json!([{"bufferView":view,"mimeType":"image/png"}]);
+    }
+    doc["bufferViews"] = json!(data.views);
+    doc["accessors"] = json!(data.accessors);
+    doc["buffers"] = json!([{"byteLength":data.bytes.len()}]);
+    let mut text = serde_json::to_vec(&doc).unwrap();
     while !text.len().is_multiple_of(4) {
         text.push(b' ');
     }

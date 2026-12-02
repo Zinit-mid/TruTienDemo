@@ -1,4 +1,12 @@
-# Kiểm thử v0.2.0
+# Kiểm thử v0.3.0
+
+- Linux x86_64, Rust stable. Format, Clippy và 9 bài kiểm thử tích hợp đã qua.
+- Mẫu tự tạo kiểm tra texture PNG nhúng trong GLB, UV, biến dạng xương và xuất nguyên GLB. glTF đọc texture từ đường dẫn tương đối có dấu cách dưới dạng mã hóa và từ thư mục con trong ZIP. Khi thiếu texture, tư thế vẫn được dựng bằng màu vật liệu và app báo đường dẫn bị thiếu.
+- Giao diện Linux/Xvfb hiển thị đủ bốn màu đúng với PNG nhúng. So sánh pixel cho thấy mặt có texture chuyển động khi phát và tua, và chỉ còn cạnh khi tắt xem vật liệu.
+- Godot 4.7.2 nhập lại GLB đã xuất với texture màu gốc, skin hai xương và bốn clip.
+- Giao diện Windows thật chưa được kiểm thử trực tiếp.
+
+## Kết quả v0.2.0
 
 - Linux x86_64, Rust stable 1.100.1. Format, Clippy và 7 bài kiểm thử tích hợp đã qua.
 - Fixture GLB kiểm tra hai xương, pha trọng số, inverse bind matrix, nội suy LINEAR, STEP và CUBICSPLINE. Các bài thử so sánh tọa độ đỉnh và khớp tại thời điểm xác định, kiểm tra cách xử lý thời gian ngoài khoảng và nhập lại GLB đã xuất với cùng tư thế.

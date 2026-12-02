@@ -1,3 +1,4 @@
+use crate::model_view::{self, Camera, Renderer};
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group, Origin},
@@ -124,9 +125,9 @@ pub struct Studio {
     waiting_preview: Option<(u64, Asset)>,
     preview_busy: bool,
     motion: MotionPlayer,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: Camera,
+    model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
+    solid_model: bool,
     grid: Grid,
     sprite_mode: bool,
     frame: u32,
@@ -140,7 +141,7 @@ pub struct Studio {
 }
 
 impl Studio {
-    pub fn new(ctx: &egui::Context, dir: PathBuf) -> Self {
+    pub fn new(ctx: &egui::Context, gl: Option<&eframe::glow::Context>, dir: PathBuf) -> Self {
         install_font(ctx);
         let db_path = dir.join("thu-vien.sqlite3");
         let result = (|| -> anyhow::Result<(Connection, File)> {
@@ -198,9 +199,12 @@ impl Studio {
             waiting_preview: None,
             preview_busy: false,
             motion: MotionPlayer::default(),
-            yaw: -0.52,
-            pitch: 0.30,
-            zoom: 1.0,
+            camera: Camera::default(),
+            model_renderer: gl
+                .ok_or_else(|| "Thiếu OpenGL".to_owned())
+                .and_then(Renderer::new)
+                .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
+            solid_model: true,
             grid: Grid::default(),
             sprite_mode: false,
             frame: 0,
@@ -995,26 +999,16 @@ impl Studio {
                             }
                             Preview::Model(model) => {
                                 self.motion.controls(ui, model);
-                                let pose = (self.motion.clip.is_some() || self.motion.show_bones)
-                                    .then(|| {
-                                        model.pose(
-                                            self.motion.clip,
-                                            self.motion.seconds,
-                                            self.motion.show_bones,
-                                        )
-                                    });
-                                let lines = pose
-                                    .as_ref()
-                                    .map_or(model.lines.as_slice(), |pose| pose.lines.as_slice());
-                                let bones =
-                                    pose.as_ref().map_or(&[][..], |pose| pose.bones.as_slice());
-                                wireframe(
-                                    ui,
-                                    lines,
-                                    bones,
-                                    &mut self.yaw,
-                                    &mut self.pitch,
-                                    &mut self.zoom,
+                                if let Err(error) = &self.model_renderer {
+                                    ui.label("OpenGL không hỗ trợ chế độ vật liệu. App đang dùng khung lưới.")
+                                        .on_hover_text(error);
+                                } else {
+                                    ui.checkbox(&mut self.solid_model, "Hiện vật liệu và texture");
+                                }
+                                show_model(
+                                    ui, model, &self.motion, &mut self.camera,
+                                    self.model_renderer.as_ref().ok().filter(|_| self.solid_model),
+                                    self.serial,
                                 );
                                 if let Some(notice) = &model.notice {
                                     ui.label(notice);
@@ -1168,7 +1162,7 @@ impl Studio {
                         ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
                         ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
-                        ("glTF/GLB", "Xem lưới tam giác, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
+                        ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Unity / Godot / Unreal", "Nhận diện một số chữ ký UnityFS, Godot PCK và UASSET. Bản này chưa đọc được nội dung bên trong."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
@@ -1185,6 +1179,14 @@ impl Studio {
 }
 
 impl eframe::App for Studio {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let (Some(gl), Ok(renderer)) = (gl, &self.model_renderer) {
+            if let Ok(mut renderer) = renderer.lock() {
+                renderer.destroy(gl);
+            }
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         let dropped = ctx.input(|input| {
@@ -1407,41 +1409,53 @@ impl MotionPlayer {
     }
 }
 
-fn wireframe(
+fn show_model(
     ui: &mut egui::Ui,
-    lines: &[[[f32; 3]; 2]],
-    bones: &[[[f32; 3]; 2]],
-    yaw: &mut f32,
-    pitch: &mut f32,
-    zoom: &mut f32,
+    model: &model::Model,
+    motion: &MotionPlayer,
+    camera: &mut Camera,
+    renderer: Option<&Arc<std::sync::Mutex<Renderer>>>,
+    serial: u64,
 ) {
-    if lines.is_empty() && bones.is_empty() {
+    if model.lines.is_empty() && !model.has_skeleton() {
         return;
     }
+    let mut pose = if renderer.is_some() {
+        model.surface_pose(motion.clip, motion.seconds, motion.show_bones)
+    } else if motion.clip.is_some() || motion.show_bones {
+        model.pose(motion.clip, motion.seconds, motion.show_bones)
+    } else {
+        model::Pose::default()
+    };
+    let lines = if renderer.is_none() && motion.clip.is_none() && !motion.show_bones {
+        model.lines.as_slice()
+    } else {
+        pose.lines.as_slice()
+    };
+    let bones = pose.bones.as_slice();
     ui.label("Kéo để xoay · Lăn chuột để thu phóng");
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 275.0), Sense::drag());
+    if !rect.is_positive() {
+        return;
+    }
     if response.dragged() {
         let delta = response.drag_delta();
-        *yaw += delta.x * 0.012;
-        *pitch = (*pitch + delta.y * 0.012).clamp(-1.55, 1.55);
+        camera.yaw += delta.x * 0.012;
+        camera.pitch = (camera.pitch + delta.y * 0.012).clamp(-1.55, 1.55);
     }
     if response.hovered() {
         let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-        *zoom = (*zoom * (scroll * 0.003).exp()).clamp(0.3, 5.0);
+        camera.zoom = (camera.zoom * (scroll * 0.003).exp()).clamp(0.3, 5.0);
     }
     if ui.small_button("Đặt lại góc nhìn").clicked() {
-        (*yaw, *pitch, *zoom) = (-0.52, 0.30, 1.0);
+        *camera = Camera::default();
     }
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let scale = rect.width().min(rect.height()) * *zoom * 0.68;
-    let project = |p: [f32; 3]| {
-        let [x, y, z] = p;
-        let new_x = x * cy + z * sy;
-        let z_axis = z * cy - x * sy;
-        let new_y = y * cp - z_axis * sp;
-        rect.center() + egui::vec2(new_x, -new_y) * scale
+    let rotate = camera.rotate();
+    let scale = camera.scale(rect);
+    let project = |point: [f32; 3]| {
+        let [x, y, _] = rotate(point);
+        rect.center() + egui::vec2(x, -y) * scale
     };
     let paint = ui.painter_at(rect);
     paint.rect_filled(rect, 6, NAVY);
@@ -1453,6 +1467,19 @@ fn wireframe(
         [rect.center_top(), rect.center_bottom()],
         Stroke::new(1.0_f32, OUTLINE),
     );
+    if let Some(renderer) = renderer {
+        let surfaces = std::mem::take(&mut pose.surfaces);
+        let frame = model_view::Frame::new(surfaces, &model.appearance, *camera);
+        model_view::paint(
+            &paint,
+            rect,
+            Arc::clone(renderer),
+            serial,
+            Arc::clone(&model.appearance),
+            frame,
+            *camera,
+        );
+    }
     for &[a, b] in lines {
         paint.line_segment([project(a), project(b)], Stroke::new(1.0_f32, ACCENT));
     }

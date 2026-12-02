@@ -3,7 +3,7 @@ resolver = "2"
 
 [package]
 name = "game-asset-studio"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.89"
 build = "build.rs"
@@ -13,8 +13,9 @@ anyhow = "1"
 base64 = "0.22"
 eframe = { version = "=0.31.1", default-features = false, features = ["glow", "default_fonts", "x11"] }
 glam = "=0.30.9"
-gltf = { version = "=1.4.1", default-features = false, features = ["names", "utils"] }
+gltf = { version = "=1.4.1", default-features = false, features = ["names", "utils", "KHR_materials_unlit", "KHR_texture_transform"] }
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp", "tga", "dds", "bmp", "gif"] }
+percent-encoding = "2.3"
 rfd = { version = "=0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }
 rusqlite = { version = "=0.32.1", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

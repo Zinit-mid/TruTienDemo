@@ -306,7 +306,7 @@ mod rig_fixture;
 fn samples_skinned_poses_and_reimports_original_animation_clips() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("rig.glb");
-    let original = rig_fixture::glb();
+    let original = rig_fixture::glb(false);
     fs::write(&path, &original)?;
     let db = catalog::database(&temp.path().join("test.sqlite3"))?;
     let (assets, _) = scan(vec![path], &db)?;
@@ -373,5 +373,111 @@ fn samples_skinned_poses_and_reimports_original_animation_clips() -> Result<()> 
         let model = model::preview(asset)?;
         assert_eq!(model.pose(Some(0), 1.0, true).lines, lift.lines);
     }
+    Ok(())
+}
+
+#[test]
+fn glb_texture_material_and_uv_survive_skinning_and_export() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("textured.glb");
+    let original = rig_fixture::glb(true);
+    fs::write(&path, &original)?;
+    let db = catalog::database(&temp.path().join("texture.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let preview = model::preview(&assets[0])?;
+    assert_eq!(preview.notice, None);
+    let material = preview.appearance.material(Some(0));
+    assert_eq!(material.texture, Some(0));
+    assert!(material.unlit && material.double_sided);
+    assert_eq!(material.alpha_mode, model::AlphaMode::Mask);
+    assert_eq!(material.alpha_cutoff, 0.4);
+    let texture = &preview.appearance.textures[&0];
+    assert_eq!(texture.mag, model::MagFilter::Nearest);
+    assert_eq!(texture.wrap_t, model::WrappingMode::MirroredRepeat);
+    assert_eq!(texture.pixels.get_pixel(0, 0).0, [241, 43, 50, 255]);
+    assert_eq!(texture.pixels.get_pixel(1, 1).0, [245, 205, 37, 255]);
+
+    let bind = &preview.surface_pose(None, 0.0, false).surfaces[0];
+    let lifted = &preview.surface_pose(Some(0), 1.0, true).surfaces[0];
+    assert!(bind.textured && lifted.textured);
+    assert_eq!(bind.material, Some(0));
+    assert_eq!(bind.vertices[0].uv, [0.125, 0.125]);
+    assert_eq!(bind.vertices[1].uv, [0.5, 0.875]);
+    assert_eq!(lifted.vertices[2].uv, bind.vertices[2].uv);
+    assert_ne!(lifted.vertices[2].position, bind.vertices[2].position);
+
+    let target = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets,
+            format: Format::Original,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let exported = target.join(manifest["assets"][0]["path"].as_str().unwrap());
+    assert_eq!(fs::read(exported)?, original);
+    Ok(())
+}
+
+#[test]
+fn gl_tf_loads_relative_textures_and_keeps_pose_when_missing() -> Result<()> {
+    use std::io::Write;
+    let temp = tempfile::tempdir()?;
+    let bytes = rig_fixture::glb(true);
+    let json_length = u32::from_le_bytes(bytes[12..16].try_into()?) as usize;
+    let mut doc: Value = serde_json::from_slice(&bytes[20..20 + json_length])?;
+    let bin = &bytes[28 + json_length..];
+    let view = doc["images"][0]["bufferView"].as_u64().unwrap() as usize;
+    let start = doc["bufferViews"][view]["byteOffset"].as_u64().unwrap() as usize;
+    let count = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+    let texture = &bin[start..start + count];
+    doc["buffers"][0]["uri"] = json!("mesh.bin");
+    doc["images"][0] = json!({"uri":"textures/color%20map.png"});
+    let path = temp.path().join("rig.gltf");
+    let data = serde_json::to_vec(&doc)?;
+    fs::write(&path, &data)?;
+    fs::write(temp.path().join("mesh.bin"), bin)?;
+    let db = catalog::database(&temp.path().join("gltf.sqlite3"))?;
+    let (assets, _) = scan(vec![path.clone()], &db)?;
+    let asset = &assets[0];
+    let missing = model::preview(asset)?;
+    assert!(missing
+        .notice
+        .as_ref()
+        .unwrap()
+        .contains("textures/color%20map.png"));
+    assert!(missing.appearance.textures.is_empty());
+    assert_eq!(missing.surface_pose(Some(0), 1.0, false).surfaces.len(), 1);
+
+    fs::create_dir(temp.path().join("textures"))?;
+    fs::write(temp.path().join("textures/color map.png"), texture)?;
+    assert_eq!(model::preview(asset)?.appearance.textures.len(), 1);
+
+    let zip_path = temp.path().join("rig.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path)?);
+    for (name, bytes) in [
+        ("rig/rig.gltf", data.as_slice()),
+        ("rig/mesh.bin", bin),
+        ("rig/textures/color map.png", texture),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(bytes)?;
+    }
+    zip.finish()?;
+    let (indexed, _) = scan(vec![zip_path], &db)?;
+    let archived = indexed
+        .iter()
+        .find(|asset| asset.format == "GLTF" && matches!(asset.origin, Origin::Zip { .. }))
+        .unwrap();
+    let preview = model::preview(archived)?;
+    assert_eq!(preview.notice, None);
+    assert_eq!(
+        preview.appearance.textures[&0].pixels.get_pixel(1, 1).0,
+        [245, 205, 37, 255]
+    );
     Ok(())
 }

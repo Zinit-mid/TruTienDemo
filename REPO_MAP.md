@@ -9,6 +9,8 @@
 | src/jobs.rs | Job, Control, execute, export, sprites |
 | src/media.rs | decode, Format, Grid, Frame |
 | src/model.rs | preview, inspect, read_buffers và metadata |
+| src/model/appearance.rs | Vật liệu, sampler và giải mã texture màu gốc |
+| src/model_view.rs | Vẽ bề mặt và alpha trong khung xem OpenGL |
 | src/model/motion.rs | Scene, Clip, Track, lấy mẫu tư thế và skinning |
 | tests/fixture/rig.rs | Tạo GLB mẫu có bốn clip |
 | tests/pipeline.rs | ZIP, RGBA, hồ sơ xuất, DB, khôi phục tác vụ và GLB |
