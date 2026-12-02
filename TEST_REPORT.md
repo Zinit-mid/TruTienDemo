@@ -4,7 +4,10 @@
 - Mẫu PCK format 2, 3 và 4 kiểm tra phiên bản, đường dẫn UTF-8, PNG, GLB bốn clip, mục rỗng và xuất nguyên bản. Kiểm thử glTF đọc texture và buffer rời bên trong PCK.
 - Mẫu lỗi kiểm tra đường dẫn vượt thư mục, bản vá, mục trùng, mục hoặc danh mục mã hóa, gói bị cắt ngắn, MD5 sai và nguồn bị thay đổi.
 - App đọc được PCK format 4 do PCKPacker của Godot 4.7.2 tạo và xuất PNG cùng GLB giống từng byte nguồn.
-- Godot 4.7.2 tải được gói Mau-Godot.pck do fixture Rust tạo. PNG đọc được và GLB có bốn clip.
+- Giao diện Linux/Xvfb hiển thị gói và hai mục bên trong. Khung xem mở PNG 48 × 48, GLB có texture và thông tin Godot/PCK của gói.
+- Godot 4.7.2 tải được các gói fixture Rust format 2, 3 và 4. Trong từng gói, PNG đọc được và GLB có bốn clip.
+- Bản portable được build chéo Windows x64. Đã kiểm tra định dạng PE32+ và SHA-256 của EXE cùng hai tệp mẫu.
+- GitHub Actions trên commit b11e59c đã qua format, Clippy, 11 bài kiểm thử Windows x64, build release và đóng gói cả mẫu PCK lẫn GLB. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46989775065).
 - Giao diện chưa được chạy trực tiếp trên máy Windows thật.
 
 ## Kết quả v0.3.0
