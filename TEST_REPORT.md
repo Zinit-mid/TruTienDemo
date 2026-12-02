@@ -1,7 +1,12 @@
 # Kiểm thử v0.2.0
 
 - Linux x86_64, Rust stable 1.100.1. Format, Clippy và 7 bài kiểm thử tích hợp đã qua.
-- Fixture GLB kiểm tra hai xương, pha trọng số, inverse bind matrix, nội suy LINEAR, STEP và CUBICSPLINE. Các bài thử so sánh tọa độ đỉnh và khớp tại thời điểm xác định, xác nhận linh hoạt thời gian ngoài khoảng và nhập lại GLB đã xuất với cùng tư thế.
+- Fixture GLB kiểm tra hai xương, pha trọng số, inverse bind matrix, nội suy LINEAR, STEP và CUBICSPLINE. Các bài thử so sánh tọa độ đỉnh và khớp tại thời điểm xác định, kiểm tra cách xử lý thời gian ngoài khoảng và nhập lại GLB đã xuất với cùng tư thế.
+- X11/Xvfb. Chọn Lift, bật bộ xương, phát, tạm dừng và kéo thanh thời gian. So sánh pixel của khung xem xác nhận lưới thay đổi khi phát và khi tua, đồng thời giữ nguyên khi tạm dừng. Tắt lặp dừng ở cuối clip. Bật lặp tiếp tục phát qua điểm cuối.
+- Cùng một tư thế được xác nhận với GLB tự chứa, glTF dùng buffer rời, và glTF kèm buffer đọc từ thư mục con trong ZIP.
+- Godot 4.7.2 nhập lại GLB do app xuất. Kết quả có một mesh với skin, một skeleton hai xương và đủ bốn clip Lift, Turn, Stretch, Ease.
+- Build chéo tạo tệp Windows GUI PE32+ x86-64. Kiểm tra SHA-256 cho EXE và GLB mẫu. Chưa kiểm thử thao tác giao diện trực tiếp trên máy Windows thật.
+- GitHub Actions Windows x64 trên commit 6dedeea đã qua Format, Clippy, 7 bài kiểm thử, build bản release và tải artifact có GLB mẫu. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46984905234).
 - Bộ kiểm thử cũ vẫn chạy cho ZIP, chuyển ảnh, sprite, catalog và chống ghi đè.
 
 ## Kết quả v0.1.0
