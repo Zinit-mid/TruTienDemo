@@ -108,6 +108,8 @@ pub struct Asset {
     pub format: String,
     pub origin: Origin,
     pub size: u64,
+    #[serde(default)]
+    pub modified_ns: Option<u64>,
     pub detail: Option<String>,
     pub favorite: bool,
     pub custom_group: Option<Group>,

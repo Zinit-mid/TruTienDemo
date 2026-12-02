@@ -87,7 +87,7 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
         &db,
         &Job::Sprites {
             target: target.clone(),
-            asset: asset.clone(),
+            asset: Box::new(asset.clone()),
             grid,
         },
         &Control::default(),
@@ -272,5 +272,29 @@ fn glb_metadata_geometry_and_round_trip_keep_clip() -> Result<()> {
     let (returned, _) = scan(vec![file], &db)?;
     assert_eq!(returned.len(), 2);
     assert!(returned.iter().all(|asset| model::preview(asset).is_ok()));
+    Ok(())
+}
+
+#[test]
+fn same_size_source_change_invalidates_catalog_hash() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("asset.dat");
+    fs::write(&path, b"abc")?;
+    let file = File::options().write(true).open(&path)?;
+    file.set_times(
+        fs::FileTimes::new()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)),
+    )?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, _) = scan(vec![path.clone()], &db)?;
+    let previous = assets[0].clone();
+    jobs::execute(&db, &Job::Hash { assets }, &Control::default(), |_| {})?;
+    assert!(catalog::assets(&db)?[0].sha256.is_some());
+    fs::write(&path, b"def")?;
+    assert!(source::bytes(&previous, 1024).is_err());
+    let (refreshed, _) = scan(vec![path], &db)?;
+    assert_eq!(previous.id, refreshed[0].id);
+    assert!(refreshed[0].sha256.is_none());
+    assert_eq!(source::bytes(&refreshed[0], 1024)?, b"def");
     Ok(())
 }

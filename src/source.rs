@@ -175,6 +175,7 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
         },
         origin,
         size,
+        modified_ns: None,
         detail: detail.map(str::to_owned),
         favorite: false,
         custom_group: None,
@@ -263,15 +264,24 @@ fn scan_archive(
 
 fn inspect(path: &Path) -> Result<Asset> {
     let mut file = open_file(path)?;
-    let size = file.metadata()?.len();
+    let metadata = file.metadata()?;
+    let size = metadata.len();
     let head = prefix(&mut file)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    Ok(identified(
-        Origin::File(path.to_owned()),
-        &name,
-        size,
-        &head,
-    ))
+    let mut asset = identified(Origin::File(path.to_owned()), &name, size, &head);
+    asset.modified_ns = modified_ns(&metadata);
+    Ok(asset)
+}
+
+fn modified_ns(metadata: &fs::Metadata) -> Option<u64> {
+    metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos()
+        .try_into()
+        .ok()
 }
 
 pub fn scan(
@@ -328,9 +338,13 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
     match &asset.origin {
         Origin::File(path) => {
             let mut file = open_file(path)?;
+            let metadata = file.metadata()?;
             ensure!(
-                file.metadata()?.len() == asset.size,
-                "Nguồn đã đổi kích thước. Hãy quét lại"
+                metadata.len() == asset.size
+                    && asset
+                        .modified_ns
+                        .is_none_or(|stamp| modified_ns(&metadata) == Some(stamp)),
+                "Nguồn đã thay đổi. Hãy quét lại"
             );
             run(&mut file)
         }

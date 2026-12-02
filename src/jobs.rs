@@ -31,7 +31,7 @@ pub enum Job {
     },
     Sprites {
         target: PathBuf,
-        asset: Asset,
+        asset: Box<Asset>,
         grid: Grid,
     },
     Hash {

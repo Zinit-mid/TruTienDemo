@@ -488,7 +488,7 @@ impl Studio {
                 Ok(target) => self.start(
                     Job::Sprites {
                         target,
-                        asset: self.assets[index].clone(),
+                        asset: Box::new(self.assets[index].clone()),
                         grid: self.grid,
                     },
                     ctx,
@@ -515,7 +515,7 @@ impl Studio {
                 ui.separator();
                 let ready = self.ready();
                 if ui
-                    .add_enabled(ready, egui::Button::new("＋  Thư mục"))
+                    .add_enabled(ready, egui::Button::new("+ Thư mục"))
                     .clicked()
                 {
                     if let Some(folder) = rfd::FileDialog::new()
@@ -526,7 +526,7 @@ impl Studio {
                     }
                 }
                 if ui
-                    .add_enabled(ready, egui::Button::new("＋  Tệp / ZIP"))
+                    .add_enabled(ready, egui::Button::new("+ Tệp / ZIP"))
                     .clicked()
                 {
                     if let Some(paths) = rfd::FileDialog::new()
@@ -717,10 +717,13 @@ impl Studio {
         ui.heading(self.view.title());
         ui.add_space(5.0);
         ui.horizontal(|ui| {
-            let search = egui::TextEdit::singleline(&mut self.filter)
-                .hint_text("Tìm theo tên, định dạng hoặc đường dẫn");
+            let search =
+                egui::TextEdit::singleline(&mut self.filter).hint_text("Tên, định dạng hoặc nguồn");
             self.rebuild |= ui
-                .add_sized([ui.available_width().clamp(130.0, 300.0), 28.0], search)
+                .add_sized(
+                    [(ui.available_width() - 110.0).clamp(110.0, 300.0), 28.0],
+                    search,
+                )
                 .changed();
             self.rebuild |= ui
                 .checkbox(&mut self.sort_by_size, "Theo dung lượng")
@@ -1363,7 +1366,10 @@ fn apply_theme(ctx: &egui::Context, settings: &Settings) {
         style.visuals.extreme_bg_color = NAVY;
         style.visuals.faint_bg_color = NAVY;
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(30, 45, 65);
+        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(30, 45, 65);
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(46, 66, 86);
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(46, 66, 86);
+        style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(39, 79, 81);
         style.visuals.selection.bg_fill = Color32::from_rgb(29, 80, 73);
         style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
         style.visuals.hyperlink_color = ACCENT;
