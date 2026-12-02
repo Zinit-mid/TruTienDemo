@@ -1,6 +1,6 @@
 # Game Asset Studio
 
-Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
+Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
 
 ## Chạy bản portable
 
@@ -8,11 +8,15 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 ## Dùng ứng dụng
 
-1. Chọn **Thư mục** hoặc **Tệp / ZIP**. Bạn cũng có thể kéo nhiều tệp và thư mục vào cửa sổ.
+1. Chọn **Thư mục** hoặc **Tệp / Gói**. Bạn cũng có thể kéo nhiều tệp và thư mục vào cửa sổ.
 2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+### Mở gói Godot PCK
+
+Chọn **Tệp / Gói**, mở **Mau-Godot.pck** đính kèm và đợi quét. Tìm **Bang-Mau.png** hoặc **Mau-Chuyen-Dong.glb** để xem. Đánh dấu mục cần lưu rồi chọn xuất nguyên bản. Cột nguồn và tệp manifest ghi đường dẫn res:// trong gói. Hỗ trợ PCK độc lập format 2–4 với danh mục và mục đọc được không mã hóa.
 
 ### Xem chuyển động 3D
 

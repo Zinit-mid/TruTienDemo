@@ -636,7 +636,7 @@ impl Studio {
                     }
                 }
                 if ui
-                    .add_enabled(ready, egui::Button::new("+ Tệp / ZIP"))
+                    .add_enabled(ready, egui::Button::new("+ Tệp / Gói"))
                     .clicked()
                 {
                     if let Some(paths) = rfd::FileDialog::new()
@@ -818,7 +818,7 @@ impl Studio {
                     self.set_view(View::Log);
                 }
             } else {
-                ui.label("Kéo thả tệp ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
+                ui.label("Kéo thả gói PCK, ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
             }
         });
     }
@@ -1273,7 +1273,8 @@ impl Studio {
                         ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
-                        ("Unity / Godot / Unreal", "Nhận diện một số chữ ký UnityFS, Godot PCK và UASSET. Bản này chưa đọc được nội dung bên trong."),
+                        ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
+                        ("Unity / Unreal", "Nhận diện chữ ký UnityFS và UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
                     ] {

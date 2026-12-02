@@ -1,12 +1,14 @@
-use crate::catalog::{self, Asset, Group, Origin};
+use crate::catalog::{self, Asset, Group, Origin, PckOrigin};
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zip::{read::ZipFile, ZipArchive};
+
+mod pck;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ZIP_RATIO: u64 = 1000;
@@ -106,7 +108,7 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
         (
             b"GDPC",
             "PCK",
-            "Đã nhận diện Godot PCK. Chưa có bộ đọc nội dung",
+            "Gói Godot PCK. Quét tệp PCK độc lập format 2–4.",
         ),
         (
             b"\xc1\x83\x2a\x9e",
@@ -261,6 +263,128 @@ fn scan_archive(
     Ok(())
 }
 
+fn scan_pck(
+    path: &Path,
+    mut asset: Asset,
+    emit: &mut impl FnMut(ScanItem) -> Result<()>,
+    check: &impl Fn() -> Result<()>,
+) -> Result<()> {
+    let stamp = asset.modified_ns;
+    let length = asset.size;
+    let opened = (|| -> Result<_> {
+        let dir = pck::Directory::open(open_stamped(path, length, stamp)?, length)?;
+        let file = open_stamped(path, length, stamp)?;
+        Ok((dir, file))
+    })();
+    let (mut dir, mut file) = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            asset.detail = Some(format!("Không mở được danh mục PCK: {error:#}"));
+            emit(ScanItem::Asset(asset))?;
+            emit(ScanItem::Skipped(path.to_owned()))?;
+            return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
+        }
+    };
+    let [major, minor, patch] = dir.engine;
+    asset.detail = Some(format!(
+        "Godot {major}.{minor}.{patch} · PCK format {} · {} mục trong danh mục",
+        dir.version,
+        dir.count()
+    ));
+    emit(ScanItem::Asset(asset))?;
+    let mut seen = HashSet::new();
+    loop {
+        check()?;
+        let record = match dir.next_record() {
+            Ok(Some(record)) => record,
+            Ok(None) => break,
+            Err(error) => {
+                emit(ScanItem::Skipped(path.to_owned()))?;
+                return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
+            }
+        };
+        let index = record.index;
+        let result = (|| -> Result<_> {
+            let Some(entry) = dir.entry(record)? else {
+                return Ok(None);
+            };
+            ensure!(
+                seen.insert(entry.path.clone()),
+                "Mục PCK trùng đường dẫn: {}",
+                entry.path
+            );
+            file.seek(SeekFrom::Start(entry.offset))?;
+            let head = prefix(&mut (&mut file).take(entry.length))?;
+            let mut entry_asset = asset_for_pck(path, length, stamp, entry, &head);
+            if entry_asset.detail.is_none() {
+                entry_asset.detail = Some(format!("Tệp trong Godot PCK format {}", dir.version));
+            }
+            Ok(Some(entry_asset))
+        })();
+        match result {
+            Ok(Some(entry)) => emit(ScanItem::Asset(entry))?,
+            Ok(None) => (),
+            Err(error) => emit(ScanItem::Warning(format!(
+                "{} · mục {}: {error:#}",
+                path.display(),
+                index + 1
+            )))?,
+        }
+    }
+    Ok(())
+}
+
+fn asset_for_pck(
+    path: &Path,
+    archive_size: u64,
+    stamp: Option<u64>,
+    entry: pck::Entry,
+    head: &[u8],
+) -> Asset {
+    let name = entry.path.rsplit('/').next().unwrap_or("tệp").to_owned();
+    let origin = Origin::Pck(Box::new(PckOrigin {
+        archive: path.to_owned(),
+        path: entry.path,
+        offset: entry.offset,
+        archive_size,
+        checksum: entry.checksum,
+    }));
+    let mut asset = identified(origin, &name, entry.length, head);
+    asset.modified_ns = stamp;
+    asset
+}
+
+pub(crate) fn pck_dependency(asset: &Asset, relative: &str, limit: u64) -> Result<Vec<u8>> {
+    let Origin::Pck(entry) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải mục PCK"));
+    };
+    let PckOrigin {
+        archive,
+        path,
+        archive_size,
+        ..
+    } = entry.as_ref();
+    let prefix = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let name = if prefix.is_empty() {
+        relative.to_owned()
+    } else {
+        format!("{prefix}/{relative}")
+    };
+    let mut directory = pck::Directory::open(
+        open_stamped(archive, *archive_size, asset.modified_ns)?,
+        *archive_size,
+    )?;
+    while let Some(record) = directory.next_record()? {
+        if let Ok(Some(entry)) = directory.entry(record) {
+            if entry.path == name {
+                let source = asset_for_pck(archive, *archive_size, asset.modified_ns, entry, &[]);
+                return bytes(&source, limit);
+            }
+        }
+    }
+    Err(anyhow!("Thiếu tệp phụ res://{name} trong PCK"))
+}
+
 fn inspect(path: &Path) -> Result<Asset> {
     let mut file = open_file(path)?;
     let metadata = file.metadata()?;
@@ -312,6 +436,9 @@ pub fn scan(
                 }
             };
             match inspect(item.path()) {
+                Ok(asset) if asset.group == Group::Archive && asset.format == "PCK" => {
+                    scan_pck(item.path(), asset, &mut emit, &check)?;
+                }
                 Ok(asset) => {
                     let archive = asset.group == Group::Archive && asset.format == "ZIP";
                     emit(ScanItem::Asset(asset))?;
@@ -340,6 +467,16 @@ fn open_file(path: &Path) -> Result<File> {
     File::open(path).with_context(|| format!("Mở {}", path.display()))
 }
 
+fn open_stamped(path: &Path, size: u64, stamp: Option<u64>) -> Result<File> {
+    let file = open_file(path)?;
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.len() == size && stamp.is_none_or(|value| modified_ns(&metadata) == Some(value)),
+        "Nguồn đã thay đổi. Hãy quét lại"
+    );
+    Ok(file)
+}
+
 /// Bộ nhớ đệm gói ZIP đã mở trong một tác vụ, để không phải đọc lại thư mục trung tâm
 /// cho từng mục.
 #[derive(Default)]
@@ -365,17 +502,17 @@ pub fn read_with(
     run: impl FnOnce(&mut dyn Read) -> Result<()>,
 ) -> Result<()> {
     match &asset.origin {
-        Origin::File(path) => {
-            let mut file = open_file(path)?;
-            let metadata = file.metadata()?;
-            ensure!(
-                metadata.len() == asset.size
-                    && asset
-                        .modified_ns
-                        .is_none_or(|stamp| modified_ns(&metadata) == Some(stamp)),
-                "Nguồn đã thay đổi. Hãy quét lại"
-            );
-            run(&mut file)
+        Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
+        Origin::Pck(entry) => {
+            let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
+            pck::read_entry(
+                file,
+                entry.archive_size,
+                entry.offset,
+                asset.size,
+                &entry.checksum,
+                run,
+            )
         }
         Origin::Zip {
             archive,

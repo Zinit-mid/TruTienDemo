@@ -1,6 +1,6 @@
 # Thay đổi
 
-## 0.3.1
+## 0.4.1
 
 - Quét lại sẽ xóa khỏi thư viện các mục không còn trong nguồn. Mục trong tệp hoặc thư mục không đọc được ở lượt đó được giữ lại. Thêm nút **Dọn mục mất nguồn** trong Cài đặt.
 - ID mục ZIP theo tên mục, không theo thứ tự trong gói, nên sửa gói không làm nhân đôi thư viện. Đường dẫn Windows không còn tiền tố `\\?\`.
@@ -11,6 +11,13 @@
 - Xuất tính SHA-256 trong lúc ghi, đọc metadata GLB chỉ từ chunk JSON, mở mỗi gói ZIP một lần cho cả tác vụ.
 - Sửa thông báo "0 MiB" khi xem trước JSON lớn. Dòng hỏng trong thư viện được bỏ qua thay vì làm hỏng cả thư viện. Ảnh lớn xem trước mịn hơn.
 - CI dùng Rust cố định trong rust-toolchain.toml, có cache, ghim action theo SHA và kiểm tra MSRV 1.89.
+- Mục trong Godot PCK cũng được dọn khi quét lại; gói không đọc được danh mục thì giữ nguyên các mục cũ.
+
+## 0.4.0
+
+- Đọc danh mục PCK độc lập format 2–4, hiển thị phiên bản Godot và nguồn res://.
+- Xem ảnh, GLB/glTF và xuất tệp nguyên bản trực tiếp từ PCK.
+- Kiểm tra độ dài, đường dẫn và MD5 khi đọc mục. Có PCK mẫu để thử.
 
 ## 0.3.0
 

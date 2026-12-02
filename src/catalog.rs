@@ -93,20 +93,35 @@ pub enum Origin {
         name: String,
         crc: u32,
     },
+    Pck(Box<PckOrigin>),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PckOrigin {
+    pub archive: PathBuf,
+    pub path: String,
+    pub offset: u64,
+    pub archive_size: u64,
+    pub checksum: [u8; 16],
 }
 
 impl Origin {
     /// Tệp trên đĩa chứa tài nguyên: chính tệp đó hoặc gói ZIP chứa mục.
     pub fn path(&self) -> &Path {
-        match self {
-            Self::File(path) | Self::Zip { archive: path, .. } => path,
-        }
+        self.source_path()
     }
 
     pub fn display(&self) -> String {
         match self {
             Self::File(path) => path.display().to_string(),
             Self::Zip { archive, name, .. } => format!("{} → {name}", archive.display()),
+            Self::Pck(entry) => format!("{} → res://{}", entry.archive.display(), entry.path),
+        }
+    }
+    pub fn source_path(&self) -> &Path {
+        match self {
+            Self::File(path) | Self::Zip { archive: path, .. } => path,
+            Self::Pck(entry) => &entry.archive,
         }
     }
 }
@@ -139,6 +154,7 @@ pub fn asset_id(origin: &Origin) -> String {
     let key = match origin {
         Origin::File(path) => format!("file:{}", path.display()),
         Origin::Zip { archive, name, .. } => format!("zip:{}:{name}", archive.display()),
+        Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
     };
     format!("{:x}", Sha256::digest(key.as_bytes()))
 }
@@ -208,6 +224,9 @@ fn reindex_v2(db: &Connection) -> Result<()> {
         match &mut asset.origin {
             Origin::File(path) | Origin::Zip { archive: path, .. } => {
                 *path = dunce::simplified(path).to_path_buf();
+            }
+            Origin::Pck(entry) => {
+                entry.archive = dunce::simplified(&entry.archive).to_path_buf();
             }
         }
         asset.id = asset_id(&asset.origin);

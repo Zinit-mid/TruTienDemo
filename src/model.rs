@@ -238,7 +238,14 @@ pub fn read_dependency(
         return Ok(bytes);
     }
     let relative = dependency_path(uri)?;
+    // Dạng "a/b.png" cho tra cứu trong gói (ZIP, PCK).
+    let decoded = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
     match &asset.origin {
+        Origin::Pck(_) => source::pck_dependency(asset, &decoded, limit),
         Origin::File(file) => {
             let parent = dunce::canonicalize(
                 file.parent()
@@ -260,11 +267,6 @@ pub fn read_dependency(
         Origin::Zip { archive, name, .. } => {
             let path = name.replace('\\', "/");
             let prefix = path.rsplit_once('/').map_or("", |(prefix, _)| prefix);
-            let decoded = relative
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
             let filename = if prefix.is_empty() {
                 decoded
             } else {

@@ -1,10 +1,22 @@
-# Kiểm thử v0.3.1
+# Kiểm thử v0.4.1
 
-- Linux x86_64, Rust 1.97.0 theo rust-toolchain.toml. Format, Clippy với cảnh báo là lỗi và 13 bài kiểm thử tích hợp đã qua. `cargo +1.89.0 check --all-targets --locked` qua.
+- Linux x86_64, Rust 1.97.0 theo rust-toolchain.toml. Format, Clippy với cảnh báo là lỗi và 15 bài kiểm thử tích hợp đã qua. `cargo +1.89.0 check --all-targets --locked` qua.
 - Bài mới: quét lại xóa tệp đã mất và giữ ID, yêu thích khi gói ZIP đổi thứ tự mục; bản ghi cũ vẫn đọc được mục theo tên; quét nguồn khác không đụng mục cũ; Dọn mục mất nguồn; mở thư viện schema 1, đổi ID, giữ yêu thích và SHA-256, tạo bản sao .bak; xuất glTF từ thư mục và từ ZIP kèm .bin và texture rồi mở lại được; thông báo giới hạn xem trước hiển thị KiB; đọc metadata GLB chỉ từ chunk JSON.
 - Chưa kiểm thử giao diện trên Windows thật. Phần giao diện (bộ nhớ đệm khung 3D, khung lưới OpenGL, ghi sở thích khi thư viện bận, sao lưu chạy nền) mới được kiểm tra bằng biên dịch và Clippy.
 
-# Kiểm thử v0.3.0
+# Kiểm thử v0.4.0
+
+- Linux x86_64, Rust stable. Format, Clippy và 11 bài kiểm thử tích hợp đã qua.
+- Mẫu PCK format 2, 3 và 4 kiểm tra phiên bản, đường dẫn UTF-8, PNG, GLB bốn clip, mục rỗng và xuất nguyên bản. Kiểm thử glTF đọc texture và buffer rời bên trong PCK.
+- Mẫu lỗi kiểm tra đường dẫn vượt thư mục, bản vá, mục trùng, mục hoặc danh mục mã hóa, gói bị cắt ngắn, MD5 sai và nguồn bị thay đổi.
+- App đọc được PCK format 4 do PCKPacker của Godot 4.7.2 tạo và xuất PNG cùng GLB giống từng byte nguồn.
+- Giao diện Linux/Xvfb hiển thị gói và hai mục bên trong. Khung xem mở PNG 48 × 48, GLB có texture và thông tin Godot/PCK của gói.
+- Godot 4.7.2 tải được các gói fixture Rust format 2, 3 và 4. Trong từng gói, PNG đọc được và GLB có bốn clip.
+- Bản portable được build chéo Windows x64. Đã kiểm tra định dạng PE32+ và SHA-256 của EXE cùng hai tệp mẫu.
+- GitHub Actions trên commit b11e59c đã qua format, Clippy, 11 bài kiểm thử Windows x64, build release và đóng gói cả mẫu PCK lẫn GLB. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46989775065).
+- Giao diện chưa được chạy trực tiếp trên máy Windows thật.
+
+## Kết quả v0.3.0
 
 - Linux x86_64, Rust stable. Format, Clippy và 9 bài kiểm thử tích hợp đã qua.
 - Mẫu tự tạo kiểm tra texture PNG nhúng trong GLB, UV, biến dạng xương và xuất nguyên GLB. glTF đọc texture từ đường dẫn tương đối có dấu cách dưới dạng mã hóa và từ thư mục con trong ZIP. Khi thiếu texture, tư thế vẫn được dựng bằng màu vật liệu và app báo đường dẫn bị thiếu.

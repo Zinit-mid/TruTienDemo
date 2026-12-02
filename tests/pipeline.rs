@@ -508,6 +508,155 @@ fn gl_tf_loads_relative_textures_and_keeps_pose_when_missing() -> Result<()> {
         assert_eq!(reopened.notice, None);
         assert_eq!(reopened.appearance.textures.len(), 1);
     }
+
+    let pck = temp.path().join("rig.pck");
+    fs::write(
+        &pck,
+        pck_fixture::pack(
+            4,
+            2,
+            &[
+                ("rig/rig.gltf", &data, 0),
+                ("rig/mesh.bin", bin, 0),
+                ("rig/textures/color map.png", texture, 0),
+            ],
+        ),
+    )?;
+    let (indexed, _) = scan(vec![pck], &db)?;
+    let indexed = indexed
+        .iter()
+        .find(|asset| asset.format == "GLTF" && matches!(asset.origin, Origin::Pck(_)))
+        .unwrap();
+    let preview = model::preview(indexed)?;
+    assert_eq!(preview.notice, None);
+    assert_eq!(preview.clips().len(), 4);
+    assert_eq!(
+        preview.appearance.textures[&0].pixels.get_pixel(1, 1).0,
+        [245, 205, 37, 255]
+    );
+    Ok(())
+}
+
+#[path = "fixture/pck.rs"]
+mod pck_fixture;
+
+#[test]
+fn opens_pck_formats_2_through_4_and_exports_original_assets() -> Result<()> {
+    for (version, flags) in [(2, 0), (3, 2), (4, 2)] {
+        let temp = tempfile::tempdir()?;
+        let image_path = temp.path().join("texture.png");
+        png(&image_path)?;
+        let image = fs::read(image_path)?;
+        let rig = rig_fixture::glb(true);
+        let pack = temp.path().join("mẫu.pck");
+        let bytes = pck_fixture::pack(
+            version,
+            flags,
+            &[
+                ("res://ảnh/màu.png", &image, 0),
+                ("model/rig.glb", &rig, 0),
+                ("empty.txt", b"", 0),
+            ],
+        );
+        fs::write(&pack, &bytes)?;
+        let db = catalog::database(&temp.path().join("pck.sqlite3"))?;
+        let (assets, result) = scan(vec![pack.clone()], &db)?;
+        assert_eq!(result.progress.warnings, 0);
+        assert_eq!(assets.len(), 4);
+        let parent = assets.iter().find(|a| a.format == "PCK").unwrap();
+        assert!(parent
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains(&format!("Godot 4.7.2 · PCK format {version} · 3 mục")));
+        let picture = assets.iter().find(|a| a.format == "PNG").unwrap();
+        assert_eq!(picture.origin.source_path(), pack.canonicalize()?);
+        assert!(picture.origin.display().ends_with("res://ảnh/màu.png"));
+        assert_eq!(source::bytes(picture, 1024 * 1024)?, image);
+        assert_eq!(
+            game_asset_studio::media::decode(picture)?.dimensions(),
+            (4, 2)
+        );
+        let model = assets.iter().find(|a| a.format == "GLB").unwrap();
+        assert_eq!(model::preview(model)?.clips().len(), 4);
+        let empty = assets.iter().find(|a| a.name == "empty.txt").unwrap();
+        assert!(source::bytes(empty, 1)?.is_empty());
+        let target = jobs::output_dir(temp.path())?;
+        jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![picture.clone(), model.clone()],
+                format: Format::Original,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        let manifest = read_json(&target.join("manifest.json"))?;
+        for item in manifest["assets"].as_array().unwrap() {
+            let data = fs::read(target.join(item["path"].as_str().unwrap()))?;
+            let expected = if item["format"] == "GLB" {
+                &rig
+            } else {
+                &image
+            };
+            assert_eq!(&data, expected);
+        }
+        assert_eq!(fs::read(pack)?, bytes);
+    }
+    Ok(())
+}
+
+#[test]
+fn pck_bounds_flags_checksum_and_catalog_survive_bad_entries() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = catalog::database(&temp.path().join("pck.sqlite3"))?;
+    let path = temp.path().join("mixed.pck");
+    let mut data = pck_fixture::pack(
+        4,
+        2,
+        &[
+            ("../bad.txt", b"no", 0),
+            ("cipher.txt", b"skip", 1),
+            ("deleted.txt", b"", 2),
+            ("delta.txt", b"skip", 4),
+            ("checksum.txt", b"original data", 0),
+            ("safe.txt", b"good", 0),
+            ("res://safe.txt", b"alternate", 0),
+        ],
+    );
+    let vulnerable = data
+        .windows(13)
+        .position(|window| window == b"original data")
+        .unwrap();
+    data[vulnerable] = b'X';
+    fs::write(&path, data)?;
+    let locked = temp.path().join("locked.pck");
+    fs::write(
+        &locked,
+        pck_fixture::pack(4, 3, &[("skip.png", b"not indexed", 0)]),
+    )?;
+    let broken = temp.path().join("truncated.pck");
+    let mut short = pck_fixture::pack(4, 2, &[("one.txt", b"data", 0)]);
+    short.pop();
+    fs::write(&broken, short)?;
+    let (assets, result) = scan(vec![path.clone(), locked, broken], &db)?;
+    assert!(result.progress.warnings >= 6);
+    let item_names: Vec<_> = assets
+        .iter()
+        .filter_map(|a| match a.origin {
+            Origin::Pck(_) => Some(a.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(item_names.len(), 2);
+    assert!(item_names.contains(&"safe.txt") && item_names.contains(&"checksum.txt"));
+    let damaged = assets.iter().find(|a| a.name == "checksum.txt").unwrap();
+    assert!(format!("{:#}", source::bytes(damaged, 2048).unwrap_err()).contains("MD5"));
+    let safe = assets.iter().find(|a| a.name == "safe.txt").unwrap();
+    assert_eq!(source::bytes(safe, 16)?, b"good");
+    fs::write(path, b"changed")?;
+    assert!(source::bytes(safe, 16).is_err());
     Ok(())
 }
 
