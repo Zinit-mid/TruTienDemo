@@ -3,7 +3,10 @@
 - Linux x86_64, Rust stable. Format, Clippy và 9 bài kiểm thử tích hợp đã qua.
 - Mẫu tự tạo kiểm tra texture PNG nhúng trong GLB, UV, biến dạng xương và xuất nguyên GLB. glTF đọc texture từ đường dẫn tương đối có dấu cách dưới dạng mã hóa và từ thư mục con trong ZIP. Khi thiếu texture, tư thế vẫn được dựng bằng màu vật liệu và app báo đường dẫn bị thiếu.
 - Giao diện Linux/Xvfb hiển thị đủ bốn màu đúng với PNG nhúng. So sánh pixel cho thấy mặt có texture chuyển động khi phát và tua, và chỉ còn cạnh khi tắt xem vật liệu.
+- Một mẫu chồng ba tam giác trên OpenGL kiểm tra mặt trước che mặt sau, vùng alpha mask để lộ mặt phía sau và alpha blend hòa hai lớp. Ảnh chụp có đủ ba vùng màu dự kiến.
+- Mẫu glTF dữ liệu nhúng giải mã JPEG 8 × 8 và đọc bốn clip. Build chéo Windows tạo EXE PE32+ x64 và kiểm tra SHA-256 của gói.
 - Godot 4.7.2 nhập lại GLB đã xuất với texture màu gốc, skin hai xương và bốn clip.
+- GitHub Actions trên commit e332baa đã qua kiểm tra định dạng, Clippy, 9 bài kiểm thử Windows x64, build release và tải artifact có GLB mẫu. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46987527239).
 - Giao diện Windows thật chưa được kiểm thử trực tiếp.
 
 ## Kết quả v0.2.0
