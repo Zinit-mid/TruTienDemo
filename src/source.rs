@@ -1,7 +1,7 @@
-use crate::catalog::{Asset, Group, Origin, PckOrigin};
+use crate::catalog::{self, Asset, Group, Origin, PckOrigin};
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -160,17 +160,7 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
 fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
     let ext = suffix(name);
     let (group, format, detail) = detect(head, &ext);
-    let key = match &origin {
-        Origin::File(path) => format!("file:{}", path.display()),
-        Origin::Zip {
-            archive,
-            index,
-            name,
-            ..
-        } => format!("zip:{}:{index}:{name}", archive.display()),
-        Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
-    };
-    let id = format!("{:x}", Sha256::digest(key.as_bytes()));
+    let id = catalog::asset_id(&origin);
     Asset {
         id,
         name: name.to_owned(),
@@ -221,8 +211,12 @@ fn safe_entry<R: Read>(entry: &ZipFile<'_, R>) -> Result<()> {
 }
 
 pub enum ScanItem {
+    /// Bắt đầu quét một nguồn (đường dẫn đã chuẩn hóa).
+    Root(PathBuf),
     Asset(Asset),
     Warning(String),
+    /// Tệp hoặc thư mục không đọc được trong lượt này. Mục cũ bên dưới được giữ lại.
+    Skipped(PathBuf),
 }
 
 fn scan_archive(
@@ -232,7 +226,10 @@ fn scan_archive(
 ) -> Result<()> {
     let mut zip = match open_file(path).and_then(|file| Ok(ZipArchive::new(file)?)) {
         Ok(zip) => zip,
-        Err(error) => return emit(ScanItem::Warning(format!("{}: {error:#}", path.display()))),
+        Err(error) => {
+            emit(ScanItem::Skipped(path.to_owned()))?;
+            return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
+        }
     };
     for index in 0..zip.len() {
         check()?;
@@ -287,6 +284,7 @@ fn scan_pck(
         Err(error) => {
             asset.detail = Some(format!("Không mở được danh mục PCK: {error:#}"));
             emit(ScanItem::Asset(asset))?;
+            emit(ScanItem::Skipped(path.to_owned()))?;
             return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
         }
     };
@@ -303,7 +301,10 @@ fn scan_pck(
         let record = match dir.next_record() {
             Ok(Some(record)) => record,
             Ok(None) => break,
-            Err(error) => return emit(ScanItem::Warning(format!("{}: {error:#}", path.display()))),
+            Err(error) => {
+                emit(ScanItem::Skipped(path.to_owned()))?;
+                return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
+            }
         };
         let index = record.index;
         let result = (|| -> Result<_> {
@@ -416,19 +417,23 @@ pub fn scan(
 ) -> Result<()> {
     for input in inputs {
         check()?;
-        let path = match input.canonicalize() {
+        let path = match dunce::canonicalize(input) {
             Ok(path) => path,
             Err(error) => {
                 emit(ScanItem::Warning(format!("{}: {error}", input.display())))?;
                 continue;
             }
         };
+        emit(ScanItem::Root(path.clone()))?;
         for item in WalkDir::new(&path).follow_links(false) {
             check()?;
             let item = match item {
                 Ok(item) if item.file_type().is_file() => item,
                 Ok(_) => continue,
                 Err(error) => {
+                    if let Some(path) = error.path() {
+                        emit(ScanItem::Skipped(path.to_owned()))?;
+                    }
                     emit(ScanItem::Warning(error.to_string()))?;
                     continue;
                 }
@@ -444,10 +449,13 @@ pub fn scan(
                         scan_archive(item.path(), &mut emit, &check)?;
                     }
                 }
-                Err(error) => emit(ScanItem::Warning(format!(
-                    "{}: {error:#}",
-                    item.path().display()
-                )))?,
+                Err(error) => {
+                    emit(ScanItem::Skipped(item.path().to_owned()))?;
+                    emit(ScanItem::Warning(format!(
+                        "{}: {error:#}",
+                        item.path().display()
+                    )))?
+                }
             }
         }
     }
@@ -472,7 +480,30 @@ fn open_stamped(path: &Path, size: u64, stamp: Option<u64>) -> Result<File> {
     Ok(file)
 }
 
+/// Bộ nhớ đệm gói ZIP đã mở trong một tác vụ, để không phải đọc lại thư mục trung tâm
+/// cho từng mục.
+#[derive(Default)]
+pub struct Archives(HashMap<PathBuf, ZipArchive<File>>);
+
+impl Archives {
+    pub fn get(&mut self, path: &Path) -> Result<&mut ZipArchive<File>> {
+        if !self.0.contains_key(path) {
+            let zip = ZipArchive::new(open_file(path)?)?;
+            self.0.insert(path.to_owned(), zip);
+        }
+        Ok(self.0.get_mut(path).expect("vừa thêm"))
+    }
+}
+
 pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
+    read_with(asset, &mut Archives::default(), run)
+}
+
+pub fn read_with(
+    asset: &Asset,
+    archives: &mut Archives,
+    run: impl FnOnce(&mut dyn Read) -> Result<()>,
+) -> Result<()> {
     match &asset.origin {
         Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
         Origin::Pck(entry) => {
@@ -492,8 +523,14 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
             name,
             crc,
         } => {
-            let mut zip = ZipArchive::new(open_file(archive)?)?;
-            let mut entry = zip.by_index(*index)?;
+            let zip = archives.get(archive)?;
+            let index = if zip.name_for_index(*index) == Some(name.as_str()) {
+                *index
+            } else {
+                zip.index_for_name(name)
+                    .ok_or_else(|| anyhow!("Mục trong gói đã thay đổi. Hãy quét lại"))?
+            };
+            let mut entry = zip.by_index(index)?;
             safe_entry(&entry)?;
             ensure!(
                 entry.name() == name && entry.crc32() == *crc && entry.size() == asset.size,
@@ -505,13 +542,17 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
 }
 
 pub fn bytes(asset: &Asset, limit: u64) -> Result<Vec<u8>> {
+    bytes_with(asset, limit, &mut Archives::default())
+}
+
+pub fn bytes_with(asset: &Asset, limit: u64, archives: &mut Archives) -> Result<Vec<u8>> {
     ensure!(
         asset.size <= limit,
-        "Tệp vượt giới hạn xem trước ({} MiB)",
-        limit / (1024 * 1024)
+        "Tệp vượt giới hạn xem trước ({})",
+        catalog::byte_label(limit)
     );
     let mut buf = Vec::new();
-    read(asset, |input| {
+    read_with(asset, archives, |input| {
         input.take(limit + 1).read_to_end(&mut buf)?;
         ensure!(
             buf.len() as u64 == asset.size,
@@ -524,12 +565,21 @@ pub fn bytes(asset: &Asset, limit: u64) -> Result<Vec<u8>> {
 
 pub fn copy_and_hash(
     asset: &Asset,
+    output: impl io::Write,
+    check: impl Fn() -> Result<()>,
+) -> Result<String> {
+    copy_and_hash_with(asset, output, check, &mut Archives::default())
+}
+
+pub fn copy_and_hash_with(
+    asset: &Asset,
     mut output: impl io::Write,
     check: impl Fn() -> Result<()>,
+    archives: &mut Archives,
 ) -> Result<String> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0; 128 * 1024];
-    read(asset, |input| {
+    read_with(asset, archives, |input| {
         let mut copied = 0_u64;
         loop {
             check()?;

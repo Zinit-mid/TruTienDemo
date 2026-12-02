@@ -26,11 +26,11 @@ Chọn một texture **CTEX** trong danh mục. Đánh dấu tệp, chọn **PNG
 
 Chọn một tệp GLB/glTF trong thư viện. Trong khung **Xem trước**, chọn tên clip thay cho **Tư thế gốc**, rồi bấm **Phát** hoặc kéo thanh thời gian. Bật **Hiện bộ xương** để đối chiếu khớp với lưới đang biến dạng. Bật **Hiện vật liệu và texture** để xem màu trên mô hình. Bản Windows kèm **Mau-Chuyen-Dong.glb** với texture PNG nhúng và bốn clip. Texture rời của glTF cần nằm đúng đường dẫn được tham chiếu trong tệp.
 
-Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính và tác vụ đang chạy. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Khi khởi động lại, nút **Chạy tiếp** mở lại tác vụ đã lưu. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
+Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính và tác vụ đang chạy. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Khi khởi động lại, nút **Chạy tiếp** mở lại tác vụ đã lưu. Các lần quét lập chỉ mục lại bằng ID ổn định và xóa mục không còn trong nguồn đã quét. Nút **Dọn mục mất nguồn** trong Cài đặt xóa mục mà tệp hoặc gói không còn trên đĩa. Khi mở thư viện của bản cũ, app tự nâng cấp và giữ bản sao `.bak` bên cạnh. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
 
 ## Build từ mã nguồn
 
-Cần Rust stable và công cụ build C. Trên Windows dùng Visual Studio Build Tools với Desktop development with C++ và Windows SDK.
+Cần Rust (phiên bản ghi trong rust-toolchain.toml, rustup tự cài) và công cụ build C. Trên Windows dùng Visual Studio Build Tools với Desktop development with C++ và Windows SDK.
 
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -9,7 +9,11 @@ mod ctex;
 const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
-    let data = source::bytes(asset, READ_LIMIT)?;
+    decode_with(asset, &mut source::Archives::default())
+}
+
+pub fn decode_with(asset: &Asset, archives: &mut source::Archives) -> Result<RgbaImage> {
+    let data = source::bytes_with(asset, READ_LIMIT, archives)?;
     if asset.format == "CTEX" || data.starts_with(b"GST2") {
         ctex::decode(&data)
     } else {

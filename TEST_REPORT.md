@@ -1,3 +1,9 @@
+# Kiểm thử v0.5.1
+
+- Linux x86_64, Rust 1.97.0 theo rust-toolchain.toml. Format, Clippy với cảnh báo là lỗi và 17 bài kiểm thử tích hợp đã qua. `cargo +1.89.0 check --all-targets --locked` qua.
+- Bài mới: quét lại xóa tệp đã mất và giữ ID, yêu thích khi gói ZIP đổi thứ tự mục; bản ghi cũ vẫn đọc được mục theo tên; quét nguồn khác không đụng mục cũ; Dọn mục mất nguồn; mở thư viện schema 1, đổi ID, giữ yêu thích và SHA-256, tạo bản sao .bak; xuất glTF từ thư mục và từ ZIP kèm .bin và texture rồi mở lại được; thông báo giới hạn xem trước hiển thị KiB; đọc metadata GLB chỉ từ chunk JSON.
+- Chưa kiểm thử giao diện trên Windows thật. Phần giao diện (bộ nhớ đệm khung 3D, khung lưới OpenGL, ghi sở thích khi thư viện bận, sao lưu chạy nền) mới được kiểm tra bằng biên dịch và Clippy.
+
 # Kiểm thử v0.5.0
 
 - Linux x86_64. Format, Clippy và 13 bài kiểm thử tích hợp đã qua.

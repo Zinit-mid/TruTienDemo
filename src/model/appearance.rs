@@ -1,5 +1,5 @@
 use super::read_dependency;
-use crate::catalog::Asset;
+use crate::{catalog::Asset, source::Archives};
 use anyhow::{anyhow, ensure, Context, Result};
 use gltf::image::Source;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage};
@@ -64,6 +64,7 @@ impl Appearance {
         doc: &gltf::Document,
         buffers: &[Vec<u8>],
         used: &HashSet<usize>,
+        archives: &mut Archives,
     ) -> (Self, Vec<String>) {
         let mut result = Self::default();
         let mut warnings = Vec::new();
@@ -80,7 +81,7 @@ impl Appearance {
                 let index = texture.index();
                 if attempted.insert(index) {
                     if attempted.len() <= TEXTURE_LIMIT {
-                        match read_texture(asset, &texture, buffers, budget) {
+                        match read_texture(asset, &texture, buffers, budget, archives) {
                             Ok(value) => {
                                 budget -= u64::from(value.pixels.width())
                                     * u64::from(value.pixels.height());
@@ -119,6 +120,7 @@ fn read_texture(
     texture: &gltf::Texture<'_>,
     buffers: &[Vec<u8>],
     budget: u64,
+    archives: &mut Archives,
 ) -> Result<Texture> {
     let owned;
     let bytes = match texture.source().source() {
@@ -133,7 +135,7 @@ fn read_texture(
                 .ok_or_else(|| anyhow!("Vùng ảnh nằm ngoài bộ đệm"))?
         }
         Source::Uri { uri, .. } => {
-            owned = read_dependency(asset, uri, IMAGE_LIMIT)?;
+            owned = read_dependency(asset, uri, IMAGE_LIMIT, archives)?;
             owned.as_slice()
         }
     };

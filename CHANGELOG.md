@@ -1,5 +1,18 @@
 # Thay đổi
 
+## 0.5.1
+
+- Quét lại sẽ xóa khỏi thư viện các mục không còn trong nguồn. Mục trong tệp hoặc thư mục không đọc được ở lượt đó được giữ lại. Thêm nút **Dọn mục mất nguồn** trong Cài đặt.
+- ID mục ZIP theo tên mục, không theo thứ tự trong gói, nên sửa gói không làm nhân đôi thư viện. Đường dẫn Windows không còn tiền tố `\\?\`.
+- Thư viện lên schema 2, tự nâng cấp và lưu bản sao `thu-vien.sqlite3.v1.bak` trước khi chuyển.
+- Xuất glTF có tệp phụ vào thư mục riêng, mang theo `.bin` và texture theo đúng đường dẫn tương đối. Manifest ghi SHA-256 của từng tệp phụ.
+- Giao diện không còn kiểm tra đĩa mỗi khung hình, không chờ tới 6 giây khi thư viện bận. Sao lưu chạy nền. Thanh tỷ lệ giao diện chỉ áp dụng khi thả chuột.
+- Khung xem 3D dùng lại dữ liệu đã dựng khi tư thế và góc nhìn không đổi. Khung lưới vẽ bằng OpenGL và bỏ cạnh trùng.
+- Xuất tính SHA-256 trong lúc ghi, đọc metadata GLB chỉ từ chunk JSON, mở mỗi gói ZIP một lần cho cả tác vụ.
+- Sửa thông báo "0 MiB" khi xem trước JSON lớn. Dòng hỏng trong thư viện được bỏ qua thay vì làm hỏng cả thư viện. Ảnh lớn xem trước mịn hơn.
+- CI dùng Rust cố định trong rust-toolchain.toml, có cache, ghim action theo SHA và kiểm tra MSRV 1.89.
+- Mục trong Godot PCK cũng được dọn khi quét lại; gói không đọc được danh mục thì giữ nguyên các mục cũ.
+
 ## 0.5.0
 
 - Xem và chuyển đổi texture CTEX rời hoặc trong PCK/ZIP.

@@ -479,6 +479,36 @@ fn gl_tf_loads_relative_textures_and_keeps_pose_when_missing() -> Result<()> {
         preview.appearance.textures[&0].pixels.get_pixel(1, 1).0,
         [245, 205, 37, 255]
     );
+
+    // Xuất glTF mang theo .bin và texture với đúng đường dẫn tương đối.
+    let output = temp.path().join("out");
+    fs::create_dir(&output)?;
+    let job = Job::Export {
+        target: output.clone(),
+        assets: vec![asset.clone(), archived.clone()],
+        format: Format::Original,
+    };
+    let summary = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.warnings, 0, "{:?}", summary.log);
+    let manifest = read_json(&output.join("manifest.json"))?;
+    for entry in manifest["assets"].as_array().unwrap() {
+        let gltf = output.join(entry["path"].as_str().unwrap());
+        assert_eq!(gltf.file_name().unwrap(), "rig.gltf");
+        let folder = gltf.parent().unwrap();
+        assert_eq!(fs::read(folder.join("mesh.bin"))?, bin);
+        assert_eq!(fs::read(folder.join("textures/color map.png"))?, texture);
+        assert_eq!(entry["files"].as_array().unwrap().len(), 2);
+        let exported = Asset {
+            origin: Origin::File(gltf.clone()),
+            size: fs::metadata(&gltf)?.len(),
+            modified_ns: None,
+            ..asset.clone()
+        };
+        let reopened = model::preview(&exported)?;
+        assert_eq!(reopened.notice, None);
+        assert_eq!(reopened.appearance.textures.len(), 1);
+    }
+
     let pck = temp.path().join("rig.pck");
     fs::write(
         &pck,
@@ -540,7 +570,8 @@ fn opens_pck_formats_2_through_4_and_exports_original_assets() -> Result<()> {
             .unwrap()
             .contains(&format!("Godot 4.7.2 · PCK format {version} · 3 mục")));
         let picture = assets.iter().find(|a| a.format == "PNG").unwrap();
-        assert_eq!(picture.origin.source_path(), pack.canonicalize()?);
+        // App dùng dunce nên đường dẫn Windows không có tiền tố \\?\.
+        assert_eq!(picture.origin.source_path(), dunce::canonicalize(&pack)?);
         assert!(picture.origin.display().ends_with("res://ảnh/màu.png"));
         assert_eq!(source::bytes(picture, 1024 * 1024)?, image);
         assert_eq!(
@@ -772,5 +803,130 @@ fn ctex_raw_and_bc_decode_edge_blocks_and_validate_mipmaps() -> Result<()> {
             .to_string()
             .contains(hint));
     }
+    Ok(())
+}
+
+#[test]
+fn rescan_removes_missing_sources_and_zip_reorder_keeps_ids() -> Result<()> {
+    use std::io::Write;
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path().join("nguon");
+    fs::create_dir(&dir)?;
+    png(&dir.join("a.png"))?;
+    png(&dir.join("b.png"))?;
+    let pack = dir.join("pack.zip");
+    let write_zip = |names: &[&str]| -> Result<()> {
+        let mut zip = ZipWriter::new(File::create(&pack)?);
+        for name in names {
+            zip.start_file(*name, SimpleFileOptions::default())?;
+            zip.write_all(name.as_bytes())?;
+        }
+        zip.finish()?;
+        Ok(())
+    };
+    write_zip(&["x.txt", "y.txt"])?;
+    let db = catalog::database(&temp.path().join("lib.sqlite3"))?;
+    let (assets, _) = scan(vec![dir.clone()], &db)?;
+    assert_eq!(assets.len(), 5);
+    let mut x = assets.iter().find(|a| a.name == "x.txt").unwrap().clone();
+    x.favorite = true;
+    catalog::preferences(&db, &x)?;
+
+    fs::remove_file(dir.join("b.png"))?;
+    write_zip(&["y.txt", "x.txt"])?;
+    let (assets, summary) = scan(vec![dir.clone()], &db)?;
+    assert_eq!(assets.len(), 4, "{:?}", summary.log);
+    let moved = assets.iter().find(|a| a.name == "x.txt").unwrap();
+    assert_eq!(moved.id, x.id);
+    assert!(moved.favorite);
+    // Bản ghi cũ trỏ tới vị trí cũ vẫn đọc được nhờ tra theo tên mục.
+    assert_eq!(source::bytes(&x, 1024)?, b"x.txt");
+
+    // Quét một nguồn khác không đụng tới mục của nguồn này.
+    let other = temp.path().join("khac.png");
+    png(&other)?;
+    let (assets, _) = scan(vec![other], &db)?;
+    assert_eq!(assets.len(), 5);
+
+    fs::remove_file(&pack)?;
+    jobs::execute(&db, &Job::Prune, &Control::default(), |_| {})?;
+    assert_eq!(catalog::assets(&db)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn opens_version_one_library_and_rewrites_ids() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let image = temp.path().join("a.png");
+    png(&image)?;
+    let db_path = temp.path().join("cu.sqlite3");
+    {
+        let db = rusqlite::Connection::open(&db_path)?;
+        db.execute_batch(
+            "CREATE TABLE asset (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL,
+               favorite INTEGER NOT NULL DEFAULT 0, custom_group TEXT, sha256 TEXT);
+             CREATE TABLE state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+             PRAGMA user_version = 1;",
+        )?;
+        let asset = Asset {
+            id: "id-cu".to_owned(),
+            name: "a.png".to_owned(),
+            group: Group::Image,
+            format: "PNG".to_owned(),
+            // Bản cũ lưu đường dẫn từ std::fs::canonicalize (dạng \\?\C:\... trên Windows).
+            origin: Origin::File(image.canonicalize()?),
+            size: fs::metadata(&image)?.len(),
+            modified_ns: None,
+            detail: None,
+            favorite: false,
+            custom_group: None,
+            sha256: None,
+        };
+        db.execute(
+            "INSERT INTO asset (id, data, favorite, sha256) VALUES ('id-cu', ?1, 1, 'abc')",
+            [serde_json::to_string(&asset)?],
+        )?;
+    }
+    let db = catalog::database(&db_path)?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    assert_eq!(version, catalog::SCHEMA_VERSION);
+    assert!(temp.path().join("cu.sqlite3.v1.bak").is_file());
+    let assets = catalog::assets(&db)?;
+    assert_eq!(assets.len(), 1);
+    assert_eq!(assets[0].id, catalog::asset_id(&assets[0].origin));
+    assert!(assets[0].favorite);
+    assert_eq!(assets[0].sha256.as_deref(), Some("abc"));
+    // Quét lại cùng tệp không tạo bản ghi thứ hai.
+    let (assets, _) = scan(vec![image], &db)?;
+    assert_eq!(assets.len(), 1);
+    assert!(assets[0].favorite);
+    Ok(())
+}
+
+#[test]
+fn preview_limit_message_uses_readable_size() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("lon.json");
+    fs::write(&path, vec![b' '; 600 * 1024])?;
+    let db = catalog::database(&temp.path().join("lib.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let error = source::bytes(&assets[0], 512 * 1024)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("512.0 KiB"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn inspect_reads_glb_metadata_without_binary_chunk() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("rig.glb");
+    fs::write(&path, rig_fixture::glb(true))?;
+    let db = catalog::database(&temp.path().join("lib.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let info = model::inspect(&assets[0])?;
+    assert_eq!(info["animations"].as_array().unwrap().len(), 4);
+    assert_eq!(info["textures"], 1);
+    assert!(info["dependencies"].as_array().unwrap().is_empty());
     Ok(())
 }

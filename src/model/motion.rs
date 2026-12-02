@@ -143,6 +143,8 @@ struct Primitive {
     textured: bool,
     vertices: Vec<Vertex>,
     triangles: Vec<[usize; 3]>,
+    /// Cạnh không trùng lặp của các tam giác, dùng cho khung lưới.
+    edges: Vec<[usize; 2]>,
 }
 
 struct Vertex {
@@ -372,19 +374,24 @@ impl Scene {
                 textured: primitive.textured,
                 vertices: Vec::new(),
             };
-            for &triangle in &primitive.triangles {
-                let [a, b, c] = triangle.map(|index| points[index]);
-                if !a.into_iter().chain(b).chain(c).all(f32::is_finite) {
-                    continue;
-                }
-                if solid {
+            if solid {
+                for &triangle in &primitive.triangles {
+                    let [a, b, c] = triangle.map(|index| points[index]);
+                    if !a.into_iter().chain(b).chain(c).all(f32::is_finite) {
+                        continue;
+                    }
                     surface.vertices.extend(triangle.map(|index| SurfaceVertex {
                         position: points[index],
                         uv: primitive.vertices[index].uv,
                         color: primitive.vertices[index].color,
                     }));
-                } else {
-                    result.lines.extend([[a, b], [b, c], [c, a]]);
+                }
+            } else {
+                for &[a, b] in &primitive.edges {
+                    let (a, b) = (points[a], points[b]);
+                    if a.into_iter().chain(b).all(f32::is_finite) {
+                        result.lines.push([a, b]);
+                    }
                 }
             }
             if !surface.vertices.is_empty() {
@@ -627,6 +634,12 @@ fn read_meshes<'a>(
                 triangles.push(triangle);
             }
             remaining -= triangles.len();
+            let mut unique = HashSet::new();
+            let edges = triangles
+                .iter()
+                .flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]])
+                .filter(|&[a, b]| unique.insert([a.min(b), a.max(b)]))
+                .collect();
             result.push(Primitive {
                 node,
                 skin,
@@ -634,6 +647,7 @@ fn read_meshes<'a>(
                 textured: uvs.is_some(),
                 vertices,
                 triangles,
+                edges,
             });
             if remaining == 0 && indices.next().is_some() {
                 warnings.push(format!("Xem trước tối đa {MAX_TRIANGLES} tam giác"));

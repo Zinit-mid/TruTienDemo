@@ -9,8 +9,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
@@ -37,6 +38,10 @@ pub enum Job {
     Hash {
         assets: Vec<Asset>,
     },
+    Backup {
+        destination: PathBuf,
+    },
+    Prune,
 }
 
 impl Job {
@@ -46,6 +51,8 @@ impl Job {
             Self::Export { .. } => "Xuất tài nguyên",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::Hash { .. } => "Tính SHA-256",
+            Self::Backup { .. } => "Sao lưu thư viện",
+            Self::Prune => "Dọn mục mất nguồn",
         }
     }
 }
@@ -117,6 +124,17 @@ struct ManifestEntry {
     dependencies: Vec<String>,
     license: Option<String>,
     error: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<ManifestFile>,
+}
+
+#[derive(Serialize)]
+struct ManifestFile {
+    uri: String,
+    path: Option<String>,
+    sha256: Option<String>,
+    bytes: Option<u64>,
+    error: Option<String>,
 }
 
 struct Run<'a, F> {
@@ -170,25 +188,41 @@ pub fn execute(
         progress: Progress::default(),
         log: Vec::new(),
     };
-    let (result, output) = match job {
-        Job::Scan { roots } => (scan(db, roots, &mut run), None),
+    let mut output = None;
+    let result = match job {
+        Job::Scan { roots } => scan(db, roots, &mut run),
         Job::Export {
             target,
             assets,
             format,
-        } => (
-            export(db, target, assets, *format, &mut run),
-            Some(target.clone()),
-        ),
+        } => {
+            output = Some(target.clone());
+            export(db, target, assets, *format, &mut run)
+        }
         Job::Sprites {
             target,
             asset,
             grid,
-        } => (
-            sprites(target, asset, *grid, &mut run),
-            Some(target.clone()),
-        ),
-        Job::Hash { assets } => (hash(db, assets, &mut run), None),
+        } => {
+            output = Some(target.clone());
+            sprites(target, asset, *grid, &mut run)
+        }
+        Job::Hash { assets } => hash(db, assets, &mut run),
+        Job::Backup { destination } => {
+            run.change("Đang sao chép thư viện".to_owned());
+            catalog::backup(db, destination).map(|path| {
+                run.progress.done = 1;
+                run.progress.bytes = fs::metadata(&path).map_or(0, |m| m.len());
+                output = Some(path);
+            })
+        }
+        Job::Prune => {
+            let control = run.control;
+            catalog::remove_missing(db, || control.check()).map(|removed| {
+                run.progress.done = removed;
+                run.change(format!("Đã xóa {removed} mục mất nguồn"));
+            })
+        }
     };
     let cancelled = control.mode() == Mode::Cancelled;
     if let Err(error) = result {
@@ -214,41 +248,57 @@ pub fn execute(
 
 fn scan(db: &Connection, roots: &[PathBuf], run: &mut Run<impl FnMut(Progress)>) -> Result<()> {
     let control = run.control;
+    let seen = catalog::next_scan(db)?;
     let mut batch = Vec::with_capacity(64);
+    let mut root = String::new();
+    let mut scanned = Vec::new();
+    let mut skipped = Vec::new();
     let result = source::scan(
         roots,
         |entry| {
             match entry {
+                ScanItem::Root(path) => {
+                    root = path.display().to_string();
+                    scanned.push(path);
+                }
                 ScanItem::Asset(asset) => {
                     run.progress.done += 1;
                     if matches!(asset.origin, catalog::Origin::File(_)) {
                         run.progress.bytes = run.progress.bytes.saturating_add(asset.size);
                     }
                     run.change(asset.name.clone());
-                    batch.push(asset);
+                    batch.push((root.clone(), asset));
                     if batch.len() == 64 {
-                        flush(db, &mut batch)?;
+                        flush(db, &mut batch, seen)?;
                     }
                 }
                 ScanItem::Warning(warning) => run.warn(warning),
+                ScanItem::Skipped(path) => skipped.push(path),
             }
             Ok(())
         },
         || control.check(),
     );
-    if result.is_ok() || control.mode() == Mode::Cancelled {
-        flush(db, &mut batch)?;
+    // Luôn ghi lô cuối, kể cả khi quét dừng giữa chừng.
+    let flushed = flush(db, &mut batch, seen);
+    result?;
+    flushed?;
+    let removed = catalog::remove_unseen(db, &scanned, seen, &skipped)?;
+    if removed > 0 {
+        run.log.push(format!(
+            "Đã xóa {removed} mục không còn trong nguồn đã quét"
+        ));
     }
-    result
+    Ok(())
 }
 
-fn flush(db: &Connection, batch: &mut Vec<Asset>) -> Result<()> {
+fn flush(db: &Connection, batch: &mut Vec<(String, Asset)>, seen: i64) -> Result<()> {
     if batch.is_empty() {
         return Ok(());
     }
     let transaction = db.unchecked_transaction()?;
-    for asset in batch.iter() {
-        catalog::put(&transaction, asset)?;
+    for (root, asset) in batch.iter() {
+        catalog::put(&transaction, asset, root, seen)?;
     }
     transaction.commit()?;
     batch.clear();
@@ -257,9 +307,10 @@ fn flush(db: &Connection, batch: &mut Vec<Asset>) -> Result<()> {
 
 fn hash(db: &Connection, assets: &[Asset], run: &mut Run<impl FnMut(Progress)>) -> Result<()> {
     run.progress.total = Some(assets.len());
+    let mut archives = source::Archives::default();
     for asset in assets {
         run.control.check()?;
-        match source::copy_and_hash(asset, io::sink(), || run.control.check()) {
+        match source::copy_and_hash_with(asset, io::sink(), || run.control.check(), &mut archives) {
             Ok(value) => {
                 catalog::set_hash(db, &asset.id, &value)?;
                 run.progress.bytes = run.progress.bytes.saturating_add(asset.size);
@@ -310,10 +361,30 @@ fn digest(reader: &mut File, check: &Control) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
+/// Ghi vào tệp và tính SHA-256 cùng lúc, để không phải đọc lại tệp vừa ghi.
+struct Hashing<'a> {
+    file: &'a mut File,
+    hash: Sha256,
+    bytes: u64,
+}
+
+impl Write for Hashing<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(data)?;
+        self.hash.update(&data[..n]);
+        self.bytes += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 fn atomic(
     path: &Path,
     check: &Control,
-    write: impl FnOnce(&mut File) -> Result<()>,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<(String, u64)> {
     let dir = path
         .parent()
@@ -321,11 +392,16 @@ fn atomic(
     let mut stage = tempfile::Builder::new()
         .prefix(".studio-")
         .tempfile_in(dir)?;
-    write(stage.as_file_mut())?;
+    let mut writer = Hashing {
+        file: stage.as_file_mut(),
+        hash: Sha256::new(),
+        bytes: 0,
+    };
+    write(&mut writer)?;
+    writer.flush()?;
+    let (sha256, bytes) = (format!("{:x}", writer.hash.finalize()), writer.bytes);
     check.check()?;
     stage.as_file().sync_all()?;
-    let bytes = stage.as_file().metadata()?.len();
-    let sha256 = digest(&mut stage.reopen()?, check)?;
     match stage.persist_noclobber(path) {
         Ok(_) => (),
         Err(problem) if problem.error.kind() == io::ErrorKind::AlreadyExists => {
@@ -341,6 +417,14 @@ fn atomic(
         Err(problem) => return Err(problem.into()),
     }
     Ok((sha256, bytes))
+}
+
+/// Mã hóa ảnh vào bộ nhớ (bộ mã hóa cần Seek) rồi ghi ra luồng.
+fn encode_to(format: Format, pixels: RgbaImage, output: &mut dyn Write) -> Result<()> {
+    let mut buffer = Cursor::new(Vec::new());
+    format.encode(pixels, &mut buffer)?;
+    output.write_all(buffer.get_ref())?;
+    Ok(())
 }
 
 fn prepare_folder(root: &Path, name: &str) -> Result<PathBuf> {
@@ -370,6 +454,7 @@ fn export(
 ) -> Result<()> {
     run.progress.total = Some(assets.len());
     let mut entries = Vec::with_capacity(assets.len());
+    let mut archives = source::Archives::default();
     for asset in assets {
         run.control.check()?;
         let mut entry = ManifestEntry {
@@ -384,23 +469,20 @@ fn export(
             error: None,
             dependencies: Vec::new(),
             license: None,
+            files: Vec::new(),
         };
         if asset.group == Group::Model && matches!(asset.format.as_str(), "GLTF" | "GLB") {
-            match crate::model::inspect(asset) {
+            match crate::model::inspect_with(asset, &mut archives) {
                 Ok(info) => {
+                    let mut unique = HashSet::new();
                     entry.dependencies = info["dependencies"]
                         .as_array()
                         .into_iter()
                         .flatten()
                         .filter_map(Value::as_str)
+                        .filter(|uri| unique.insert(*uri))
                         .map(str::to_owned)
                         .collect();
-                    if !entry.dependencies.is_empty() {
-                        run.warn(format!(
-                            "{}: GLTF/GLB có tệp phụ. Gói chỉ chứa tệp đã chọn",
-                            asset.name
-                        ));
-                    }
                 }
                 Err(error) => run.warn(format!(
                     "{}: Không đọc được metadata mô hình: {error:#}",
@@ -419,25 +501,68 @@ fn export(
         } else {
             safe_name(&asset.name)
         };
-        let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
+        let prefix = &asset.id[..asset.id.len().min(20)];
         let folder = entry.group.folder();
+        // Mô hình có tệp phụ được xuất vào thư mục riêng, giữ tên gốc và đường dẫn tương đối.
+        let bundle = (!entry.dependencies.is_empty()).then(|| format!("{prefix}-{base}"));
+        let relative = match &bundle {
+            Some(bundle) => format!("{folder}/{bundle}/{base}"),
+            None => format!("{folder}/{prefix}-{base}"),
+        };
         let operation = (|| -> Result<(String, u64)> {
-            let directory = prepare_folder(target, folder)?;
-            atomic(&directory.join(&name), run.control, |staged| {
+            let mut directory = prepare_folder(target, folder)?;
+            if let Some(bundle) = &bundle {
+                directory = prepare_folder(&directory, bundle)?;
+            }
+            let file = relative.rsplit('/').next().unwrap_or(&base);
+            atomic(&directory.join(file), run.control, |staged| {
                 if convert {
-                    format.encode(media::decode(asset)?, staged)?;
+                    encode_to(format, media::decode_with(asset, &mut archives)?, staged)?;
                 } else {
-                    source::copy_and_hash(asset, staged, || run.control.check())?;
+                    source::copy_and_hash_with(
+                        asset,
+                        staged,
+                        || run.control.check(),
+                        &mut archives,
+                    )?;
                 }
                 Ok(())
             })
         })();
+        if let (Some(bundle), Ok(_)) = (&bundle, &operation) {
+            let directory = target.join(folder).join(bundle);
+            for uri in &entry.dependencies {
+                run.control.check()?;
+                let file = export_dependency(asset, uri, &directory, run.control, &mut archives);
+                let file = match file {
+                    Ok(file) => file,
+                    Err(error) if run.control.mode() != Mode::Cancelled => {
+                        run.warn(format!("{}: tệp phụ {uri}: {error:#}", asset.name));
+                        ManifestFile {
+                            uri: uri.clone(),
+                            path: None,
+                            sha256: None,
+                            bytes: None,
+                            error: Some(format!("{error:#}")),
+                        }
+                    }
+                    Err(error) => return Err(error),
+                };
+                if let Some(bytes) = file.bytes {
+                    run.progress.bytes = run.progress.bytes.saturating_add(bytes);
+                }
+                entry.files.push(ManifestFile {
+                    path: file.path.map(|path| format!("{folder}/{bundle}/{path}")),
+                    ..file
+                });
+            }
+        }
         match operation {
             Ok((sha256, bytes)) => {
                 if !convert {
                     catalog::set_hash(db, &asset.id, &sha256)?;
                 }
-                entry.path = Some(format!("{folder}/{name}"));
+                entry.path = Some(relative);
                 entry.sha256 = Some(sha256);
                 entry.bytes = Some(bytes);
                 run.progress.bytes = run.progress.bytes.saturating_add(bytes);
@@ -460,6 +585,41 @@ fn export(
     write_json(&target.join("manifest.json"), &manifest, run.control)
 }
 
+fn export_dependency(
+    asset: &Asset,
+    uri: &str,
+    directory: &Path,
+    control: &Control,
+    archives: &mut source::Archives,
+) -> Result<ManifestFile> {
+    let relative = crate::model::dependency_path(uri)?;
+    let mut folder = directory.to_owned();
+    let parts: Vec<_> = relative.components().collect();
+    let (file, parents) = parts
+        .split_last()
+        .ok_or_else(|| anyhow!("Đường dẫn tệp phụ rỗng"))?;
+    for part in parents {
+        folder = prepare_folder(&folder, &part.as_os_str().to_string_lossy())?;
+    }
+    let data = crate::model::read_dependency(asset, uri, crate::model::DEPENDENCY_LIMIT, archives)?;
+    let (sha256, bytes) = atomic(&folder.join(file.as_os_str()), control, |staged| {
+        staged.write_all(&data)?;
+        Ok(())
+    })?;
+    let path = parts
+        .iter()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    Ok(ManifestFile {
+        uri: uri.to_owned(),
+        path: Some(path),
+        sha256: Some(sha256),
+        bytes: Some(bytes),
+        error: None,
+    })
+}
+
 fn sprites(
     target: &Path,
     asset: &Asset,
@@ -478,7 +638,7 @@ fn sprites(
         let pixels = media::frame_image(&image, frame);
         let bounds = bounding_box(&pixels);
         let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
-            Format::Png.encode(pixels, file)
+            encode_to(Format::Png, pixels, file)
         })?;
         manifest.push(json!({
             "index": index, "path": format!("Animations/{filename}"),
