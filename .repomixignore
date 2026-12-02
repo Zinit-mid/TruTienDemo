@@ -1,0 +1,12 @@
+target/
+dist/
+cache/
+extracted_assets/
+downloaded_tools/
+*.log
+*.sqlite3*
+*.zip
+*.exe
+*.png
+*.ico
+*.glb

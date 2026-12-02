@@ -1,0 +1,32 @@
+# Game Asset Studio
+
+Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Phiên bản đầu tập trung vào tệp rời, ZIP, ảnh 2D và lưới sprite. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
+
+## Chạy bản portable
+
+Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công, tải artifact **Game-Asset-Studio-Windows-x64**, giải nén rồi mở **Game-Asset-Studio.exe**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
+
+## Dùng ứng dụng
+
+1. Chọn **Thư mục** hoặc **Tệp / ZIP**. Bạn cũng có thể kéo nhiều tệp và thư mục vào cửa sổ.
+2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
+3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
+4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
+5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính và tác vụ đang chạy. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Khi khởi động lại, nút **Chạy tiếp** mở lại tác vụ đã lưu. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
+
+## Build từ mã nguồn
+
+Cần Rust stable và công cụ build C. Trên Windows dùng Visual Studio Build Tools với Desktop development with C++ và Windows SDK.
+
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo test --workspace --locked
+    cargo build --release --locked
+
+Bản build nằm ở target/release/game-asset-studio.exe. Các crate nằm trong Cargo.lock, xem thông tin giấy phép và backend trong [DEPENDENCIES.md](DEPENDENCIES.md).
+
+## Duy trì dự án
+
+Đọc [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md) và [PROGRESS.md](PROGRESS.md) trước khi tiếp tục. [TEST_REPORT.md](TEST_REPORT.md) ghi môi trường và bằng chứng nghiệm thu. Mã nguồn và bộ kiểm thử dùng fixture tự tạo, có thể chạy mà không cần tệp của game thương mại.

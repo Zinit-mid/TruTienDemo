@@ -1,0 +1,276 @@
+use anyhow::Result;
+use game_asset_studio::{
+    catalog::{self, Asset, Group, Origin},
+    jobs::{self, Control, Job, Mode},
+    media::{Format, Grid},
+    model, source,
+};
+use image::{Rgba, RgbaImage};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+fn png(path: &Path) -> Result<()> {
+    let mut image = RgbaImage::new(4, 2);
+    image.put_pixel(0, 0, Rgba([255, 0, 0, 128]));
+    image.put_pixel(2, 1, Rgba([0, 255, 0, 255]));
+    image.save(path)?;
+    Ok(())
+}
+
+fn read_json(path: &Path) -> Result<Value> {
+    Ok(serde_json::from_reader(File::open(path)?)?)
+}
+
+fn scan(roots: Vec<PathBuf>, db: &rusqlite::Connection) -> Result<(Vec<Asset>, jobs::Summary)> {
+    let summary = jobs::execute(db, &Job::Scan { roots }, &Control::default(), |_| {})?;
+    Ok((catalog::assets(db)?, summary))
+}
+
+#[test]
+fn scan_zip_unicode_skip_bad_paths_and_keep_source_unchanged() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path().join("Ảnh nhân vật");
+    fs::create_dir(&dir)?;
+    let png_path = dir.join("Kiếm.png");
+    png(&png_path)?;
+    let original = fs::read(&png_path)?;
+    let archive = dir.join("dữ liệu.zip");
+    let mut zip = ZipWriter::new(File::create(&archive)?);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    zip.start_file("folder/sprite.png", options)?;
+    zip.write_all(&original)?;
+    zip.start_file("../ngoai.txt", options)?;
+    zip.write_all(b"unsafe relative name")?;
+    zip.start_file("giay-phep.txt", options)?;
+    zip.write_all(b"fixture")?;
+    zip.finish()?;
+    let malformed = dir.join("loi.zip");
+    fs::write(&malformed, b"PK\x03\x04invalid")?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, run) = scan(vec![dir.clone()], &db)?;
+    assert_eq!(run.progress.warnings, 2);
+    assert_eq!(run.progress.done, 5);
+    assert_eq!(assets.len(), 5);
+    let sprite = assets
+        .iter()
+        .find(|asset| asset.name == "sprite.png")
+        .unwrap();
+    assert_eq!(sprite.group, Group::Image);
+    assert!(matches!(sprite.origin, Origin::Zip { .. }));
+    assert_eq!(source::bytes(sprite, 1024)?, original);
+    assert_eq!(fs::read(png_path)?, original);
+    assert!(!assets.iter().any(|asset| asset.name == "ngoai.txt"));
+    assert!(!temp.path().join("ngoai.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("chuyển_động.png");
+    png(&path)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let asset = assets.pop().unwrap();
+    let target = jobs::output_dir(temp.path())?;
+    let grid = Grid {
+        columns: 2,
+        rows: 1,
+        fps: 8,
+    };
+    jobs::execute(
+        &db,
+        &Job::Sprites {
+            target: target.clone(),
+            asset: asset.clone(),
+            grid,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let first = image::open(target.join("Animations/frame-00000.png"))?.into_rgba8();
+    let second = image::open(target.join("Animations/frame-00001.png"))?.into_rgba8();
+    assert_eq!(first.dimensions(), (2, 2));
+    assert_eq!(*first.get_pixel(0, 0), Rgba([255, 0, 0, 128]));
+    assert_eq!(*second.get_pixel(0, 1), Rgba([0, 255, 0, 255]));
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(
+        manifest["frames"][0]["pivot"],
+        manifest["frames"][1]["pivot"]
+    );
+    assert_eq!(manifest["frames"][0]["bounding_box"], json!([0, 0, 1, 1]));
+    assert_eq!(manifest["frames"][1]["bounding_box"], json!([0, 1, 1, 1]));
+    assert_eq!(manifest["frames"][1]["time_seconds"], json!(0.125));
+    assert!(Grid { columns: 3, ..grid }.frames(4, 2).is_err());
+    let output = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: output.clone(),
+            assets: vec![asset],
+            format: Format::Webp,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let manifest = read_json(&output.join("manifest.json"))?;
+    let converted = output.join(manifest["assets"][0]["path"].as_str().unwrap());
+    assert_eq!(
+        *image::open(converted)?.into_rgba8().get_pixel(0, 0),
+        Rgba([255, 0, 0, 128])
+    );
+    Ok(())
+}
+
+#[test]
+fn batch_continues_after_missing_file_and_refuses_overwrite() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let a = temp.path().join("a.txt");
+    let b = temp.path().join("b.txt");
+    fs::write(&a, b"first")?;
+    fs::write(&b, b"second")?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, _) = scan(vec![a.clone(), b.clone()], &db)?;
+    fs::remove_file(b)?;
+    let target = jobs::output_dir(temp.path())?;
+    let control = Control::default();
+    let job = Job::Export {
+        assets,
+        target: target.clone(),
+        format: Format::Original,
+    };
+    let result = jobs::execute(&db, &job, &control, |_| {})?;
+    assert_eq!(result.progress.done, 2);
+    assert_eq!(result.progress.warnings, 1);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let rows = manifest["assets"].as_array().unwrap();
+    let good = rows.iter().find(|row| row["name"] == "a.txt").unwrap();
+    let fail = rows.iter().find(|row| row["name"] == "b.txt").unwrap();
+    assert_ne!(fail["error"], Value::Null);
+    assert_eq!(good["sha256"].as_str().unwrap().len(), 64);
+    let output = target.join(good["path"].as_str().unwrap());
+    assert_eq!(fs::read(&output)?, b"first");
+    jobs::execute(&db, &job, &control, |_| {})?;
+    fs::write(&output, b"keep existing")?;
+    assert!(jobs::execute(&db, &job, &control, |_| {}).is_err());
+    assert_eq!(fs::read(&output)?, b"keep existing");
+    assert_eq!(fs::read(&a)?, b"first");
+    Ok(())
+}
+
+#[test]
+fn library_persists_hash_preferences_resume_and_backup() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let a = temp.path().join("a.png");
+    let b = temp.path().join("b.png");
+    png(&a)?;
+    fs::copy(&a, &b)?;
+    let db_path = temp.path().join("test.sqlite3");
+    let db = catalog::database(&db_path)?;
+    let request = Job::Scan {
+        roots: vec![a.clone(), b.clone()],
+    };
+    catalog::set_state(&db, jobs::PENDING, &request)?;
+    let control = Control::default();
+    let interrupted = jobs::execute(&db, &request, &control, |_| control.set(Mode::Cancelled))?;
+    assert!(interrupted.cancelled);
+    assert_eq!(catalog::assets(&db)?.len(), 1);
+    drop(db);
+
+    let db = catalog::database(&db_path)?;
+    let resumed: Job = catalog::get_state(&db, jobs::PENDING)?.unwrap();
+    jobs::execute(&db, &resumed, &Control::default(), |_| {})?;
+    let mut assets = catalog::assets(&db)?;
+    assert_eq!(assets.len(), 2);
+    assets[0].favorite = true;
+    assets[0].custom_group = Some(Group::Character);
+    catalog::preferences(&db, &assets[0])?;
+    jobs::execute(&db, &Job::Hash { assets }, &Control::default(), |_| {})?;
+    scan(vec![a, b], &db)?;
+    let result = catalog::assets(&db)?;
+    assert_eq!(result[0].sha256, result[1].sha256);
+    assert!(result[0].sha256.is_some());
+    assert!(result
+        .iter()
+        .any(|asset| asset.favorite && asset.group() == Group::Character));
+    let backup_path = catalog::backup(&db, temp.path())?;
+    let backup = catalog::database(&backup_path)?;
+    assert_eq!(catalog::assets(&backup)?.len(), 2);
+    Ok(())
+}
+
+fn glb() -> Result<Vec<u8>> {
+    let mut bin = Vec::new();
+    for value in [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    ] {
+        bin.extend(value.to_le_bytes());
+    }
+    let mut data = serde_json::to_vec(&json!({
+        "asset": {"version":"2.0"}, "scene": 0, "scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}], "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "animations":[{"name":"Clip gốc","samplers":[{"input":1,"output":2,"interpolation":"LINEAR"}],
+            "channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}],
+        "buffers":[{"byteLength":bin.len()}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},
+            {"buffer":0,"byteOffset":36,"byteLength":8},{"buffer":0,"byteOffset":44,"byteLength":24}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[0.5]},
+            {"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}
+        ]
+    }))?;
+    while !data.len().is_multiple_of(4) {
+        data.push(b' ');
+    }
+    let mut glb = b"glTF".to_vec();
+    glb.extend(2_u32.to_le_bytes());
+    glb.extend(((28 + data.len() + bin.len()) as u32).to_le_bytes());
+    glb.extend((data.len() as u32).to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(data);
+    glb.extend((bin.len() as u32).to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(bin);
+    Ok(glb)
+}
+
+#[test]
+fn glb_metadata_geometry_and_round_trip_keep_clip() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let glb_path = temp.path().join("mô hình.glb");
+    let original = glb()?;
+    fs::write(&glb_path, &original)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, _) = scan(vec![glb_path], &db)?;
+    let preview = model::preview(&assets[0])?;
+    assert_eq!(preview.lines.len(), 3);
+    assert_eq!(preview.information["animations"][0]["name"], "Clip gốc");
+    assert_eq!(
+        preview.information["animations"][0]["duration_seconds"],
+        json!(0.5)
+    );
+    let target = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets,
+            format: Format::Original,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let file = target.join(manifest["assets"][0]["path"].as_str().unwrap());
+    assert_eq!(fs::read(&file)?, original);
+    let (returned, _) = scan(vec![file], &db)?;
+    assert_eq!(returned.len(), 2);
+    assert!(returned.iter().all(|asset| model::preview(asset).is_ok()));
+    Ok(())
+}

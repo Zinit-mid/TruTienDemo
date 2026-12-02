@@ -1,0 +1,520 @@
+use crate::{
+    catalog::{self, Asset, Group},
+    media::{self, Format, Grid},
+    source::{self, ScanItem},
+};
+use anyhow::{anyhow, ensure, Result};
+use image::{Rgba, RgbaImage};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub const PENDING: &str = "pending_job";
+pub const LAST_RUN: &str = "last_run";
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Job {
+    Scan {
+        roots: Vec<PathBuf>,
+    },
+    Export {
+        target: PathBuf,
+        assets: Vec<Asset>,
+        format: Format,
+    },
+    Sprites {
+        target: PathBuf,
+        asset: Asset,
+        grid: Grid,
+    },
+    Hash {
+        assets: Vec<Asset>,
+    },
+}
+
+impl Job {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Scan { .. } => "Quét nguồn",
+            Self::Export { .. } => "Xuất tài nguyên",
+            Self::Sprites { .. } => "Tách khung sprite",
+            Self::Hash { .. } => "Tính SHA-256",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
+pub enum Mode {
+    Running,
+    Paused,
+    Cancelled,
+}
+
+#[derive(Default)]
+pub struct Control(AtomicU8);
+
+impl Control {
+    pub fn set(&self, mode: Mode) {
+        self.0.store(mode as u8, Ordering::Release);
+    }
+
+    pub fn mode(&self) -> Mode {
+        match self.0.load(Ordering::Acquire) {
+            x if x == Mode::Paused as u8 => Mode::Paused,
+            x if x == Mode::Cancelled as u8 => Mode::Cancelled,
+            _ => Mode::Running,
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        loop {
+            match self.mode() {
+                Mode::Running => return Ok(()),
+                Mode::Cancelled => return Err(anyhow!("Đã hủy tác vụ")),
+                Mode::Paused => thread::sleep(Duration::from_millis(40)),
+            }
+        }
+    }
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+pub struct Progress {
+    pub done: usize,
+    pub total: Option<usize>,
+    pub warnings: usize,
+    pub bytes: u64,
+    pub elapsed_ms: u128,
+    pub recent: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Summary {
+    pub title: String,
+    pub progress: Progress,
+    pub output: Option<PathBuf>,
+    pub log: Vec<String>,
+    pub cancelled: bool,
+}
+
+#[derive(Serialize)]
+struct ManifestEntry {
+    id: String,
+    name: String,
+    group: Group,
+    format: String,
+    source: String,
+    path: Option<String>,
+    sha256: Option<String>,
+    bytes: Option<u64>,
+    dependencies: Vec<String>,
+    license: Option<String>,
+    error: Option<String>,
+}
+
+struct Run<'a, F> {
+    control: &'a Control,
+    notify: F,
+    started: Instant,
+    last_update: Option<Instant>,
+    progress: Progress,
+    log: Vec<String>,
+}
+
+impl<F: FnMut(Progress)> Run<'_, F> {
+    fn change(&mut self, recent: String) {
+        self.progress.recent = recent;
+        self.progress.elapsed_ms = self.started.elapsed().as_millis();
+        if self
+            .last_update
+            .is_none_or(|last| last.elapsed() >= Duration::from_millis(90))
+        {
+            self.last_update = Some(Instant::now());
+            (self.notify)(self.progress.clone());
+        }
+    }
+    fn warn(&mut self, message: String) {
+        self.progress.warnings += 1;
+        if self.log.len() < 1000 {
+            self.log.push(message.clone());
+        }
+        self.change(message);
+    }
+}
+
+pub fn output_dir(parent: &Path) -> Result<PathBuf> {
+    Ok(tempfile::Builder::new()
+        .prefix("GameAssets-")
+        .tempdir_in(parent)?
+        .keep())
+}
+
+pub fn execute(
+    db: &Connection,
+    job: &Job,
+    control: &Control,
+    notify: impl FnMut(Progress),
+) -> Result<Summary> {
+    let mut run = Run {
+        control,
+        notify,
+        started: Instant::now(),
+        last_update: None,
+        progress: Progress::default(),
+        log: Vec::new(),
+    };
+    let (result, output) = match job {
+        Job::Scan { roots } => (scan(db, roots, &mut run), None),
+        Job::Export {
+            target,
+            assets,
+            format,
+        } => (
+            export(db, target, assets, *format, &mut run),
+            Some(target.clone()),
+        ),
+        Job::Sprites {
+            target,
+            asset,
+            grid,
+        } => (
+            sprites(target, asset, *grid, &mut run),
+            Some(target.clone()),
+        ),
+        Job::Hash { assets } => (hash(db, assets, &mut run), None),
+    };
+    let cancelled = control.mode() == Mode::Cancelled;
+    if let Err(error) = result {
+        if !cancelled {
+            return Err(error);
+        }
+    }
+    if run.progress.warnings > run.log.len() {
+        run.log.push(format!(
+            "Đã lược {} mục nhật ký trong giao diện",
+            run.progress.warnings - run.log.len()
+        ));
+    }
+    run.progress.elapsed_ms = run.started.elapsed().as_millis();
+    Ok(Summary {
+        title: job.label().to_owned(),
+        progress: run.progress,
+        output,
+        log: run.log,
+        cancelled,
+    })
+}
+
+fn scan(db: &Connection, roots: &[PathBuf], run: &mut Run<impl FnMut(Progress)>) -> Result<()> {
+    let control = run.control;
+    let mut batch = Vec::with_capacity(64);
+    let result = source::scan(
+        roots,
+        |entry| {
+            match entry {
+                ScanItem::Asset(asset) => {
+                    run.progress.done += 1;
+                    if matches!(asset.origin, catalog::Origin::File(_)) {
+                        run.progress.bytes = run.progress.bytes.saturating_add(asset.size);
+                    }
+                    run.change(asset.name.clone());
+                    batch.push(asset);
+                    if batch.len() == 64 {
+                        flush(db, &mut batch)?;
+                    }
+                }
+                ScanItem::Warning(warning) => run.warn(warning),
+            }
+            Ok(())
+        },
+        || control.check(),
+    );
+    if result.is_ok() || control.mode() == Mode::Cancelled {
+        flush(db, &mut batch)?;
+    }
+    result
+}
+
+fn flush(db: &Connection, batch: &mut Vec<Asset>) -> Result<()> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let transaction = db.unchecked_transaction()?;
+    for asset in batch.iter() {
+        catalog::put(&transaction, asset)?;
+    }
+    transaction.commit()?;
+    batch.clear();
+    Ok(())
+}
+
+fn hash(db: &Connection, assets: &[Asset], run: &mut Run<impl FnMut(Progress)>) -> Result<()> {
+    run.progress.total = Some(assets.len());
+    for asset in assets {
+        run.control.check()?;
+        match source::copy_and_hash(asset, io::sink(), || run.control.check()) {
+            Ok(value) => {
+                catalog::set_hash(db, &asset.id, &value)?;
+                run.progress.bytes = run.progress.bytes.saturating_add(asset.size);
+            }
+            Err(error) if run.control.mode() != Mode::Cancelled => {
+                run.warn(format!("{}: {error:#}", asset.name))
+            }
+            Err(error) => return Err(error),
+        }
+        run.progress.done += 1;
+        run.change(asset.name.clone());
+    }
+    Ok(())
+}
+
+fn safe_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .take(80)
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name.trim_matches([' ', '.']);
+    if name.is_empty() {
+        "tep".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+fn digest(reader: &mut File, check: &Control) -> Result<String> {
+    use std::io::Read;
+    let mut hash = Sha256::new();
+    let mut bytes = vec![0; 128 * 1024];
+    loop {
+        check.check()?;
+        let read = reader.read(&mut bytes)?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&bytes[..read]);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn atomic(
+    path: &Path,
+    check: &Control,
+    write: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<(String, u64)> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| anyhow!("Không có thư mục đầu ra"))?;
+    let mut stage = tempfile::Builder::new()
+        .prefix(".studio-")
+        .tempfile_in(dir)?;
+    write(stage.as_file_mut())?;
+    check.check()?;
+    stage.as_file().sync_all()?;
+    let bytes = stage.as_file().metadata()?.len();
+    let sha256 = digest(&mut stage.reopen()?, check)?;
+    match stage.persist_noclobber(path) {
+        Ok(_) => (),
+        Err(problem) if problem.error.kind() == io::ErrorKind::AlreadyExists => {
+            ensure!(
+                fs::symlink_metadata(path)?.is_file(),
+                "Đầu ra có sẵn không phải tệp thường"
+            );
+            ensure!(
+                digest(&mut File::open(path)?, check)? == sha256,
+                "Tệp đích đã có dữ liệu khác"
+            );
+        }
+        Err(problem) => return Err(problem.into()),
+    }
+    Ok((sha256, bytes))
+}
+
+fn prepare_folder(root: &Path, name: &str) -> Result<PathBuf> {
+    ensure!(
+        fs::symlink_metadata(root)?.is_dir(),
+        "Thư mục xuất đã bị di chuyển hoặc thay thế"
+    );
+    let dir = root.join(name);
+    match fs::create_dir(&dir) {
+        Ok(()) => (),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(
+        fs::symlink_metadata(&dir)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    Ok(dir)
+}
+
+fn export(
+    db: &Connection,
+    target: &Path,
+    assets: &[Asset],
+    format: Format,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<()> {
+    run.progress.total = Some(assets.len());
+    let mut entries = Vec::with_capacity(assets.len());
+    for asset in assets {
+        run.control.check()?;
+        let mut entry = ManifestEntry {
+            id: asset.id.clone(),
+            name: asset.name.clone(),
+            group: asset.group(),
+            source: asset.origin.display(),
+            format: asset.format.clone(),
+            path: None,
+            sha256: None,
+            bytes: None,
+            error: None,
+            dependencies: Vec::new(),
+            license: None,
+        };
+        if asset.group == Group::Model && matches!(asset.format.as_str(), "GLTF" | "GLB") {
+            match crate::model::inspect(asset) {
+                Ok(info) => {
+                    entry.dependencies = info["dependencies"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    if !entry.dependencies.is_empty() {
+                        run.warn(format!(
+                            "{}: GLTF/GLB có tệp phụ. Gói chỉ chứa tệp đã chọn",
+                            asset.name
+                        ));
+                    }
+                }
+                Err(error) => run.warn(format!(
+                    "{}: Không đọc được metadata mô hình: {error:#}",
+                    asset.name
+                )),
+            }
+        }
+        let convert = asset.group == Group::Image && format != Format::Original;
+        let base = if let Some(extension) = format.extension().filter(|_| convert) {
+            entry.format = format.label().to_owned();
+            let stem = asset
+                .name
+                .rsplit_once('.')
+                .map_or(asset.name.as_str(), |(stem, _)| stem);
+            format!("{}.{}", safe_name(stem), extension)
+        } else {
+            safe_name(&asset.name)
+        };
+        let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
+        let folder = entry.group.folder();
+        let operation = (|| -> Result<(String, u64)> {
+            let directory = prepare_folder(target, folder)?;
+            atomic(&directory.join(&name), run.control, |staged| {
+                if convert {
+                    format.encode(media::decode(asset)?, staged)?;
+                } else {
+                    source::copy_and_hash(asset, staged, || run.control.check())?;
+                }
+                Ok(())
+            })
+        })();
+        match operation {
+            Ok((sha256, bytes)) => {
+                if !convert {
+                    catalog::set_hash(db, &asset.id, &sha256)?;
+                }
+                entry.path = Some(format!("{folder}/{name}"));
+                entry.sha256 = Some(sha256);
+                entry.bytes = Some(bytes);
+                run.progress.bytes = run.progress.bytes.saturating_add(bytes);
+            }
+            Err(error) if run.control.mode() != Mode::Cancelled => {
+                entry.error = Some(format!("{error:#}"));
+                run.warn(format!("{}: {error:#}", asset.name));
+            }
+            Err(error) => return Err(error),
+        }
+        run.progress.done += 1;
+        run.change(asset.name.clone());
+        entries.push(entry);
+    }
+    ensure!(
+        fs::symlink_metadata(target)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    let manifest = json!({"schema_version": 1, "assets": entries});
+    write_json(&target.join("manifest.json"), &manifest, run.control)
+}
+
+fn sprites(
+    target: &Path,
+    asset: &Asset,
+    grid: Grid,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<()> {
+    run.control.check()?;
+    let image = media::decode(asset)?;
+    let frames = grid.frames(image.width(), image.height())?;
+    run.progress.total = Some(frames.len());
+    let mut manifest = Vec::with_capacity(frames.len());
+    let directory = prepare_folder(target, "Animations")?;
+    for (index, frame) in frames.iter().copied().enumerate() {
+        run.control.check()?;
+        let filename = format!("frame-{index:05}.png");
+        let pixels = media::frame_image(&image, frame);
+        let bounds = bounding_box(&pixels);
+        let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
+            Format::Png.encode(pixels, file)
+        })?;
+        manifest.push(json!({
+            "index": index, "path": format!("Animations/{filename}"),
+            "source_rect": [frame.x, frame.y, frame.width, frame.height],
+            "pivot": [frame.width as f64 / 2.0, frame.height],
+            "bounding_box": bounds, "time_seconds": index as f64 / f64::from(grid.fps),
+            "duration_seconds": 1.0 / f64::from(grid.fps), "sha256": sha256,
+        }));
+        run.progress.done += 1;
+        run.progress.bytes += bytes;
+        run.change(filename);
+    }
+    let value = json!({"schema_version": 1, "source": asset.origin.display(),
+        "asset_id": asset.id, "clip": asset.name, "fps": grid.fps, "frames": manifest,
+        "columns": grid.columns, "rows": grid.rows, "order": "row-major"});
+    write_json(&target.join("manifest.json"), &value, run.control)
+}
+
+fn bounding_box(image: &RgbaImage) -> Option<[u32; 4]> {
+    let (mut x1, mut y1, mut x2, mut y2) = (image.width(), image.height(), 0, 0);
+    for (x, y, Rgba([_, _, _, alpha])) in image.enumerate_pixels() {
+        if *alpha > 0 {
+            x1 = x1.min(x);
+            y1 = y1.min(y);
+            x2 = x2.max(x + 1);
+            y2 = y2.max(y + 1);
+        }
+    }
+    (x1 < x2).then(|| [x1, y1, x2 - x1, y2 - y1])
+}
+
+fn write_json(path: &Path, value: &Value, control: &Control) -> Result<()> {
+    atomic(path, control, |file| {
+        serde_json::to_writer_pretty(&mut *file, value)?;
+        file.write_all(b"\n")?;
+        Ok(())
+    })?;
+    Ok(())
+}

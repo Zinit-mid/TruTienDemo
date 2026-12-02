@@ -1,0 +1,8 @@
+/target/
+/dist/
+/cache/
+/GameAssets/
+/extracted_assets/
+/downloaded_tools/
+*.sqlite3*
+*.log

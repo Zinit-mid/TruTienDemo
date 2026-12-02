@@ -1,0 +1,244 @@
+use anyhow::{bail, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Group {
+    Character,
+    Monster,
+    Boss,
+    Animation,
+    Weapon,
+    Equipment,
+    Image,
+    Model,
+    Skill,
+    Map,
+    Audio,
+    Data,
+    Archive,
+    Unknown,
+}
+
+impl Group {
+    pub const ALL: [Self; 14] = [
+        Self::Character,
+        Self::Monster,
+        Self::Boss,
+        Self::Animation,
+        Self::Weapon,
+        Self::Equipment,
+        Self::Image,
+        Self::Model,
+        Self::Skill,
+        Self::Map,
+        Self::Audio,
+        Self::Data,
+        Self::Archive,
+        Self::Unknown,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Character => "Nhân vật và NPC",
+            Self::Monster => "Quái vật",
+            Self::Boss => "Boss",
+            Self::Animation => "Chuyển động",
+            Self::Weapon => "Vũ khí",
+            Self::Equipment => "Trang bị",
+            Self::Image => "Hình ảnh 2D",
+            Self::Model => "Mô hình 3D",
+            Self::Skill => "Kỹ năng và hiệu ứng",
+            Self::Map => "Bản đồ và môi trường",
+            Self::Audio => "Âm thanh",
+            Self::Data => "Dữ liệu",
+            Self::Archive => "Gói lưu trữ",
+            Self::Unknown => "Chưa phân loại",
+        }
+    }
+
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Character => "Characters",
+            Self::Monster => "Monsters",
+            Self::Boss => "Bosses",
+            Self::Animation => "Animations",
+            Self::Weapon => "Weapons",
+            Self::Equipment => "Equipment",
+            Self::Image => "Images",
+            Self::Model => "Models",
+            Self::Skill => "Skills",
+            Self::Map => "Maps",
+            Self::Audio => "Audio",
+            Self::Data => "Metadata",
+            Self::Archive => "Archives",
+            Self::Unknown => "Unclassified",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Origin {
+    File(PathBuf),
+    Zip {
+        archive: PathBuf,
+        index: usize,
+        name: String,
+        crc: u32,
+    },
+}
+
+impl Origin {
+    pub fn display(&self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::Zip { archive, name, .. } => format!("{} → {name}", archive.display()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Asset {
+    pub id: String,
+    pub name: String,
+    pub group: Group,
+    pub format: String,
+    pub origin: Origin,
+    pub size: u64,
+    pub detail: Option<String>,
+    pub favorite: bool,
+    pub custom_group: Option<Group>,
+    pub sha256: Option<String>,
+}
+
+impl Asset {
+    pub fn group(&self) -> Group {
+        self.custom_group.unwrap_or(self.group)
+    }
+}
+
+pub fn database(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(6))?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > 1 {
+        bail!("Thư viện được tạo bởi phiên bản ứng dụng mới hơn");
+    }
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         BEGIN;
+         CREATE TABLE IF NOT EXISTS asset (
+           id TEXT PRIMARY KEY NOT NULL,
+           data TEXT NOT NULL,
+           favorite INTEGER NOT NULL DEFAULT 0,
+           custom_group TEXT,
+           sha256 TEXT
+         );
+         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+         PRAGMA user_version = 1;
+         COMMIT;",
+    )?;
+    Ok(db)
+}
+
+pub fn assets(db: &Connection) -> Result<Vec<Asset>> {
+    let mut query = db.prepare("SELECT data, favorite, custom_group, sha256 FROM asset")?;
+    let rows = query.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, bool>(1)?,
+            r.get::<_, Option<String>>(2)?,
+            r.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (data, favorite, group, sha256) = row?;
+        let mut asset: Asset = serde_json::from_str(&data)?;
+        asset.favorite = favorite;
+        asset.custom_group = group.map(|v| serde_json::from_str(&v)).transpose()?;
+        asset.sha256 = sha256;
+        Ok(asset)
+    })
+    .collect()
+}
+
+pub fn put(db: &Connection, asset: &Asset) -> Result<()> {
+    db.prepare_cached(
+        "INSERT INTO asset (id, data) VALUES (?1, ?2)
+         ON CONFLICT(id) DO UPDATE SET data=excluded.data,
+           sha256=CASE WHEN asset.data=excluded.data THEN asset.sha256 ELSE NULL END",
+    )?
+    .execute(params![asset.id, serde_json::to_string(asset)?])?;
+    Ok(())
+}
+
+pub fn preferences(db: &Connection, asset: &Asset) -> Result<()> {
+    let group = asset
+        .custom_group
+        .map(|v| serde_json::to_string(&v))
+        .transpose()?;
+    db.execute(
+        "UPDATE asset SET favorite=?2, custom_group=?3 WHERE id=?1",
+        params![asset.id, asset.favorite, group],
+    )?;
+    Ok(())
+}
+
+pub fn set_hash(db: &Connection, id: &str, hash: &str) -> Result<()> {
+    db.prepare_cached("UPDATE asset SET sha256=?2 WHERE id=?1")?
+        .execute(params![id, hash])?;
+    Ok(())
+}
+
+pub fn get_state<T: for<'de> Deserialize<'de>>(db: &Connection, key: &str) -> Result<Option<T>> {
+    let value: Option<String> = db
+        .query_row("SELECT value FROM state WHERE key=?1", [key], |r| r.get(0))
+        .optional()?;
+    Ok(value
+        .map(|value| serde_json::from_str(&value))
+        .transpose()?)
+}
+
+pub fn set_state<T: Serialize>(db: &Connection, key: &str, value: &T) -> Result<()> {
+    db.execute(
+        "INSERT INTO state VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key, serde_json::to_string(value)?],
+    )?;
+    Ok(())
+}
+
+pub fn remove_state(db: &Connection, key: &str) -> Result<()> {
+    db.execute("DELETE FROM state WHERE key=?1", [key])?;
+    Ok(())
+}
+
+pub fn backup(db: &Connection, destination: &Path) -> Result<PathBuf> {
+    let staging = tempfile::Builder::new()
+        .prefix(".backup-")
+        .tempfile_in(destination)?;
+    db.execute(
+        "VACUUM INTO ?1",
+        [staging
+            .path()
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Đường dẫn UTF-8 không hợp lệ"))?],
+    )?;
+    let backup_name = format!(
+        "thu-vien-{}.sqlite3",
+        &staging
+            .path()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()[8..]
+    );
+    let path = destination.join(backup_name);
+    staging.persist_noclobber(&path)?;
+    Ok(path)
+}
+
+pub fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}

@@ -1,0 +1,399 @@
+use crate::catalog::{Asset, Group, Origin};
+use anyhow::{anyhow, ensure, Context, Result};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
+use zip::{read::ZipFile, ZipArchive};
+
+pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_ZIP_RATIO: u64 = 1000;
+const HEADER_SIZE: usize = 8192;
+
+fn prefix(reader: &mut impl Read) -> Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(HEADER_SIZE);
+    reader.take(HEADER_SIZE as u64).read_to_end(&mut data)?;
+    Ok(data)
+}
+
+pub fn suffix(name: &str) -> String {
+    name.rsplit_once('.')
+        .map_or("", |(_, ext)| ext)
+        .to_ascii_lowercase()
+}
+
+fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("PNG");
+    }
+    if head.starts_with(b"\xff\xd8\xff") {
+        return Some("JPEG");
+    }
+    if head.starts_with(b"DDS ") {
+        return Some("DDS");
+    }
+    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        return Some("GIF");
+    }
+    if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
+        return Some("WEBP");
+    }
+    if head.starts_with(b"BM") && head.len() >= 26 {
+        return Some("BMP");
+    }
+    if ext == "tga"
+        && head.len() >= 18
+        && matches!(head[2], 1..=3 | 9..=11)
+        && matches!(head[16], 8 | 15 | 16 | 24 | 32)
+    {
+        return Some("TGA");
+    }
+    None
+}
+
+pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static str>) {
+    if let Some(format) = graphics(head, ext) {
+        return (Group::Image, format, None);
+    }
+    if [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"]
+        .iter()
+        .any(|sig| head.starts_with(*sig))
+    {
+        return (Group::Archive, "ZIP", None);
+    }
+    if head.starts_with(b"glTF") && head.len() >= 12 {
+        return (Group::Model, "GLB", None);
+    }
+    if ext == "gltf" && head.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{') {
+        return (
+            Group::Model,
+            "GLTF",
+            Some("Có thể cần các tệp .bin và texture đi kèm"),
+        );
+    }
+    if ext == "obj"
+        && std::str::from_utf8(head).is_ok_and(|v| {
+            v.lines()
+                .any(|line| line.starts_with("v ") || line.starts_with("f "))
+        })
+    {
+        return (
+            Group::Model,
+            "OBJ",
+            Some("Xuất nguyên tệp. Chế độ xem 3D hỗ trợ glTF/GLB"),
+        );
+    }
+    if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE") {
+        return (Group::Audio, "WAV", None);
+    }
+    for (sig, format) in [
+        (b"OggS" as &[u8], "OGG"),
+        (b"fLaC", "FLAC"),
+        (b"ID3", "MP3"),
+    ] {
+        if head.starts_with(sig) {
+            return (Group::Audio, format, Some("Xuất nguyên tệp"));
+        }
+    }
+    for (sig, format, message) in [
+        (
+            b"UnityFS\0" as &[u8],
+            "UnityFS",
+            "Đã nhận diện Unity. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"GDPC",
+            "PCK",
+            "Đã nhận diện Godot PCK. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"\xc1\x83\x2a\x9e",
+            "UASSET",
+            "Đã nhận diện định dạng gói Unreal. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"7z\xbc\xaf\x27\x1c",
+            "7Z",
+            "Đã nhận diện 7z. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"Rar!\x1a\x07",
+            "RAR",
+            "Đã nhận diện RAR. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"MPQ\x1a",
+            "MPQ",
+            "Đã nhận diện MPQ. Chưa có bộ đọc nội dung",
+        ),
+        (
+            b"\x34\x12\xaa\x55",
+            "VPK",
+            "Đã nhận diện VPK. Chưa có bộ đọc nội dung",
+        ),
+        (b"BSA\0", "BSA", "Đã nhận diện BSA. Chưa có bộ đọc nội dung"),
+        (b"BTDX", "BA2", "Đã nhận diện BA2. Chưa có bộ đọc nội dung"),
+    ] {
+        if head.starts_with(sig) {
+            return (Group::Archive, format, Some(message));
+        }
+    }
+    if ext == "json"
+        && std::str::from_utf8(head).is_ok_and(|v| v.trim_start().starts_with(['{', '[']))
+    {
+        return (Group::Data, "JSON", None);
+    }
+    (
+        Group::Unknown,
+        ext,
+        Some("Chưa nhận diện từ nội dung. Có thể lưu bản sao nguyên tệp"),
+    )
+}
+
+fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
+    let ext = suffix(name);
+    let (group, format, detail) = detect(head, &ext);
+    let key = match &origin {
+        Origin::File(path) => format!("file:{}", path.display()),
+        Origin::Zip {
+            archive,
+            index,
+            name,
+            ..
+        } => format!("zip:{}:{index}:{name}", archive.display()),
+    };
+    let id = format!("{:x}", Sha256::digest(key.as_bytes()));
+    Asset {
+        id,
+        name: name.to_owned(),
+        group,
+        format: if format.is_empty() {
+            "—".to_owned()
+        } else {
+            format.to_ascii_uppercase()
+        },
+        origin,
+        size,
+        detail: detail.map(str::to_owned),
+        favorite: false,
+        custom_group: None,
+        sha256: None,
+    }
+}
+
+fn safe_entry<R: Read>(entry: &ZipFile<'_, R>) -> Result<()> {
+    let name = entry.name();
+    ensure!(
+        entry.enclosed_name().is_some(),
+        "Đường dẫn ZIP không hợp lệ: {name}"
+    );
+    ensure!(
+        !name.starts_with(['/', '\\'])
+            && !name.contains(['\0', ':'])
+            && name.split(['/', '\\']).all(|part| part != ".."),
+        "Đường dẫn ZIP vượt khỏi gói: {name}"
+    );
+    ensure!(
+        entry
+            .unix_mode()
+            .is_none_or(|mode| mode & 0o170000 != 0o120000),
+        "Đã bỏ qua liên kết tượng trưng: {name}"
+    );
+    ensure!(
+        entry.size() <= MAX_ZIP_ENTRY
+            && entry.size()
+                <= entry
+                    .compressed_size()
+                    .saturating_mul(MAX_ZIP_RATIO)
+                    .max(1024 * 1024),
+        "Kích thước hoặc tỷ lệ giải nén ZIP vượt ngưỡng: {name}"
+    );
+    Ok(())
+}
+
+pub enum ScanItem {
+    Asset(Asset),
+    Warning(String),
+}
+
+fn scan_archive(
+    path: &Path,
+    emit: &mut impl FnMut(ScanItem) -> Result<()>,
+    check: &impl Fn() -> Result<()>,
+) -> Result<()> {
+    let mut zip = match open_file(path).and_then(|file| Ok(ZipArchive::new(file)?)) {
+        Ok(zip) => zip,
+        Err(error) => return emit(ScanItem::Warning(format!("{}: {error:#}", path.display()))),
+    };
+    for index in 0..zip.len() {
+        check()?;
+        let read_entry = (|| -> Result<Option<Asset>> {
+            let mut entry = zip.by_index(index)?;
+            if entry.is_dir() {
+                return Ok(None);
+            }
+            safe_entry(&entry)?;
+            let origin = Origin::Zip {
+                archive: path.to_owned(),
+                index,
+                name: entry.name().to_owned(),
+                crc: entry.crc32(),
+            };
+            let name = entry
+                .name()
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("tệp")
+                .to_owned();
+            let head = prefix(&mut entry)?;
+            Ok(Some(identified(origin, &name, entry.size(), &head)))
+        })();
+        match read_entry {
+            Ok(Some(asset)) => emit(ScanItem::Asset(asset))?,
+            Ok(None) => (),
+            Err(error) => emit(ScanItem::Warning(format!(
+                "{} · mục {index}: {error:#}",
+                path.display()
+            )))?,
+        }
+    }
+    Ok(())
+}
+
+fn inspect(path: &Path) -> Result<Asset> {
+    let mut file = open_file(path)?;
+    let size = file.metadata()?.len();
+    let head = prefix(&mut file)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Ok(identified(
+        Origin::File(path.to_owned()),
+        &name,
+        size,
+        &head,
+    ))
+}
+
+pub fn scan(
+    inputs: &[PathBuf],
+    mut emit: impl FnMut(ScanItem) -> Result<()>,
+    check: impl Fn() -> Result<()>,
+) -> Result<()> {
+    for input in inputs {
+        check()?;
+        let path = match input.canonicalize() {
+            Ok(path) => path,
+            Err(error) => {
+                emit(ScanItem::Warning(format!("{}: {error}", input.display())))?;
+                continue;
+            }
+        };
+        for item in WalkDir::new(&path).follow_links(false) {
+            check()?;
+            let item = match item {
+                Ok(item) if item.file_type().is_file() => item,
+                Ok(_) => continue,
+                Err(error) => {
+                    emit(ScanItem::Warning(error.to_string()))?;
+                    continue;
+                }
+            };
+            match inspect(item.path()) {
+                Ok(asset) => {
+                    let archive = asset.group == Group::Archive && asset.format == "ZIP";
+                    emit(ScanItem::Asset(asset))?;
+                    if archive {
+                        scan_archive(item.path(), &mut emit, &check)?;
+                    }
+                }
+                Err(error) => emit(ScanItem::Warning(format!(
+                    "{}: {error:#}",
+                    item.path().display()
+                )))?,
+            }
+        }
+    }
+    Ok(())
+}
+
+fn open_file(path: &Path) -> Result<File> {
+    ensure!(
+        fs::symlink_metadata(path)?.is_file(),
+        "Nguồn đã mất hoặc không còn là tệp thường"
+    );
+    File::open(path).with_context(|| format!("Mở {}", path.display()))
+}
+
+pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
+    match &asset.origin {
+        Origin::File(path) => {
+            let mut file = open_file(path)?;
+            ensure!(
+                file.metadata()?.len() == asset.size,
+                "Nguồn đã đổi kích thước. Hãy quét lại"
+            );
+            run(&mut file)
+        }
+        Origin::Zip {
+            archive,
+            index,
+            name,
+            crc,
+        } => {
+            let mut zip = ZipArchive::new(open_file(archive)?)?;
+            let mut entry = zip.by_index(*index)?;
+            safe_entry(&entry)?;
+            ensure!(
+                entry.name() == name && entry.crc32() == *crc && entry.size() == asset.size,
+                "Mục trong gói đã thay đổi. Hãy quét lại"
+            );
+            run(&mut entry)
+        }
+    }
+}
+
+pub fn bytes(asset: &Asset, limit: u64) -> Result<Vec<u8>> {
+    ensure!(
+        asset.size <= limit,
+        "Tệp vượt giới hạn xem trước ({} MiB)",
+        limit / (1024 * 1024)
+    );
+    let mut buf = Vec::new();
+    read(asset, |input| {
+        input.take(limit + 1).read_to_end(&mut buf)?;
+        ensure!(
+            buf.len() as u64 == asset.size,
+            "Tệp đã thay đổi hoặc bị hỏng"
+        );
+        Ok(())
+    })?;
+    Ok(buf)
+}
+
+pub fn copy_and_hash(
+    asset: &Asset,
+    mut output: impl io::Write,
+    check: impl Fn() -> Result<()>,
+) -> Result<String> {
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 128 * 1024];
+    read(asset, |input| {
+        let mut copied = 0_u64;
+        loop {
+            check()?;
+            let n = input.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            copied += n as u64;
+            if copied > asset.size {
+                return Err(anyhow!("Kích thước nguồn đã thay đổi"));
+            }
+            output.write_all(&buffer[..n])?;
+            digest.update(&buffer[..n]);
+        }
+        ensure!(copied == asset.size, "Tệp đã bị cắt ngắn");
+        Ok(())
+    })?;
+    Ok(format!("{:x}", digest.finalize()))
+}

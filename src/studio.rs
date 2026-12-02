@@ -1,0 +1,1397 @@
+use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
+use game_asset_studio::{
+    catalog::{self, Asset, Group, Origin},
+    jobs::{self, Control, Job, Mode, Progress, Summary},
+    media::{self, Format, Grid},
+    model, source,
+};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const ACCENT: Color32 = Color32::from_rgb(91, 221, 182);
+const SUBTLE: Color32 = Color32::from_rgb(155, 172, 196);
+const NAVY: Color32 = Color32::from_rgb(17, 24, 38);
+const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
+const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    All,
+    Favorites,
+    Duplicates,
+    Group(Group),
+    Log,
+    Settings,
+    Formats,
+}
+
+impl View {
+    fn title(self) -> &'static str {
+        match self {
+            Self::All => "Tất cả tài nguyên",
+            Self::Favorites => "Yêu thích",
+            Self::Duplicates => "Tệp trùng",
+            Self::Group(group) => group.label(),
+            Self::Log => "Nhật ký tác vụ",
+            Self::Settings => "Cài đặt",
+            Self::Formats => "Định dạng hỗ trợ",
+        }
+    }
+
+    fn library(self) -> bool {
+        !matches!(self, Self::Log | Self::Settings | Self::Formats)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Settings {
+    dark: bool,
+    scale: f32,
+    format: Format,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            scale: 1.0,
+            format: Format::Original,
+        }
+    }
+}
+
+enum TaskEvent {
+    Progress(Progress),
+    Done(Result<Summary, String>),
+}
+
+struct Worker {
+    control: Arc<Control>,
+    title: String,
+    updates: mpsc::Receiver<TaskEvent>,
+}
+
+enum Loaded {
+    Picture {
+        size: [u32; 2],
+        preview: egui::ColorImage,
+        gpu_downscaled: bool,
+    },
+    Model(model::Model),
+    Text(String),
+}
+
+struct Picture {
+    size: [u32; 2],
+    texture: egui::TextureHandle,
+    gpu_downscaled: bool,
+}
+
+enum Preview {
+    None,
+    Loading,
+    Picture(Picture),
+    Model(model::Model),
+    Text(String),
+    Error(String),
+}
+
+type PreviewEvent = (u64, Result<Option<Loaded>, String>);
+
+pub struct Studio {
+    db: Option<Connection>,
+    db_path: PathBuf,
+    _instance: Option<File>,
+    startup_error: Option<String>,
+    assets: Vec<Asset>,
+    view: View,
+    visible: Vec<usize>,
+    rebuild: bool,
+    filter: String,
+    sort_by_size: bool,
+    selected: HashSet<String>,
+    focused: Option<usize>,
+    photo: Preview,
+    serial: u64,
+    preview_tx: mpsc::Sender<PreviewEvent>,
+    preview_rx: mpsc::Receiver<PreviewEvent>,
+    waiting_preview: Option<(u64, Asset)>,
+    preview_busy: bool,
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    grid: Grid,
+    sprite_mode: bool,
+    frame: u32,
+    playback: Option<(Instant, u32)>,
+    settings: Settings,
+    job: Option<Worker>,
+    suspended: Option<Job>,
+    progress: Progress,
+    summary: Option<Summary>,
+    message: String,
+}
+
+impl Studio {
+    pub fn new(ctx: &egui::Context, dir: PathBuf) -> Self {
+        install_font(ctx);
+        let db_path = dir.join("thu-vien.sqlite3");
+        let result = (|| -> anyhow::Result<(Connection, File)> {
+            fs::create_dir_all(&dir)?;
+            let lock = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(dir.join("studio.lock"))?;
+            lock.try_lock()
+                .map_err(|_| anyhow::anyhow!("Thư viện đang được sử dụng bởi một cửa sổ khác"))?;
+            Ok((catalog::database(&db_path)?, lock))
+        })();
+        let (db, instance, startup_error) = match result {
+            Ok((connection, lock)) => (Some(connection), Some(lock), None),
+            Err(error) => (None, None, Some(format!("{error:#}"))),
+        };
+        let mut message = String::new();
+        let mut assets = Vec::new();
+        let mut settings = Settings::default();
+        let mut summary = None;
+        let mut suspended = None;
+        if let Some(connection) = &db {
+            let loaded = (|| -> anyhow::Result<()> {
+                assets = catalog::assets(connection)?;
+                settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
+                summary = catalog::get_state(connection, jobs::LAST_RUN)?;
+                suspended = catalog::get_state(connection, jobs::PENDING)?;
+                Ok(())
+            })();
+            if let Err(error) = loaded {
+                message = format!("Không đọc được thư viện: {error:#}");
+            }
+        }
+        apply_theme(ctx, &settings);
+        let (preview_tx, preview_rx) = mpsc::channel();
+        Self {
+            db,
+            db_path,
+            _instance: instance,
+            startup_error,
+            assets,
+            view: View::All,
+            visible: Vec::new(),
+            rebuild: true,
+            filter: String::new(),
+            sort_by_size: false,
+            selected: HashSet::new(),
+            focused: None,
+            photo: Preview::None,
+            serial: 0,
+            preview_tx,
+            preview_rx,
+            waiting_preview: None,
+            preview_busy: false,
+            yaw: -0.52,
+            pitch: 0.30,
+            zoom: 1.0,
+            grid: Grid::default(),
+            sprite_mode: false,
+            frame: 0,
+            playback: None,
+            settings,
+            job: None,
+            suspended,
+            progress: Progress::default(),
+            summary,
+            message,
+        }
+    }
+
+    pub fn open_inputs(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
+        self.select_roots(roots, ctx);
+    }
+
+    fn set_view(&mut self, view: View) {
+        if view != self.view {
+            self.view = view;
+            self.rebuild = true;
+        }
+    }
+
+    fn select_roots(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
+        if !roots.is_empty() && self.ready() {
+            self.start(Job::Scan { roots }, ctx);
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.job.is_none() && self.suspended.is_none() && self.db.is_some()
+    }
+
+    fn start(&mut self, request: Job, ctx: &egui::Context) {
+        if self.job.is_some() {
+            return;
+        }
+        let Some(db) = &self.db else {
+            return;
+        };
+        if let Err(error) = catalog::set_state(db, jobs::PENDING, &request) {
+            self.message = format!("Không lưu được tác vụ: {error:#}");
+            return;
+        }
+        self.suspended = None;
+        self.progress = Progress::default();
+        self.message.clear();
+        let control = Arc::new(Control::default());
+        let worker_control = Arc::clone(&control);
+        let db_path = self.db_path.clone();
+        let context = ctx.clone();
+        let title = request.label().to_owned();
+        let (tx, updates) = mpsc::channel();
+        thread::spawn(move || {
+            let result = (|| -> anyhow::Result<Summary> {
+                let db = catalog::database(&db_path)?;
+                let summary = jobs::execute(&db, &request, &worker_control, |progress| {
+                    let _ = tx.send(TaskEvent::Progress(progress));
+                    context.request_repaint();
+                })?;
+                let transaction = db.unchecked_transaction()?;
+                catalog::set_state(&transaction, jobs::LAST_RUN, &summary)?;
+                catalog::remove_state(&transaction, jobs::PENDING)?;
+                transaction.commit()?;
+                Ok(summary)
+            })();
+            let _ = tx.send(TaskEvent::Done(result.map_err(|err| format!("{err:#}"))));
+            context.request_repaint();
+        });
+        self.job = Some(Worker {
+            control,
+            title,
+            updates,
+        });
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        let mut finished = None;
+        if let Some(worker) = &self.job {
+            loop {
+                match worker.updates.try_recv() {
+                    Ok(TaskEvent::Progress(progress)) => self.progress = progress,
+                    Ok(TaskEvent::Done(result)) => {
+                        finished = Some(result);
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        finished = Some(Err("Luồng xử lý đã dừng".to_owned()));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(result) = finished {
+            self.job = None;
+            match result {
+                Ok(summary) => self.summary = Some(summary),
+                Err(error) => {
+                    self.message = error;
+                    if let Some(db) = &self.db {
+                        self.suspended = catalog::get_state(db, jobs::PENDING).ok().flatten();
+                    }
+                }
+            }
+            if let Some(db) = &self.db {
+                let focused_id = self.focused.map(|i| self.assets[i].id.clone());
+                match catalog::assets(db) {
+                    Ok(assets) => {
+                        self.assets = assets;
+                        self.focused = focused_id
+                            .and_then(|id| self.assets.iter().position(|asset| asset.id == id));
+                        self.rebuild = true;
+                        self.request_preview();
+                    }
+                    Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
+                }
+            }
+        }
+        while let Ok((serial, result)) = self.preview_rx.try_recv() {
+            self.preview_busy = false;
+            if serial != self.serial {
+                continue;
+            }
+            self.photo = match result {
+                Ok(Some(Loaded::Picture {
+                    size,
+                    preview,
+                    gpu_downscaled,
+                })) => Preview::Picture(Picture {
+                    size,
+                    texture: ctx.load_texture(
+                        "asset-preview",
+                        preview,
+                        egui::TextureOptions::NEAREST,
+                    ),
+                    gpu_downscaled,
+                }),
+                Ok(Some(Loaded::Model(model))) => Preview::Model(model),
+                Ok(Some(Loaded::Text(text))) => Preview::Text(text),
+                Ok(None) => Preview::None,
+                Err(error) => Preview::Error(error),
+            };
+        }
+        if !self.preview_busy {
+            if let Some((serial, asset)) = self.waiting_preview.take() {
+                let sender = self.preview_tx.clone();
+                let context = ctx.clone();
+                self.preview_busy = true;
+                thread::spawn(move || {
+                    let result = std::panic::catch_unwind(|| load_preview(&asset))
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Bộ đọc xem trước đã dừng")));
+                    let _ = sender.send((serial, result.map_err(|err| format!("{err:#}"))));
+                    context.request_repaint();
+                });
+            }
+        }
+    }
+
+    fn request_preview(&mut self) {
+        self.serial += 1;
+        self.playback = None;
+        self.frame = 0;
+        self.sprite_mode = false;
+        self.photo = if let Some(index) = self.focused {
+            self.waiting_preview = Some((self.serial, self.assets[index].clone()));
+            Preview::Loading
+        } else {
+            self.waiting_preview = None;
+            Preview::None
+        };
+    }
+
+    fn focus(&mut self, index: usize) {
+        if self.focused != Some(index) {
+            self.focused = Some(index);
+            self.request_preview();
+        }
+    }
+
+    fn refresh_filter(&mut self) {
+        if !self.rebuild {
+            return;
+        }
+        let query = self.filter.to_lowercase();
+        let words: Vec<_> = query.split_whitespace().collect();
+        let mut hashes = HashMap::new();
+        if self.view == View::Duplicates {
+            for asset in &self.assets {
+                if let Some(hash) = &asset.sha256 {
+                    *hashes.entry(hash.as_str()).or_insert(0) += 1;
+                }
+            }
+        }
+        self.visible = self
+            .assets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, asset)| {
+                let in_view = match self.view {
+                    View::Favorites => asset.favorite,
+                    View::Duplicates => asset
+                        .sha256
+                        .as_deref()
+                        .is_some_and(|v| hashes.get(v).copied().unwrap_or(0) > 1),
+                    View::Group(group) => {
+                        asset.group() == group
+                            || (group == Group::Animation && asset.group() == Group::Image)
+                    }
+                    _ => true,
+                };
+                if !in_view {
+                    return None;
+                }
+                if !words.is_empty() {
+                    let content =
+                        format!("{} {} {}", asset.name, asset.format, asset.origin.display())
+                            .to_lowercase();
+                    if !words.iter().all(|word| content.contains(word)) {
+                        return None;
+                    }
+                }
+                Some(index)
+            })
+            .collect();
+        self.visible.sort_unstable_by(|a, b| {
+            let (a, b) = (&self.assets[*a], &self.assets[*b]);
+            if self.sort_by_size {
+                b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name))
+            } else if self.view == View::Duplicates {
+                a.sha256.cmp(&b.sha256).then_with(|| a.name.cmp(&b.name))
+            } else {
+                a.name.cmp(&b.name)
+            }
+            .then_with(|| a.id.cmp(&b.id))
+        });
+        self.rebuild = false;
+    }
+
+    fn highlighted(&self) -> Vec<Asset> {
+        if self.selected.is_empty() {
+            self.focused
+                .map(|index| vec![self.assets[index].clone()])
+                .unwrap_or_default()
+        } else {
+            self.assets
+                .iter()
+                .filter(|asset| self.selected.contains(&asset.id))
+                .cloned()
+                .collect()
+        }
+    }
+
+    fn begin_export(&mut self, ctx: &egui::Context) {
+        let assets = self.highlighted();
+        if assets.is_empty() {
+            return;
+        }
+        if let Some(parent) = rfd::FileDialog::new()
+            .set_title("Chọn thư mục xuất")
+            .pick_folder()
+        {
+            match jobs::output_dir(&parent) {
+                Ok(target) => self.start(
+                    Job::Export {
+                        target,
+                        assets,
+                        format: self.settings.format,
+                    },
+                    ctx,
+                ),
+                Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+            }
+        }
+    }
+
+    fn begin_sprites(&mut self, ctx: &egui::Context) {
+        let Some(index) = self.focused else {
+            return;
+        };
+        if let Some(parent) = rfd::FileDialog::new()
+            .set_title("Chọn thư mục lưu khung sprite")
+            .pick_folder()
+        {
+            match jobs::output_dir(&parent) {
+                Ok(target) => self.start(
+                    Job::Sprites {
+                        target,
+                        asset: self.assets[index].clone(),
+                        grid: self.grid,
+                    },
+                    ctx,
+                ),
+                Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+            }
+        }
+    }
+
+    fn save_settings(&mut self, ctx: &egui::Context) {
+        if let Some(db) = &self.db {
+            if let Err(error) = catalog::set_state(db, "settings", &self.settings) {
+                self.message = format!("Không lưu được cài đặt: {error:#}");
+            }
+        }
+        apply_theme(ctx, &self.settings);
+    }
+
+    fn header(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("header").show(ctx, |ui| {
+            ui.add_space(7.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("GAME ASSET STUDIO").size(19.0).strong());
+                ui.separator();
+                let ready = self.ready();
+                if ui
+                    .add_enabled(ready, egui::Button::new("＋  Thư mục"))
+                    .clicked()
+                {
+                    if let Some(folder) = rfd::FileDialog::new()
+                        .set_title("Chọn thư mục nguồn")
+                        .pick_folder()
+                    {
+                        self.select_roots(vec![folder], ctx);
+                    }
+                }
+                if ui
+                    .add_enabled(ready, egui::Button::new("＋  Tệp / ZIP"))
+                    .clicked()
+                {
+                    if let Some(paths) = rfd::FileDialog::new()
+                        .set_title("Chọn tệp tài nguyên")
+                        .pick_files()
+                    {
+                        self.select_roots(paths, ctx);
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let can_export = ready && (!self.selected.is_empty() || self.focused.is_some());
+                    let fill = if can_export {
+                        ACCENT
+                    } else {
+                        ui.visuals().widgets.inactive.bg_fill
+                    };
+                    let title = if can_export {
+                        RichText::new("Xuất tài nguyên").strong().color(NAVY)
+                    } else {
+                        RichText::new("Xuất tài nguyên")
+                    };
+                    if ui
+                        .add_enabled(can_export, egui::Button::new(title).fill(fill))
+                        .clicked()
+                    {
+                        self.begin_export(ctx);
+                    }
+                    let mut changed = false;
+                    egui::ComboBox::from_id_salt("export-format")
+                        .selected_text(self.settings.format.label())
+                        .width(116.0)
+                        .show_ui(ui, |ui| {
+                            for format in Format::ALL {
+                                changed |= ui
+                                    .selectable_value(
+                                        &mut self.settings.format,
+                                        format,
+                                        format.label(),
+                                    )
+                                    .changed();
+                            }
+                        });
+                    if changed {
+                        self.save_settings(ctx);
+                    }
+                });
+            });
+            ui.add_space(7.0);
+        });
+    }
+
+    fn sidebar(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("navigation")
+            .default_width(218.0)
+            .resizable(false)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(13.0);
+                    section(ui, "THƯ VIỆN");
+                    self.nav(ui, View::All);
+                    self.nav(ui, View::Favorites);
+                    self.nav(ui, View::Duplicates);
+                    section(ui, "NHÓM TÀI NGUYÊN");
+                    for group in Group::ALL {
+                        self.nav(ui, View::Group(group));
+                    }
+                    section(ui, "ỨNG DỤNG");
+                    self.nav(ui, View::Formats);
+                    self.nav(ui, View::Log);
+                    self.nav(ui, View::Settings);
+                    ui.add_space(14.0);
+                });
+            });
+    }
+
+    fn nav(&mut self, ui: &mut egui::Ui, view: View) {
+        if ui
+            .add_sized(
+                [ui.available_width(), 24.0],
+                egui::Button::new(view.title()).selected(self.view == view),
+            )
+            .clicked()
+        {
+            self.set_view(view);
+        }
+    }
+
+    fn status(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            if let Some(error) = &self.startup_error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            if !self.message.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button("Đóng").clicked() {
+                        self.message.clear();
+                    }
+                    ui.label(&self.message);
+                });
+            }
+            if let Some(worker) = &self.job {
+                let control = &worker.control;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&worker.title).strong());
+                    if let Some(total) = self.progress.total.filter(|n| *n > 0) {
+                        let fraction = self.progress.done as f32 / total as f32;
+                        ui.add(
+                            egui::ProgressBar::new(fraction)
+                                .desired_width(168.0)
+                                .show_percentage(),
+                        );
+                    }
+                    ui.label(format!(
+                        "{} mục · {} cảnh báo · {}",
+                        self.progress.done,
+                        self.progress.warnings,
+                        byte_label(self.progress.bytes)
+                    ));
+                    let paused = control.mode() == Mode::Paused;
+                    if ui
+                        .small_button(if paused {
+                            "Tiếp tục"
+                        } else {
+                            "Tạm dừng"
+                        })
+                        .clicked()
+                    {
+                        control.set(if paused { Mode::Running } else { Mode::Paused });
+                    }
+                    if ui.small_button("Hủy").clicked() {
+                        control.set(Mode::Cancelled);
+                    }
+                });
+                if !self.progress.recent.is_empty() {
+                    ui.add(egui::Label::new(&self.progress.recent).truncate());
+                }
+            } else if self.suspended.is_some() {
+                ui.horizontal(|ui| {
+                    ui.label("Có tác vụ chưa hoàn tất");
+                    if ui.small_button("Chạy tiếp").clicked() {
+                        if let Some(request) = self.suspended.take() {
+                            self.start(request, ctx);
+                            if self.job.is_none() {
+                                if let Some(db) = &self.db {
+                                    self.suspended =
+                                        catalog::get_state(db, jobs::PENDING).ok().flatten();
+                                }
+                            }
+                        }
+                    }
+                    if ui.small_button("Bỏ tác vụ").clicked() {
+                        if let Some(db) = &self.db {
+                            match catalog::remove_state(db, jobs::PENDING) {
+                                Ok(()) => self.suspended = None,
+                                Err(error) => self.message = format!("{error:#}"),
+                            }
+                        }
+                    }
+                });
+            } else if let Some(summary) = &self.summary {
+                let show_log = ui
+                    .horizontal_wrapped(|ui| {
+                        ui.label(if summary.cancelled {
+                            "Đã hủy"
+                        } else {
+                            "Đã kết thúc"
+                        });
+                        ui.label(format!(
+                            "{} · {} mục · {} cảnh báo · {:.2}s",
+                            summary.title,
+                            summary.progress.done,
+                            summary.progress.warnings,
+                            summary.progress.elapsed_ms as f64 / 1000.0
+                        ));
+                        ui.small_button("Nhật ký").clicked()
+                    })
+                    .inner;
+                if show_log {
+                    self.set_view(View::Log);
+                }
+            } else {
+                ui.label("Kéo thả tệp ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
+            }
+        });
+    }
+
+    fn catalog_view(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.heading(self.view.title());
+        ui.add_space(5.0);
+        ui.horizontal(|ui| {
+            let search = egui::TextEdit::singleline(&mut self.filter)
+                .hint_text("Tìm theo tên, định dạng hoặc đường dẫn");
+            self.rebuild |= ui
+                .add_sized([ui.available_width().clamp(130.0, 300.0), 28.0], search)
+                .changed();
+            self.rebuild |= ui
+                .checkbox(&mut self.sort_by_size, "Theo dung lượng")
+                .changed();
+        });
+        self.refresh_filter();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{} mục", self.visible.len()));
+            if ui.small_button("Chọn mục đang hiện").clicked() {
+                self.selected
+                    .extend(self.visible.iter().map(|i| self.assets[*i].id.clone()));
+            }
+            if !self.selected.is_empty()
+                && ui
+                    .small_button(format!("Bỏ chọn ({})", self.selected.len()))
+                    .clicked()
+            {
+                self.selected.clear();
+            }
+            if ui
+                .add_enabled(
+                    self.ready() && (!self.selected.is_empty() || self.focused.is_some()),
+                    egui::Button::new("Tính SHA-256").small(),
+                )
+                .clicked()
+            {
+                self.start(
+                    Job::Hash {
+                        assets: self.highlighted(),
+                    },
+                    ctx,
+                );
+            }
+        });
+        ui.separator();
+        if self.visible.is_empty() {
+            ui.add_space(42.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(if self.assets.is_empty() {
+                        "Thư viện đang trống"
+                    } else {
+                        "Không tìm thấy tài nguyên"
+                    })
+                    .size(21.0)
+                    .strong(),
+                );
+                ui.label(if self.assets.is_empty() {
+                    "Chọn tệp hoặc thư mục trên thanh công cụ."
+                } else if self.view == View::Duplicates {
+                    "Tính SHA-256 cho các tệp để so sánh nội dung."
+                } else {
+                    "Thử đổi nhóm hoặc xóa từ khóa tìm kiếm."
+                });
+            });
+            return;
+        }
+        let mut focused = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show_rows(ui, 32.0, self.visible.len(), |ui, rows| {
+                for row in rows {
+                    let index = self.visible[row];
+                    let asset = &self.assets[index];
+                    let selected = self.selected.contains(&asset.id);
+                    let mut checked = selected;
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut checked, "").changed() {
+                            if checked {
+                                self.selected.insert(asset.id.clone());
+                            } else {
+                                self.selected.remove(&asset.id);
+                            }
+                            focused = Some(index);
+                        }
+                        let badge = RichText::new(&asset.format).small().monospace();
+                        ui.add_sized([56.0, 24.0], egui::Label::new(badge).truncate());
+                        let width = (ui.available_width() - 79.0).max(65.0);
+                        let title = if asset.favorite {
+                            format!("★ {}", asset.name)
+                        } else {
+                            asset.name.clone()
+                        };
+                        let hit = ui
+                            .add_sized(
+                                [width, 28.0],
+                                egui::Button::new(title)
+                                    .selected(self.focused == Some(index))
+                                    .truncate(),
+                            )
+                            .on_hover_text(asset.origin.display());
+                        if hit.clicked() {
+                            focused = Some(index);
+                        }
+                        ui.add(egui::Label::new(byte_label(asset.size)).truncate());
+                    });
+                }
+            });
+        if let Some(index) = focused {
+            self.focus(index);
+        }
+    }
+
+    fn inspector(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::right("inspector")
+            .default_width(395.0)
+            .width_range(310.0..=660.0)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.heading("Xem trước");
+                        ui.add_space(6.0);
+                        let Some(i) = self.focused else {
+                            ui.label("Chọn một tài nguyên trong thư viện.");
+                            return;
+                        };
+                        ui.label(RichText::new(&self.assets[i].name).strong().size(17.0));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(self.assets[i].format.as_str());
+                            ui.separator();
+                            ui.label(byte_label(self.assets[i].size));
+                            ui.separator();
+                            ui.label(self.assets[i].group().label());
+                        });
+                        ui.add_space(8.0);
+                        let mut export_sprite = false;
+                        match &self.photo {
+                            Preview::Loading => {
+                                ui.spinner();
+                            }
+                            Preview::None => {
+                                ui.label("Tệp có thể được lưu ở định dạng nguyên bản.");
+                            }
+                            Preview::Error(error) => {
+                                ui.colored_label(ui.visuals().error_fg_color, error);
+                            }
+                            Preview::Text(text) => {
+                                egui::ScrollArea::both()
+                                    .id_salt("text-preview")
+                                    .max_height(260.0)
+                                    .show(ui, |ui| {
+                                        ui.monospace(text);
+                                    });
+                            }
+                            Preview::Picture(picture) => {
+                                ui.label(format!("{} × {} px", picture.size[0], picture.size[1]));
+                                if picture.gpu_downscaled {
+                                    ui.label("Ảnh xem trước đã thu nhỏ. Xuất từ ảnh nguồn.");
+                                }
+                                ui.checkbox(
+                                    &mut self.sprite_mode,
+                                    "Xem chuyển động theo lưới sprite",
+                                );
+                                let mut area = egui::Rect::from_min_max(
+                                    egui::Pos2::ZERO,
+                                    egui::pos2(1.0, 1.0),
+                                );
+                                let mut size =
+                                    Vec2::new(picture.size[0] as f32, picture.size[1] as f32);
+                                let mut valid_grid = false;
+                                if self.sprite_mode {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Cột");
+                                        ui.add(
+                                            egui::DragValue::new(&mut self.grid.columns)
+                                                .range(1..=256),
+                                        );
+                                        ui.label("Hàng");
+                                        ui.add(
+                                            egui::DragValue::new(&mut self.grid.rows)
+                                                .range(1..=256),
+                                        );
+                                        ui.label("FPS");
+                                        ui.add(
+                                            egui::DragValue::new(&mut self.grid.fps).range(1..=120),
+                                        );
+                                    });
+                                    match self.grid.frame_count(picture.size[0], picture.size[1]) {
+                                        Ok(count) => {
+                                            valid_grid = true;
+                                            self.frame = self.frame.min(count - 1);
+                                            if let Some((started, from)) = self.playback {
+                                                self.frame = ((from as u64
+                                                    + (started.elapsed().as_secs_f64()
+                                                        * self.grid.fps as f64)
+                                                        as u64)
+                                                    % count as u64)
+                                                    as u32;
+                                                ctx.request_repaint_after(Duration::from_secs_f64(
+                                                    1.0 / self.grid.fps as f64,
+                                                ));
+                                            }
+                                            ui.horizontal(|ui| {
+                                                let playing = self.playback.is_some();
+                                                if ui
+                                                    .small_button(if playing {
+                                                        "Tạm dừng"
+                                                    } else {
+                                                        "Phát lặp"
+                                                    })
+                                                    .clicked()
+                                                {
+                                                    self.playback = if playing {
+                                                        None
+                                                    } else {
+                                                        Some((Instant::now(), self.frame))
+                                                    };
+                                                }
+                                                if ui.small_button("◀").clicked() {
+                                                    self.playback = None;
+                                                    self.frame = (self.frame + count - 1) % count;
+                                                }
+                                                if ui.small_button("▶").clicked() {
+                                                    self.playback = None;
+                                                    self.frame = (self.frame + 1) % count;
+                                                }
+                                                if ui
+                                                    .add(
+                                                        egui::Slider::new(
+                                                            &mut self.frame,
+                                                            0..=count - 1,
+                                                        )
+                                                        .show_value(false),
+                                                    )
+                                                    .changed()
+                                                {
+                                                    self.playback = None;
+                                                }
+                                                ui.label(format!("{}/{}", self.frame + 1, count));
+                                            });
+                                            let uv = egui::vec2(
+                                                1.0 / self.grid.columns as f32,
+                                                1.0 / self.grid.rows as f32,
+                                            );
+                                            let min = egui::pos2(
+                                                (self.frame % self.grid.columns) as f32 * uv.x,
+                                                (self.frame / self.grid.columns) as f32 * uv.y,
+                                            );
+                                            area = egui::Rect::from_min_size(min, uv);
+                                            size = Vec2::new(
+                                                size.x / self.grid.columns as f32,
+                                                size.y / self.grid.rows as f32,
+                                            );
+                                        }
+                                        Err(error) => {
+                                            self.playback = None;
+                                            ui.colored_label(
+                                                ui.visuals().warn_fg_color,
+                                                error.to_string(),
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    self.playback = None;
+                                }
+                                show_picture(ui, picture, size, area);
+                                if self.sprite_mode {
+                                    export_sprite = ui
+                                        .add_enabled(
+                                            self.ready() && valid_grid,
+                                            egui::Button::new("Tách khung PNG + JSON"),
+                                        )
+                                        .clicked();
+                                }
+                            }
+                            Preview::Model(model) => {
+                                wireframe(
+                                    ui,
+                                    model,
+                                    &mut self.yaw,
+                                    &mut self.pitch,
+                                    &mut self.zoom,
+                                );
+                                if let Some(notice) = &model.notice {
+                                    ui.label(notice);
+                                }
+                                egui::CollapsingHeader::new("Mesh, skeleton, clip và tệp phụ")
+                                    .default_open(true)
+                                    .show(ui, |ui| {
+                                        egui::ScrollArea::both()
+                                            .id_salt("model-meta")
+                                            .max_height(190.0)
+                                            .show(ui, |ui| {
+                                                ui.monospace(catalog::pretty(&model.information));
+                                            });
+                                    });
+                            }
+                        }
+                        if export_sprite {
+                            self.begin_sprites(ctx);
+                        }
+                        ui.separator();
+                        section(ui, "THÔNG TIN NGUỒN");
+                        let detail = self.assets[i].detail.clone();
+                        if let Some(detail) = detail {
+                            ui.label(detail);
+                        }
+                        if let Some(sha) = &self.assets[i].sha256 {
+                            ui.label("SHA-256");
+                            ui.monospace(sha);
+                        }
+                        ui.label(self.assets[i].origin.display());
+                        let (Origin::File(path) | Origin::Zip { archive: path, .. }) =
+                            &self.assets[i].origin;
+                        if !path.is_file() {
+                            ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                "Đường dẫn nguồn hiện không có tệp.",
+                            );
+                        }
+                        let asset = &mut self.assets[i];
+                        let mut changed = ui.checkbox(&mut asset.favorite, "Yêu thích").changed();
+                        egui::ComboBox::from_label("Nhóm thủ công")
+                            .selected_text(asset.custom_group.map_or("Tự động", Group::label))
+                            .show_ui(ui, |ui| {
+                                changed |= ui
+                                    .selectable_value(&mut asset.custom_group, None, "Tự động")
+                                    .changed();
+                                for group in Group::ALL {
+                                    changed |= ui
+                                        .selectable_value(
+                                            &mut asset.custom_group,
+                                            Some(group),
+                                            group.label(),
+                                        )
+                                        .changed();
+                                }
+                            });
+                        if changed {
+                            if let Some(db) = &self.db {
+                                if let Err(error) = catalog::preferences(db, asset) {
+                                    self.message = format!("Không lưu được phân loại: {error:#}");
+                                }
+                            }
+                            self.rebuild = true;
+                        }
+                    });
+            });
+    }
+
+    fn other(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.heading(self.view.title());
+        ui.add_space(12.0);
+        match self.view {
+            View::Log => {
+                if let Some(summary) = &self.summary {
+                    ui.label(RichText::new(&summary.title).strong());
+                    ui.label(format!(
+                        "{} mục · {} cảnh báo · {}",
+                        summary.progress.done,
+                        summary.progress.warnings,
+                        byte_label(summary.progress.bytes)
+                    ));
+                    if let Some(output) = &summary.output {
+                        ui.label(output.display().to_string());
+                        if ui.button("Sao chép đường dẫn xuất").clicked() {
+                            ctx.copy_text(output.display().to_string());
+                        }
+                        if summary.cancelled {
+                            ui.label("Thư mục có thể chỉ chứa các tệp đã xuất trước khi hủy.");
+                        }
+                    }
+                    ui.separator();
+                    if summary.log.is_empty() {
+                        ui.label("Không có cảnh báo cho tác vụ này.");
+                    }
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for log in &summary.log {
+                            ui.label(log);
+                            ui.separator();
+                        }
+                    });
+                } else {
+                    ui.label("Chưa có tác vụ hoàn tất.");
+                }
+            }
+            View::Settings => {
+                let mut changed = ui
+                    .checkbox(&mut self.settings.dark, "Giao diện tối")
+                    .changed();
+                ui.horizontal(|ui| {
+                    ui.label("Tỷ lệ giao diện");
+                    changed |= ui
+                        .add(
+                            egui::Slider::new(&mut self.settings.scale, 0.85..=1.4)
+                                .step_by(0.05)
+                                .fixed_decimals(2),
+                        )
+                        .changed();
+                });
+                if changed {
+                    self.save_settings(ctx);
+                }
+                ui.separator();
+                ui.label("Thư viện SQLite");
+                ui.label(self.db_path.display().to_string());
+                if ui
+                    .add_enabled(self.ready(), egui::Button::new("Sao lưu thư viện"))
+                    .clicked()
+                {
+                    if let (Some(db), Some(destination)) = (
+                        &self.db,
+                        rfd::FileDialog::new()
+                            .set_title("Chọn thư mục sao lưu")
+                            .pick_folder(),
+                    ) {
+                        self.message = match catalog::backup(db, &destination) {
+                            Ok(path) => format!("Đã sao lưu tới {}", path.display()),
+                            Err(error) => format!("Sao lưu thất bại: {error:#}"),
+                        };
+                    }
+                }
+                ui.separator();
+                ui.label(format!("Phiên bản {}", env!("CARGO_PKG_VERSION")));
+                ui.hyperlink_to(
+                    "Mở trang phát hành",
+                    "https://github.com/Zinit-mid/TruTienDemo/releases",
+                );
+            }
+            View::Formats => {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for (name, detail) in [
+                        ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
+                        ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
+                        ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
+                        ("glTF/GLB", "Xem lưới tam giác tĩnh, thuộc tính skeleton/clip và tệp phụ. Xuất tệp gốc. An toàn nhất khi GLB tự chứa toàn bộ dữ liệu."),
+                        ("Unity / Godot / Unreal", "Nhận diện một số chữ ký UnityFS, Godot PCK và UASSET. Bản này chưa đọc được nội dung bên trong."),
+                        ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
+                        ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
+                    ] {
+                        ui.label(RichText::new(name).strong().size(17.0));
+                        ui.label(detail);
+                        ui.add_space(10.0);
+                    }
+                });
+            }
+            _ => (),
+        }
+    }
+}
+
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll(ctx);
+        let dropped = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|file| file.path.clone())
+                .collect::<Vec<_>>()
+        });
+        if !dropped.is_empty() {
+            if self.ready() {
+                self.select_roots(dropped, ctx);
+            } else {
+                self.message =
+                    "Hoàn tất hoặc dừng tác vụ đang chạy trước khi thêm nguồn.".to_owned();
+            }
+        }
+
+        self.header(ctx);
+        self.status(ctx);
+        self.sidebar(ctx);
+        if self.view.library() {
+            self.inspector(ctx);
+        }
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.view.library() {
+                self.catalog_view(ctx, ui);
+            } else {
+                self.other(ctx, ui);
+            }
+        });
+        if self.waiting_preview.is_some() && !self.preview_busy {
+            ctx.request_repaint();
+        }
+    }
+}
+
+fn section(ui: &mut egui::Ui, label: &str) {
+    ui.add_space(9.0);
+    let color = if ui.visuals().dark_mode {
+        SUBTLE
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    ui.label(RichText::new(label).color(color).small().strong());
+    ui.add_space(2.0);
+}
+
+fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
+    match (asset.group, asset.format.as_str()) {
+        (Group::Image, _) => {
+            let original = media::decode(asset)?;
+            let size = [original.width(), original.height()];
+            let gpu_downscaled = size[0] > 2048 || size[1] > 2048;
+            let img = if gpu_downscaled {
+                image::DynamicImage::ImageRgba8(original)
+                    .thumbnail(2048, 2048)
+                    .into_rgba8()
+            } else {
+                original
+            };
+            let dimensions = [img.width() as usize, img.height() as usize];
+            let preview = egui::ColorImage::from_rgba_unmultiplied(dimensions, img.as_raw());
+            Ok(Some(Loaded::Picture {
+                size,
+                preview,
+                gpu_downscaled,
+            }))
+        }
+        (Group::Model, "GLB" | "GLTF") => Ok(Some(Loaded::Model(model::preview(asset)?))),
+        (Group::Data, "JSON") => {
+            let bytes = source::bytes(asset, 512 * 1024)?;
+            let value = serde_json::from_slice(&bytes)?;
+            Ok(Some(Loaded::Text(catalog::pretty(&value))))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui::Rect) {
+    let ratio = (ui.available_width() / dimensions.x).min(285.0 / dimensions.y);
+    let (rect, _) = ui.allocate_exact_size(dimensions * ratio, Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0, Color32::from_gray(45));
+    let square = 14.0;
+    let cols = (rect.width() / square).ceil() as i32;
+    let rows = (rect.height() / square).ceil() as i32;
+    for row in 0..rows {
+        for col in 0..cols {
+            if (row + col) % 2 == 0 {
+                let min = rect.min + egui::vec2(col as f32 * square, row as f32 * square);
+                painter.rect_filled(
+                    egui::Rect::from_min_size(min, Vec2::splat(square)).intersect(rect),
+                    0,
+                    Color32::from_gray(67),
+                );
+            }
+        }
+    }
+    painter.image(picture.texture.id(), rect, uv, Color32::WHITE);
+}
+
+fn wireframe(
+    ui: &mut egui::Ui,
+    model: &model::Model,
+    yaw: &mut f32,
+    pitch: &mut f32,
+    zoom: &mut f32,
+) {
+    if model.lines.is_empty() {
+        return;
+    }
+    ui.label("Kéo để xoay · Lăn chuột để thu phóng");
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 275.0), Sense::drag());
+    if response.dragged() {
+        let delta = response.drag_delta();
+        *yaw += delta.x * 0.012;
+        *pitch = (*pitch + delta.y * 0.012).clamp(-1.55, 1.55);
+    }
+    if response.hovered() {
+        let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+        *zoom = (*zoom * (scroll * 0.003).exp()).clamp(0.3, 5.0);
+    }
+    if ui.small_button("Đặt lại góc nhìn").clicked() {
+        (*yaw, *pitch, *zoom) = (-0.52, 0.30, 1.0);
+    }
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let scale = rect.width().min(rect.height()) * *zoom * 0.68;
+    let project = |p: [f32; 3]| {
+        let [x, y, z] = p;
+        let new_x = x * cy + z * sy;
+        let z_axis = z * cy - x * sy;
+        let new_y = y * cp - z_axis * sp;
+        rect.center() + egui::vec2(new_x, -new_y) * scale
+    };
+    let paint = ui.painter_at(rect);
+    paint.rect_filled(rect, 6, NAVY);
+    paint.line_segment(
+        [rect.left_center(), rect.right_center()],
+        Stroke::new(1.0_f32, OUTLINE),
+    );
+    paint.line_segment(
+        [rect.center_top(), rect.center_bottom()],
+        Stroke::new(1.0_f32, OUTLINE),
+    );
+    for [a, b] in &model.lines {
+        paint.line_segment([project(*a), project(*b)], Stroke::new(1.0_f32, ACCENT));
+    }
+}
+
+fn install_font(ctx: &egui::Context) {
+    let windows = std::env::var_os("WINDIR").map(PathBuf::from);
+    let candidates = [
+        windows.map(|p| p.join("Fonts/segoeui.ttf")),
+        Some(PathBuf::from(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        )),
+        Some(PathBuf::from("/Library/Fonts/Arial.ttf")),
+    ];
+    let data = candidates
+        .into_iter()
+        .flatten()
+        .find_map(|path| fs::read(path).ok());
+    if let Some(bytes) = data {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "system-vietnamese".to_owned(),
+            Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "system-vietnamese".to_owned());
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("system-vietnamese".to_owned());
+        ctx.set_fonts(fonts);
+    }
+}
+
+fn apply_theme(ctx: &egui::Context, settings: &Settings) {
+    let mut style = (*ctx.style()).clone();
+    style.visuals = if settings.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    if settings.dark {
+        style.visuals.panel_fill = PANEL;
+        style.visuals.window_fill = NAVY;
+        style.visuals.extreme_bg_color = NAVY;
+        style.visuals.faint_bg_color = NAVY;
+        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(30, 45, 65);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(46, 66, 86);
+        style.visuals.selection.bg_fill = Color32::from_rgb(29, 80, 73);
+        style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
+        style.visuals.hyperlink_color = ACCENT;
+    }
+    style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+    style.spacing.button_padding = egui::vec2(10.0, 5.0);
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, FontId::proportional(23.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, FontId::proportional(15.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, FontId::proportional(14.5));
+    ctx.set_style(style);
+    ctx.set_zoom_factor(settings.scale.clamp(0.85, 1.4));
+}
+
+fn byte_label(bytes: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    if bytes >= 1024 * 1024 * 1024 {
+        format!("{:.1} GiB", bytes as f64 / (1024.0 * MIB))
+    } else if bytes >= 1024 * 1024 {
+        format!("{:.1} MiB", bytes as f64 / MIB)
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
