@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.4.0
+
+- Đọc danh mục PCK độc lập format 2–4, hiển thị phiên bản Godot và nguồn res://.
+- Xem ảnh, GLB/glTF và xuất tệp nguyên bản trực tiếp từ PCK.
+- Kiểm tra độ dài, đường dẫn và MD5 khi đọc mục. Có PCK mẫu để thử.
+
 ## 0.3.0
 
 - Xem bề mặt GLB/glTF có màu vật liệu, texture màu gốc PNG/JPEG và màu đỉnh khi phát chuyển động.

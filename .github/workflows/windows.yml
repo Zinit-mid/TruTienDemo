@@ -40,6 +40,8 @@ jobs:
           Copy-Item target/release/game-asset-studio.exe dist/Game-Asset-Studio.exe
           cargo run --release --locked --example motion_sample -- dist/Mau-Chuyen-Dong.glb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --release --locked --example pck_sample -- dist/Mau-Godot.pck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md,FEATURES.md,DEPENDENCIES.md dist/
           $hash = (Get-FileHash dist/Game-Asset-Studio.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Game-Asset-Studio.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt

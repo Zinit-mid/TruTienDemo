@@ -1,4 +1,13 @@
-# Kiểm thử v0.3.0
+# Kiểm thử v0.4.0
+
+- Linux x86_64, Rust stable. Format, Clippy và 11 bài kiểm thử tích hợp đã qua.
+- Mẫu PCK format 2, 3 và 4 kiểm tra phiên bản, đường dẫn UTF-8, PNG, GLB bốn clip, mục rỗng và xuất nguyên bản. Kiểm thử glTF đọc texture và buffer rời bên trong PCK.
+- Mẫu lỗi kiểm tra đường dẫn vượt thư mục, bản vá, mục trùng, mục hoặc danh mục mã hóa, gói bị cắt ngắn, MD5 sai và nguồn bị thay đổi.
+- App đọc được PCK format 4 do PCKPacker của Godot 4.7.2 tạo và xuất PNG cùng GLB giống từng byte nguồn.
+- Godot 4.7.2 tải được gói Mau-Godot.pck do fixture Rust tạo. PNG đọc được và GLB có bốn clip.
+- Giao diện chưa được chạy trực tiếp trên máy Windows thật.
+
+## Kết quả v0.3.0
 
 - Linux x86_64, Rust stable. Format, Clippy và 9 bài kiểm thử tích hợp đã qua.
 - Mẫu tự tạo kiểm tra texture PNG nhúng trong GLB, UV, biến dạng xương và xuất nguyên GLB. glTF đọc texture từ đường dẫn tương đối có dấu cách dưới dạng mã hóa và từ thư mục con trong ZIP. Khi thiếu texture, tư thế vẫn được dựng bằng màu vật liệu và app báo đường dẫn bị thiếu.

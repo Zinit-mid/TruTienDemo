@@ -89,6 +89,16 @@ pub enum Origin {
         name: String,
         crc: u32,
     },
+    Pck(Box<PckOrigin>),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PckOrigin {
+    pub archive: PathBuf,
+    pub path: String,
+    pub offset: u64,
+    pub archive_size: u64,
+    pub checksum: [u8; 16],
 }
 
 impl Origin {
@@ -96,6 +106,13 @@ impl Origin {
         match self {
             Self::File(path) => path.display().to_string(),
             Self::Zip { archive, name, .. } => format!("{} → {name}", archive.display()),
+            Self::Pck(entry) => format!("{} → res://{}", entry.archive.display(), entry.path),
+        }
+    }
+    pub fn source_path(&self) -> &Path {
+        match self {
+            Self::File(path) | Self::Zip { archive: path, .. } => path,
+            Self::Pck(entry) => &entry.archive,
         }
     }
 }

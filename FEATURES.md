@@ -1,4 +1,4 @@
-# Phạm vi v0.3
+# Phạm vi v0.4
 
 | Loại | Nhận diện / liệt kê | Xem trước | Xuất |
 |---|---|---|---|
@@ -9,9 +9,12 @@
 | GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |
-| UnityFS, Godot PCK, Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
+| Godot PCK độc lập format 2–4 | Chữ ký, phiên bản Godot, số mục và tên nguồn res:// | Xem ảnh và GLB/glTF theo khả năng định dạng | Từng tệp nguyên bản hoặc chuyển định dạng ảnh đã hỗ trợ |
+| UnityFS, Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 
 Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapixel. ZIP bỏ qua liên kết tượng trưng, đường dẫn vượt gói, mục vượt 4 GiB hoặc tỷ lệ giải nén bất thường. Các gói lồng nhau được liệt kê như tệp. Phần xem 3D dựng tối đa 13.333 tam giác. OpenGL hiển thị màu gốc của vật liệu, màu đỉnh, UV, bộ lọc texture, bề mặt hai mặt, vật liệu unlit và các chế độ alpha OPAQUE/MASK/BLEND với sắp xếp trong suốt theo độ sâu tam giác. Có thể chuyển sang khung lưới. Bộ phát dùng LINEAR, STEP và CUBICSPLINE cho các kênh di chuyển, xoay và tỷ lệ. Texture PNG/JPEG có thể nằm trong GLB, data URI hoặc tệp tương đối trong thư mục hoặc ZIP. Một texture tối đa 4.096 px mỗi chiều và 24 MiB khi nén. Khung xem dùng đèn đơn giản và chưa tính đủ PBR, normal map, metallic/roughness, texture phát sáng hoặc morph target. Kết quả xuất mô hình có texture hoặc buffer ngoài cần mang các tệp phụ theo đường dẫn tham chiếu.
 
-Các phần còn thiếu gồm adapter Unity/Unreal/Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.
+PCK đọc tối đa 200.000 mục, 64 MiB danh mục, 4.096 byte đường dẫn và 4 GiB mỗi tệp. App kiểm tra MD5 của từng mục khi có trong danh mục và đọc hết tệp. PCK nhúng trong EXE, gói sparse, dữ liệu mã hóa và bản vá delta chưa hỗ trợ. Tệp tài nguyên riêng của Godot như CTEX, RES và SCN hiện có thể lưu ở dạng gốc. glTF dùng texture hoặc buffer rời cần các tệp đó theo đường dẫn tham chiếu khi mang ra ngoài gói.
+
+Các phần còn thiếu gồm adapter Unity/Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.
