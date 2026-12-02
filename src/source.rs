@@ -56,6 +56,9 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
 }
 
 pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static str>) {
+    if head.starts_with(b"GST2") {
+        return (Group::Image, "CTEX", Some("Texture bên trong Godot 4. Xem và chuyển đổi PNG, WebP, pixel 8-bit và BC1–BC5/BC7 được hỗ trợ."));
+    }
     if let Some(format) = graphics(head, ext) {
         return (Group::Image, format, None);
     }

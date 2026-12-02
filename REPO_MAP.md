@@ -8,9 +8,10 @@
 | src/catalog.rs | Asset, Group, Origin, asset_id, database, migrate, remove_unseen, remove_missing, backup |
 | src/jobs.rs | Job, Control, execute, export, export_dependency, sprites |
 | src/media.rs | decode, Format, Grid, Frame |
+| src/media/ctex.rs | Header GST2, mipmap và giải mã texture Godot CTEX |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
-| examples/pck_sample.rs | Tạo gói PCK mẫu chứa ảnh và GLB |
+| examples/pck_sample.rs | Tạo gói PCK mẫu chứa CTEX, ảnh và GLB |
 | src/model/appearance.rs | Vật liệu, sampler và giải mã texture màu gốc |
 | src/model_view.rs | Vẽ bề mặt và alpha trong khung xem OpenGL |
 | src/model/motion.rs | Scene, Clip, Track, lấy mẫu tư thế và skinning |

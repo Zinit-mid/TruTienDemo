@@ -1,3 +1,5 @@
+#[path = "../tests/fixture/ctex.rs"]
+mod ctex;
 #[path = "../tests/fixture/pck.rs"]
 mod pck;
 #[path = "../tests/fixture/rig.rs"]
@@ -26,6 +28,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[
                 ("Mau/Mau-Chuyen-Dong.glb", &rig::glb(true), 0),
                 ("Mau/Bang-Mau.png", colors.get_ref(), 0),
+                (
+                    "Mau/Texture-Tu-Godot.ctex",
+                    &ctex::wrap(1, 5, 48, 48, &[colors.get_ref()]),
+                    0,
+                ),
             ],
         ),
     )?;

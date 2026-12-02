@@ -1,6 +1,6 @@
 # Thay đổi
 
-## 0.4.1
+## 0.5.1
 
 - Quét lại sẽ xóa khỏi thư viện các mục không còn trong nguồn. Mục trong tệp hoặc thư mục không đọc được ở lượt đó được giữ lại. Thêm nút **Dọn mục mất nguồn** trong Cài đặt.
 - ID mục ZIP theo tên mục, không theo thứ tự trong gói, nên sửa gói không làm nhân đôi thư viện. Đường dẫn Windows không còn tiền tố `\\?\`.
@@ -12,6 +12,12 @@
 - Sửa thông báo "0 MiB" khi xem trước JSON lớn. Dòng hỏng trong thư viện được bỏ qua thay vì làm hỏng cả thư viện. Ảnh lớn xem trước mịn hơn.
 - CI dùng Rust cố định trong rust-toolchain.toml, có cache, ghim action theo SHA và kiểm tra MSRV 1.89.
 - Mục trong Godot PCK cũng được dọn khi quét lại; gói không đọc được danh mục thì giữ nguyên các mục cũ.
+
+## 0.5.0
+
+- Xem và chuyển đổi texture CTEX rời hoặc trong PCK/ZIP.
+- Đọc PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Ảnh đầu ra dùng mipmap lớn nhất.
+- Bổ sung CTEX có PNG nhúng vào gói PCK mẫu.
 
 ## 0.4.0
 

@@ -1,10 +1,17 @@
-# Kiểm thử v0.4.1
+# Kiểm thử v0.5.1
 
-- Linux x86_64, Rust 1.97.0 theo rust-toolchain.toml. Format, Clippy với cảnh báo là lỗi và 15 bài kiểm thử tích hợp đã qua. `cargo +1.89.0 check --all-targets --locked` qua.
+- Linux x86_64, Rust 1.97.0 theo rust-toolchain.toml. Format, Clippy với cảnh báo là lỗi và 17 bài kiểm thử tích hợp đã qua. `cargo +1.89.0 check --all-targets --locked` qua.
 - Bài mới: quét lại xóa tệp đã mất và giữ ID, yêu thích khi gói ZIP đổi thứ tự mục; bản ghi cũ vẫn đọc được mục theo tên; quét nguồn khác không đụng mục cũ; Dọn mục mất nguồn; mở thư viện schema 1, đổi ID, giữ yêu thích và SHA-256, tạo bản sao .bak; xuất glTF từ thư mục và từ ZIP kèm .bin và texture rồi mở lại được; thông báo giới hạn xem trước hiển thị KiB; đọc metadata GLB chỉ từ chunk JSON.
 - Chưa kiểm thử giao diện trên Windows thật. Phần giao diện (bộ nhớ đệm khung 3D, khung lưới OpenGL, ghi sở thích khi thư viện bận, sao lưu chạy nền) mới được kiểm tra bằng biên dịch và Clippy.
 
-# Kiểm thử v0.4.0
+# Kiểm thử v0.5.0
+
+- Linux x86_64. Format, Clippy và 13 bài kiểm thử tích hợp đã qua.
+- Mẫu Rust kiểm tra PNG/WebP nhúng, bảo toàn alpha khi xuất PNG, lưu nguyên CTEX, định dạng pixel thô, BC1–BC5, block mép và mipmap bị cắt ngắn.
+- Tạo dự án Godot 4.7.2 với PNG tự tạo 32 × 24 có alpha. Godot import PNG, WebP có và không mất dữ liệu, RGBA8, BC3, BC7, mipmap và Basis Universal, rồi đóng gói bằng PCKPacker. App xuất PNG thành công từ 8 texture hỗ trợ. Màu và alpha khớp chính xác với mẫu lossless ở điểm so sánh, hoặc lệch tối đa 25 mức kênh với mẫu lossy/BC. App báo Basis Universal chưa hỗ trợ.
+- Giao diện Linux/Xvfb hiện CTEX 48 × 48 và đủ bốn màu trong PCK mẫu. Chưa chạy giao diện trực tiếp trên Windows thật.
+
+## Kết quả v0.4.0
 
 - Linux x86_64, Rust stable. Format, Clippy và 11 bài kiểm thử tích hợp đã qua.
 - Mẫu PCK format 2, 3 và 4 kiểm tra phiên bản, đường dẫn UTF-8, PNG, GLB bốn clip, mục rỗng và xuất nguyên bản. Kiểm thử glTF đọc texture và buffer rời bên trong PCK.

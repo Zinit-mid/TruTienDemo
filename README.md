@@ -16,7 +16,11 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 ### Mở gói Godot PCK
 
-Chọn **Tệp / Gói**, mở **Mau-Godot.pck** đính kèm và đợi quét. Tìm **Bang-Mau.png** hoặc **Mau-Chuyen-Dong.glb** để xem. Đánh dấu mục cần lưu rồi chọn xuất nguyên bản. Cột nguồn và tệp manifest ghi đường dẫn res:// trong gói. Hỗ trợ PCK độc lập format 2–4 với danh mục và mục đọc được không mã hóa.
+Chọn **Tệp / Gói**, mở **Mau-Godot.pck** đính kèm và đợi quét. Tìm **Texture-Tu-Godot.ctex**, **Bang-Mau.png** hoặc **Mau-Chuyen-Dong.glb** để xem. Đánh dấu mục cần lưu rồi chọn xuất nguyên bản. Cột nguồn và tệp manifest ghi đường dẫn res:// trong gói. Hỗ trợ PCK độc lập format 2–4 với danh mục và mục đọc được không mã hóa.
+
+### Xuất texture CTEX thành ảnh
+
+Chọn một texture **CTEX** trong danh mục. Đánh dấu tệp, chọn **PNG** ở nút định dạng cạnh **Xuất tài nguyên**, rồi bấm **Xuất tài nguyên**. Ảnh dùng mức mipmap có độ phân giải lớn nhất và giữ alpha khi định dạng đầu ra hỗ trợ. Chọn **Nguyên bản** để lưu gói texture CTEX.
 
 ### Xem chuyển động 3D
 

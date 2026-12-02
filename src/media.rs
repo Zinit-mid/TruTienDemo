@@ -4,6 +4,8 @@ use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::io::{BufWriter, Cursor, Seek, Write};
 
+mod ctex;
+
 const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
@@ -12,10 +14,18 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
 
 pub fn decode_with(asset: &Asset, archives: &mut source::Archives) -> Result<RgbaImage> {
     let data = source::bytes_with(asset, READ_LIMIT, archives)?;
+    if asset.format == "CTEX" || data.starts_with(b"GST2") {
+        ctex::decode(&data)
+    } else {
+        decode_raster(&data, (asset.format == "TGA").then_some(ImageFormat::Tga))
+    }
+}
+
+fn decode_raster(data: &[u8], format: Option<ImageFormat>) -> Result<RgbaImage> {
     let reader = || -> Result<_> {
-        let cursor = Cursor::new(data.as_slice());
-        let mut reader = if asset.format == "TGA" {
-            ImageReader::with_format(cursor, ImageFormat::Tga)
+        let cursor = Cursor::new(data);
+        let mut reader = if let Some(format) = format {
+            ImageReader::with_format(cursor, format)
         } else {
             ImageReader::new(cursor).with_guessed_format()?
         };
@@ -27,14 +37,23 @@ pub fn decode_with(asset: &Asset, archives: &mut source::Archives) -> Result<Rgb
         Ok(reader)
     };
     let (width, height) = reader()?.into_dimensions()?;
-    ensure!(
-        u64::from(width) * u64::from(height) <= 32 * 1024 * 1024,
-        "Ảnh vượt giới hạn 32 megapixel"
-    );
+    check_size(width, height)?;
     Ok(reader()?
         .decode()
         .context("Không đọc được ảnh")?
         .into_rgba8())
+}
+
+fn check_size(width: u32, height: u32) -> Result<()> {
+    ensure!(
+        (1..=8192).contains(&width) && (1..=8192).contains(&height),
+        "Kích thước ảnh phải từ 1 đến 8192 pixel mỗi chiều"
+    );
+    ensure!(
+        u64::from(width) * u64::from(height) <= 32 * 1024 * 1024,
+        "Ảnh vượt giới hạn 32 megapixel"
+    );
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
