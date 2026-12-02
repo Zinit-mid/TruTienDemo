@@ -578,7 +578,8 @@ fn opens_version_one_library_and_rewrites_ids() -> Result<()> {
             name: "a.png".to_owned(),
             group: Group::Image,
             format: "PNG".to_owned(),
-            origin: Origin::File(image.clone()),
+            // Bản cũ lưu đường dẫn từ std::fs::canonicalize (dạng \\?\C:\... trên Windows).
+            origin: Origin::File(image.canonicalize()?),
             size: fs::metadata(&image)?.len(),
             modified_ns: None,
             detail: None,
