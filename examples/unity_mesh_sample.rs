@@ -57,6 +57,7 @@ fn main() -> anyhow::Result<()> {
             height: 2,
             format: 4,
             mips: 1,
+            wrap_uv: [2, 1],
             stream: None,
             pixels: &[
                 255, 65, 90, 255, 36, 178, 240, 255, 255, 187, 75, 255, 55, 209, 114, 255,

@@ -22,20 +22,25 @@ pub fn is_previewable_image(asset: &Asset) -> bool {
 }
 
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
-    let data = source::bytes(asset, READ_LIMIT)?;
-    if let Origin::UnityObject(object) = &asset.origin {
-        ensure!(
-            object.class_id == 28,
-            "Chưa hỗ trợ xem ảnh từ loại đối tượng Unity này"
-        );
-        return unity_texture::decode(asset, &data)
-            .context("Không giải mã được Texture2D Unity. Có thể xuất nguyên bản");
+    if matches!(&asset.origin, Origin::UnityObject(_)) {
+        return decode_unity_texture(asset).map(|(pixels, _)| pixels);
     }
+    let data = source::bytes(asset, READ_LIMIT)?;
     if asset.format == "CTEX" || data.starts_with(b"GST2") {
         ctex::decode(&data)
     } else {
         decode_raster(&data, (asset.format == "TGA").then_some(ImageFormat::Tga))
     }
+}
+
+pub(crate) fn decode_unity_texture(asset: &Asset) -> Result<(RgbaImage, [u32; 2])> {
+    ensure!(
+        matches!(&asset.origin, Origin::UnityObject(object) if object.class_id == 28),
+        "Chưa hỗ trợ xem ảnh từ loại đối tượng Unity này"
+    );
+    let data = source::bytes(asset, READ_LIMIT)?;
+    unity_texture::decode(asset, &data)
+        .context("Không giải mã được Texture2D Unity. Có thể xuất nguyên bản")
 }
 
 fn decode_raster(data: &[u8], format: Option<ImageFormat>) -> Result<RgbaImage> {

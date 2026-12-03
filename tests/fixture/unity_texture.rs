@@ -3,6 +3,7 @@ pub struct Texture<'a> {
     pub height: u32,
     pub format: u32,
     pub mips: u32,
+    pub wrap_uv: [u32; 2],
     pub pixels: &'a [u8],
     pub stream: Option<(&'a str, u64, u32)>,
 }
@@ -29,7 +30,8 @@ pub fn pack(modern: bool, texture: Texture<'_>) -> Vec<u8> {
         field(&mut dst, b"FixtureGroup");
         dst.extend([0; 4]);
     }
-    for value in [0, 1, 2, 1, 1, 0, 1, 1, 1, 0, 1] {
+    let [u, v] = texture.wrap_uv;
+    for value in [0, 1, 2, 1, 1, 0, u, v, 1, 0, 1] {
         number(&mut dst, value);
     }
     field(&mut dst, b"");

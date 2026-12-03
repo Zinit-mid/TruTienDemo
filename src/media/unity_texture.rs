@@ -85,7 +85,7 @@ impl Pixels {
     }
 }
 
-pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<RgbaImage> {
+pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<(RgbaImage, [u32; 2])> {
     let revision = source::unity_desktop_revision(asset)?;
     let mut parts = revision.split('.');
     let year = parts.next().and_then(|field| field.parse::<u32>().ok());
@@ -124,7 +124,9 @@ pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<RgbaImage> {
         reader.u32()? == 1 && reader.u32()? == 2,
         "Chỉ hỗ trợ Texture2D một ảnh"
     );
-    reader.take(32)?; // Texture settings, lightmap format and color space
+    reader.take(12)?; // Filter mode, anisotropy and mip bias
+    let wrap_uv = [reader.u32()?, reader.u32()?];
+    reader.take(12)?; // Wrap W, lightmap format and color space
     ensure!(
         reader.field(64 * 1024)?.is_empty(),
         "Texture2D có platform blob chưa hỗ trợ"
@@ -149,7 +151,8 @@ pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<RgbaImage> {
         payload.len() >= required,
         "Dữ liệu ảnh hoặc mipmap Texture2D bị cắt ngắn"
     );
-    Ok(format.decode(&payload[..format.length(width, height)], width, height))
+    let pixels = format.decode(&payload[..format.length(width, height)], width, height);
+    Ok((pixels, wrap_uv))
 }
 
 struct Reader<'a> {

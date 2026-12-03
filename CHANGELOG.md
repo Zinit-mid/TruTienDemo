@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.7
+
+- Giữ chế độ lấy mẫu Repeat, Clamp và Mirror của Texture2D theo từng trục U/V khi xem trước và xuất GLB của Unity Mesh. Gói mẫu Mesh-107 dùng Mirror trên U và Clamp trên V.
+
 ## 0.18.6
 
 - Giữ tỷ lệ và độ lệch UV của texture màu Unity 2022.3 theo từng submesh, cả khi xem trước và xuất GLB.

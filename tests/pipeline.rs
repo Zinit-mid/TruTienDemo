@@ -1097,6 +1097,7 @@ fn unity_texture_preview_and_export_keep_orientation_alpha_and_source_bytes() ->
             height: 2,
             format: 4,
             mips: 1,
+            wrap_uv: [1, 1],
             pixels: &pixels,
             stream: None,
         },
@@ -1108,6 +1109,7 @@ fn unity_texture_preview_and_export_keep_orientation_alpha_and_source_bytes() ->
             height: 2,
             format: 4,
             mips: 1,
+            wrap_uv: [1, 1],
             pixels: &[],
             stream: Some(("archive:/CAB-Test/colors.resS", 11, pixels.len() as u32)),
         },
@@ -1119,6 +1121,7 @@ fn unity_texture_preview_and_export_keep_orientation_alpha_and_source_bytes() ->
             height: 2,
             format: 4,
             mips: 1,
+            wrap_uv: [1, 1],
             pixels: &[],
             stream: Some(("colors.resS", 11, pixels.len() as u32)),
         },
@@ -1196,6 +1199,7 @@ fn unity_texture_supports_bc_blocks_and_rejects_bad_data_without_losing_original
                 height: 2,
                 format,
                 mips,
+                wrap_uv: [1, 1],
                 pixels,
                 stream,
             },
@@ -2883,20 +2887,30 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
         [0.25, 0.5, 1., 1.],
         [1., 1., 0., 0.],
     );
-    let texture = unity_texture_fixture::pack(
-        true,
-        unity_texture_fixture::Texture {
-            width: 2,
-            height: 2,
-            format: 4,
-            mips: 1,
-            stream: None,
-            pixels: &[
-                210, 35, 57, 192, 65, 82, 121, 255, 79, 61, 12, 255, 24, 196, 88, 255,
-            ],
-        },
-    );
-    for ambiguous in [false, true] {
+    use model::WrappingMode::{ClampToEdge, MirroredRepeat, Repeat};
+    for (case, (ambiguous, wrap_uv, expected_wrap)) in [
+        (false, [2, 1], [MirroredRepeat, ClampToEdge]),
+        (false, [0, 2], [Repeat, MirroredRepeat]),
+        (false, [3, 0], [Repeat, Repeat]),
+        (true, [1, 2], [ClampToEdge, MirroredRepeat]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let texture = unity_texture_fixture::pack(
+            true,
+            unity_texture_fixture::Texture {
+                width: 2,
+                height: 2,
+                format: 4,
+                mips: 1,
+                wrap_uv,
+                stream: None,
+                pixels: &[
+                    210, 35, 57, 192, 65, 82, 121, 255, 79, 61, 12, 255, 24, 196, 88, 255,
+                ],
+            },
+        );
         let mut objects: Vec<(i32, i64, &[u8])> = vec![
             (43, 107, &mesh),
             (137, 701, &renderer),
@@ -2908,12 +2922,12 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
             objects.push((137, 702, &conflict));
         }
         let serialized = serialized_fixture::pack(22, false, false, &objects);
-        let path = temp.path().join(format!("material-{ambiguous}.bundle"));
+        let path = temp.path().join(format!("material-{case}.bundle"));
         fs::write(
             &path,
             unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Mat", &serialized, 4)]),
         )?;
-        let db = catalog::database(&temp.path().join(format!("material-{ambiguous}.sqlite3")))?;
+        let db = catalog::database(&temp.path().join(format!("material-{case}.sqlite3")))?;
         let (assets, _) = scan(vec![path], &db)?;
         let mesh = assets
             .iter()
@@ -2949,6 +2963,9 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
             .to_rgba8();
         assert_eq!(decoded, expected);
         assert_eq!(glb.textures().len(), 1);
+        assert_eq!(glb.samplers().len(), 1);
+        let sampler = glb.textures().next().unwrap().sampler();
+        assert_eq!([sampler.wrap_s(), sampler.wrap_t()], expected_wrap);
         let expected_uv = [
             [[0.125, 0.75], [1.125, -0.5], [2.125, 0.75]],
             [[0., 1.], [0.5, 0.], [1., 1.]],
@@ -2975,7 +2992,9 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
             );
         }
         let preview = model::preview(mesh)?;
-        assert!(preview.appearance.material(Some(0)).texture.is_some());
+        assert_eq!(preview.appearance.material(Some(0)).texture, Some(0));
+        let texture = &preview.appearance.textures[&0];
+        assert_eq!([texture.wrap_s, texture.wrap_t], expected_wrap);
         let preview = preview.surface_pose(None, 0., false);
         assert_eq!(preview.surfaces.len(), 2);
         for (surface, [a, b, c]) in preview.surfaces.iter().zip(expected_uv) {

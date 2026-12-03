@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.6
+# Kiểm thử v0.18.7
+
+- Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
+- Fixture xác nhận Repeat, Clamp và Mirror theo từng trục trong cả GLB và dữ liệu xem trước. MirrorOnce dùng Repeat. Hai vật liệu tham chiếu cùng Texture2D dùng chung PNG và sampler.
+- UnityPy đọc được Mirror trên U và Clamp trên V trong gói mẫu. Quét thư mục game mẫu và xuất Tự động tạo PNG cùng GLB chứa đúng hai thiết lập.
+- Đã biên dịch chéo bản Windows PE32+ x64. Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
+
+## Kết quả v0.18.6
 
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận hai submesh giữ UV riêng và dùng chung một PNG nhúng. Tọa độ UV sau khi xem trước và đọc lại GLB khớp với giá trị kỳ vọng, gồm phép đổi chiều V từ Unity sang glTF.

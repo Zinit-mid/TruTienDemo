@@ -9,6 +9,7 @@ pub(super) struct SurfaceMaterials {
     materials: Vec<Value>,
     textures: Vec<Value>,
     images: Vec<Value>,
+    samplers: Vec<[u32; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +62,7 @@ impl SurfaceMaterials {
         if *remaining == 0 || self.images.len() >= 32 {
             return None;
         }
-        let pixels = media::decode(texture).ok()?;
+        let (pixels, wrap_uv) = media::decode_unity_texture(texture).ok()?;
         if pixels.width() > 4096 || pixels.height() > 4096 {
             return None;
         }
@@ -80,7 +81,22 @@ impl SurfaceMaterials {
         self.images
             .push(json!({"name":texture.name, "bufferView":view,"mimeType":"image/png"}));
         let index = self.textures.len();
-        self.textures.push(json!({"source":image}));
+        let wrap = wrap_uv.map(|mode| match mode {
+            1 => 33071, // Clamp to edge
+            2 => 33648, // Mirrored repeat
+            _ => 10497, // Repeat, also the fallback for unsupported wrap modes
+        });
+        let sampler = self
+            .samplers
+            .iter()
+            .position(|&entry| entry == wrap)
+            .unwrap_or_else(|| {
+                let index = self.samplers.len();
+                self.samplers.push(wrap);
+                index
+            });
+        self.textures
+            .push(json!({"source":image, "sampler":sampler}));
         Some(index)
     }
 
@@ -95,6 +111,12 @@ impl SurfaceMaterials {
         if !self.textures.is_empty() {
             document["textures"] = json!(self.textures);
             document["images"] = json!(self.images);
+            document["samplers"] = Value::Array(
+                self.samplers
+                    .into_iter()
+                    .map(|[u, v]| json!({"wrapS":u,"wrapT":v}))
+                    .collect(),
+            );
         }
     }
 }
