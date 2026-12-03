@@ -14,7 +14,7 @@
 | UnityFS format 6–8 | Phiên bản Unity, phiên bản gói, số mục và đường dẫn | Xem ảnh và GLB/glTF khi gói chứa trực tiếp các tệp đó | Tệp nguyên bản, gồm SerializedFile, hoặc PNG/WebP nếu định dạng ảnh được hỗ trợ |
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |
 | Unity Texture2D Windows 2020.3–2022.3 | Đối tượng Class ID 28 trong SerializedFile, dữ liệu nhúng hoặc tệp .resS/.resource | Xem ảnh 2D và alpha | PNG, WebP, JPEG, TGA hoặc đối tượng gốc |
-| Unity Mesh Windows 2020.3–2022.3 | Class ID 43, mesh tĩnh dạng tam giác có đỉnh nhúng hoặc lưu ở .resS/.resource | Mô hình 3D | GLB giữ vị trí, pháp tuyến, UV0 và submesh, hoặc .unityobj nguyên bản |
+| Unity Mesh Windows 2020.3–2022.3 | Class ID 43, mesh dạng tam giác có đỉnh nhúng hoặc lưu ở .resS/.resource | Mô hình 3D và các điểm xương ở bind pose | GLB giữ vị trí, pháp tuyến, UV0, submesh và skin được hỗ trợ, hoặc .unityobj nguyên bản |
 | Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 
@@ -26,6 +26,6 @@ UnityFS hỗ trợ gói độc lập với danh mục kết hợp, lưu thô ho�
 
 Texture2D hỗ trợ Alpha8, R8, RGB24, RGBA32, ARGB32, BGRA32, RGB565, DXT1/BC1, DXT5/BC3 và BC4/BC5/BC7. App dùng mipmap lớn nhất và giữ alpha khi xuất PNG/WebP/TGA. Giới hạn 128 MiB cho dữ liệu đọc và 32 megapixel. Chưa hỗ trợ ASTC, ETC, Crunch, HDR, texture đã bỏ mipmap lớn, big-endian hoặc platform blob.
 
-Unity Mesh hỗ trợ chỉ mục 16/32 bit, nhiều submesh có baseVertex và kênh tọa độ Float32/Float16. Giới hạn một triệu đỉnh, ba triệu chỉ mục và 128 MiB dữ liệu đọc từ tệp đi kèm. Tệp đi kèm phải nằm trong cùng UnityFS hoặc theo đường dẫn tương đối bên dưới thư mục của .assets rời. Chưa chuyển đổi mesh nén, skin, blend shape, material hoặc texture gắn trên mesh.
+Unity Mesh hỗ trợ chỉ mục 16/32 bit, nhiều submesh có baseVertex và kênh tọa độ Float32/Float16. Giới hạn một triệu đỉnh, ba triệu chỉ mục và 128 MiB dữ liệu đọc từ tệp đi kèm. Tệp đi kèm phải nằm trong cùng UnityFS hoặc theo đường dẫn tương đối bên dưới thư mục của .assets rời. Skin hỗ trợ tối đa 4.096 xương với bốn ảnh hưởng mỗi đỉnh, trọng số Float32/Float16 hoặc UNorm8/UNorm16 và ma trận bind có thể tách thành dịch chuyển, xoay và tỷ lệ. Các xương được dựng ở bind pose dưới cùng một node cha tổng hợp. Chưa chuyển đổi cây xương gốc, mesh nén, số ảnh hưởng biến thiên, blend shape, material hoặc texture gắn trên mesh.
 
 Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.

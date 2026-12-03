@@ -3,6 +3,8 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 
+mod skin;
+
 const MAX_VERTICES: usize = 1_000_000;
 const MAX_INDICES: usize = 3_000_000;
 
@@ -76,20 +78,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
     }
     ensure!(!parts.is_empty(), "Mesh Unity không có tam giác");
 
-    // Blend-shape and skin arrays must be empty for this static-mesh adapter.
-    for _ in 0..6 {
-        ensure!(
-            reader.u32()? == 0,
-            "Mesh Unity có skin hoặc blend shape chưa hỗ trợ"
-        );
-    }
-    reader.take(4)?; // Root bone hash
-    for _ in 0..2 {
-        ensure!(
-            reader.u32()? == 0,
-            "Mesh Unity có dữ liệu xương chưa hỗ trợ"
-        );
-    }
+    let skin = skin::Skin::read(&mut reader)?;
     ensure!(reader.take(4)?[0] == 0, "Mesh Unity nén chưa hỗ trợ");
     let index_size = match reader.u32()? {
         0 => 2,
@@ -112,10 +101,6 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
             dimension: usize::from(c[3] & 15),
         })
         .collect::<Vec<_>>();
-    ensure!(
-        channels.iter().skip(12).all(|c| c.dimension == 0),
-        "Mesh Unity có trọng số xương chưa hỗ trợ"
-    );
     let inline_vertices = reader.array(bytes.len(), 1)?;
     let external_vertices;
     let vertices = if inline_vertices.is_empty() {
@@ -202,9 +187,18 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
             accessor["min"] = json!(min);
             accessor["max"] = json!(max);
         }
-        let index = glb.accessor(start, 34962, accessor);
+        let index = glb.accessor(start, Some(34962), accessor);
         attributes.insert(label.into(), json!(index));
     }
+
+    skin.attributes(
+        &mut glb,
+        &mut attributes,
+        vertex_count,
+        &channels,
+        &streams,
+        vertices,
+    )?;
 
     let mut primitives = Vec::with_capacity(parts.len());
     for part in parts {
@@ -235,12 +229,16 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         }
         let indices = glb.accessor(
             start,
-            34963,
+            Some(34963),
             json!({"componentType":5125,"count":part.count,"type":"SCALAR"}),
         );
         primitives.push(json!({"attributes":attributes,"indices":indices,"mode":4}));
     }
-    glb.finish(if name.is_empty() { &asset.name } else { name }, primitives)
+    glb.finish(
+        if name.is_empty() { &asset.name } else { name },
+        primitives,
+        skin,
+    )
 }
 
 fn read_streamed_vertices(asset: &Asset, reader: &mut Reader<'_>, year: u32) -> Result<Vec<u8>> {
@@ -285,22 +283,28 @@ struct MeshGlb {
 }
 
 impl MeshGlb {
-    fn accessor(&mut self, start: usize, target: u32, mut value: Value) -> usize {
+    fn accessor(&mut self, start: usize, target: Option<u32>, mut value: Value) -> usize {
         value["bufferView"] = json!(self.views.len());
-        self.views.push(json!({"buffer":0,"byteOffset":start,"byteLength":self.bin.len()-start,"target":target}));
+        let mut view = json!({"buffer":0,"byteOffset":start,"byteLength":self.bin.len()-start});
+        if let Some(target) = target {
+            view["target"] = json!(target);
+        }
+        self.views.push(view);
         let index = self.accessors.len();
         self.accessors.push(value);
         index
     }
 
-    fn finish(self, name: &str, primitives: Vec<Value>) -> Result<Vec<u8>> {
-        let data = json!({
+    fn finish(mut self, name: &str, primitives: Vec<Value>, skin: skin::Skin) -> Result<Vec<u8>> {
+        let mut data = json!({
             "asset":{"version":"2.0","generator":"Game Asset Studio"},
-            "buffers":[{"byteLength":self.bin.len()}],
-            "bufferViews":self.views,"accessors":self.accessors,
             "meshes":[{"name":name,"primitives":primitives}],
             "nodes":[{"name":name,"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
         });
+        skin.add_to_document(&mut self, &mut data);
+        data["buffers"] = json!([{"byteLength":self.bin.len()}]);
+        data["bufferViews"] = json!(self.views);
+        data["accessors"] = json!(self.accessors);
         let glb = gltf::binary::Glb {
             header: gltf::binary::Header {
                 magic: *b"glTF",

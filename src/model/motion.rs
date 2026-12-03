@@ -423,19 +423,24 @@ fn skeleton_edges(skins: &[Option<Skin>], parents: &[Option<usize>]) -> Vec<[usi
     let mut edges = HashSet::new();
     for skin in skins.iter().flatten() {
         let joints: HashSet<_> = skin.joints.iter().copied().collect();
-        if skin.joints.len() == 1 {
-            edges.insert([skin.joints[0]; 2]);
-        }
+        let mut connected = HashSet::new();
         for &joint in &skin.joints {
             let mut ancestor = parents[joint];
             while let Some(index) = ancestor {
                 if joints.contains(&index) {
                     edges.insert([index, joint]);
+                    connected.extend([index, joint]);
                     break;
                 }
                 ancestor = parents[index];
             }
         }
+        edges.extend(
+            skin.joints
+                .iter()
+                .filter(|joint| !connected.contains(joint))
+                .map(|&joint| [joint; 2]),
+        );
     }
     let mut edges: Vec<_> = edges.into_iter().collect();
     edges.sort_unstable();

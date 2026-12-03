@@ -12,6 +12,7 @@
 | src/media/bc.rs | Giải mã BC dùng chung cho CTEX và Texture2D |
 | examples/unity_texture_sample.rs | Gói mẫu Texture2D nhúng và .resS |
 | src/media/ctex.rs | Header GST2, mipmap và giải mã texture Godot CTEX |
+| src/model/unity_mesh/skin.rs | Bind pose, trọng số và chỉ mục xương Unity khi xuất GLB |
 | src/model/unity_mesh.rs | Đọc mesh Unity tĩnh với đỉnh nhúng hoặc lưu ngoài và tạo GLB |
 | examples/unity_mesh_sample.rs | Gói UnityFS mẫu chứa mesh có đỉnh nhúng và lưu ngoài |
 | src/model.rs | preview, inspect, read_buffers và metadata |

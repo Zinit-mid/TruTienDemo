@@ -19,7 +19,20 @@ fn main() -> anyhow::Result<()> {
         vertices.len() as u32,
     );
     resource.extend(vertices);
-    let cab = serialized::pack(22, false, false, &[(43, 105, &mesh), (43, 106, &streamed)]);
+    let skin = unity_mesh::pack_skin(
+        unity_mesh::SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let cab = serialized::pack(
+        22,
+        false,
+        false,
+        &[(43, 105, &mesh), (43, 106, &streamed), (43, 107, &skin)],
+    );
     std::fs::write(
         output,
         unity::pack(

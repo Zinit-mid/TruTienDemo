@@ -52,6 +52,12 @@ pub fn preview(asset: &Asset) -> Result<Model> {
         let (appearance, warnings) =
             Appearance::read(asset, &gltf.document, &buffers, &scene.material_indices());
         scene.add_warnings(warnings);
+        if is_unity_mesh(asset) && gltf.skins().next().is_some() {
+            scene.add_warnings(vec![
+                "Xương được dựng từ bind pose. Tên và cây xương gốc cần dữ liệu cảnh Unity."
+                    .to_owned(),
+            ]);
+        }
         let lines = scene.pose(None, 0.0, false, false).lines;
         let notice = scene.notice();
         Ok((Some(Box::new(scene)), lines, notice, appearance))

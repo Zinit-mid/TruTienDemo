@@ -1543,3 +1543,181 @@ fn unity_mesh_stream_rejects_unsafe_missing_and_truncated_resources() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn unity_mesh_exports_skin_weights_and_reflected_bind_pose() -> Result<()> {
+    use unity_mesh_fixture::{pack_skin, skin_vertex_data, SkinFixture};
+    let temp = tempfile::tempdir()?;
+    let floating = SkinFixture {
+        quantized: false,
+        joint: 1,
+        singular: false,
+    };
+    let packed = SkinFixture {
+        quantized: true,
+        ..floating
+    };
+    let inline = pack_skin(floating, None);
+    let streamed_bytes = skin_vertex_data(packed);
+    let streamed = pack_skin(
+        packed,
+        Some((
+            "archive:/CAB-Skin/bones.resS",
+            4,
+            streamed_bytes.len() as u32,
+        )),
+    );
+    let cabinet = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[(43, 107, &inline), (43, 108, &streamed)],
+    );
+    let mut resource = b"skin".to_vec();
+    resource.extend(streamed_bytes);
+    let path = temp.path().join("skin.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x283,
+            &[("CAB-Skin", &cabinet, 4), ("bones.resS", &resource, 0)],
+        ),
+    )?;
+    let db = catalog::database(&temp.path().join("skin.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let meshes = assets
+        .into_iter()
+        .filter(model::is_unity_mesh)
+        .collect::<Vec<_>>();
+    assert_eq!(meshes.len(), 2);
+    let out = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: out.clone(),
+            assets: meshes.clone(),
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    for mesh in &meshes {
+        let preview = model::preview(mesh)?;
+        assert!(preview.has_skeleton());
+        let pose = preview.surface_pose(None, 0.0, true);
+        assert_eq!(
+            pose.surfaces
+                .iter()
+                .map(|s| s.vertices.len())
+                .sum::<usize>(),
+            6
+        );
+        assert_eq!(pose.bones.len(), 2);
+        let bytes = model::unity_mesh_glb(mesh)?;
+        let gltf = gltf::Gltf::from_slice(&bytes)?;
+        let skin = gltf.skins().next().unwrap();
+        let joints = skin.joints().collect::<Vec<_>>();
+        assert_eq!(joints.len(), 2);
+        assert_eq!(joints[1].name(), Some("Joint_1_55667788"));
+        assert_eq!(joints[1].transform().matrix()[3], [-1., 1.5, 0., 1.]);
+        let bind = skin
+            .reader(|_| gltf.blob.as_deref())
+            .read_inverse_bind_matrices()
+            .unwrap()
+            .collect::<Vec<_>>();
+        assert_eq!(bind[1][3], [1., -1.5, 0., 1.]);
+        let transform = glam::Mat4::from_cols_array_2d(&joints[1].transform().matrix());
+        let inverse = glam::Mat4::from_cols_array_2d(&bind[1]);
+        assert_eq!(transform * inverse, glam::Mat4::IDENTITY);
+        let primitive = gltf.meshes().next().unwrap().primitives().next().unwrap();
+        let reader = primitive.reader(|_| gltf.blob.as_deref());
+        let joints = reader
+            .read_joints(0)
+            .unwrap()
+            .into_u16()
+            .collect::<Vec<_>>();
+        assert_eq!(joints[0], [0, 1, 0, 0]);
+        let weights = reader
+            .read_weights(0)
+            .unwrap()
+            .into_f32()
+            .collect::<Vec<_>>();
+        let expected = if mesh.name == "Mesh-107.unityobj" {
+            0.75
+        } else {
+            2.0 / 3.0
+        };
+        assert!((weights[0][0] - expected).abs() < 1e-6);
+        assert!((weights[0].iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        assert_eq!(weights[1], [0.0, 1.0, 0.0, 0.0]);
+    }
+    let report = read_json(&out.join("manifest.json"))?;
+    let entries = report["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for item in entries {
+        let mesh = meshes
+            .iter()
+            .find(|mesh| mesh.name == item["name"])
+            .unwrap();
+        assert_eq!(
+            fs::read(out.join(item["path"].as_str().unwrap()))?,
+            model::unity_mesh_glb(mesh)?
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unity_mesh_skin_rejects_bad_bind_matrix_and_out_of_range_joint() -> Result<()> {
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    let temp = tempfile::tempdir()?;
+    let singular = pack_skin(
+        SkinFixture {
+            quantized: true,
+            joint: 1,
+            singular: true,
+        },
+        None,
+    );
+    let bad_index = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 2,
+            singular: false,
+        },
+        None,
+    );
+    let cabinet = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[(43, 109, &singular), (43, 110, &bad_index)],
+    );
+    let path = temp.path().join("skin.assets");
+    fs::write(&path, cabinet)?;
+    let db = catalog::database(&temp.path().join("skin.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    for (name, expected, notice) in [
+        (
+            "Mesh-109.unityobj",
+            singular,
+            "Inverse bind matrix Unity không hợp lệ",
+        ),
+        (
+            "Mesh-110.unityobj",
+            bad_index,
+            "Chỉ mục xương Unity vượt số bind matrix",
+        ),
+    ] {
+        let mesh = assets.iter().find(|asset| asset.name == name).unwrap();
+        let error = model::unity_mesh_glb(mesh).unwrap_err();
+        assert!(format!("{error:#}").contains(notice), "{error:#}");
+        assert_eq!(source::bytes(mesh, 4096)?, expected);
+    }
+    Ok(())
+}
