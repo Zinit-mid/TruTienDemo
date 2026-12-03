@@ -1806,7 +1806,7 @@ fn unity_rig_exports_names_and_nearest_joint_parent_from_scene_references() -> R
 }
 
 #[test]
-fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Result<()> {
+fn unity_rig_shared_external_and_cyclic_links_report_rig_choice() -> Result<()> {
     use unity_mesh_fixture::{pack_skin, SkinFixture};
     use unity_rig_fixture::{game_object, renderer, transform};
     let temp = tempfile::tempdir()?;
@@ -1859,13 +1859,23 @@ fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Res
         let glb = model::unity_mesh_glb(mesh)?;
         let gltf = gltf::Gltf::from_slice(&glb)?;
         let skin = gltf.skins().next().unwrap();
-        assert_eq!(skin.name(), Some("Unity Bind Pose"));
         assert_eq!(skin.joints().count(), 2);
-        assert!(model::preview(mesh)?
-            .notice
-            .as_deref()
-            .unwrap()
-            .contains("bind pose"));
+        let notes = model::unity_notes(&glb);
+        let notice = model::preview(mesh)?.notice.unwrap();
+        if tag == "ambiguous" {
+            // Shared meshes use the first renderer's bones and say so.
+            assert_eq!(skin.name(), Some("Unity Scene Rig"));
+            assert_eq!(
+                notes,
+                ["Mesh được dùng ở 1 SkinnedMeshRenderer khác. Dùng cây xương của renderer đầu tiên"]
+            );
+        } else {
+            assert_eq!(skin.name(), Some("Unity Bind Pose"));
+            assert!(notice.contains("bind pose"));
+            assert_eq!(notes.len(), 1);
+            assert!(notes[0].starts_with("Không dựng được cây xương từ dữ liệu cảnh Unity"));
+        }
+        assert!(notice.contains(&notes[0]), "{notice}");
     }
     Ok(())
 }
@@ -1899,9 +1909,21 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
     let missing = clip("Missing", "Other/Forearm", false);
     let weighted = clip("Weighted", "Hips/Helper/Forearm", true);
 
-    for (tag, position, animated) in [
-        ("valid", [1.0, 1.5, 0.0], true),
-        ("different-bind", [0.; 3], false),
+    // A missing bone or a joint whose scene pose differs from its bind pose only
+    // drops the affected tracks. The reasons are reported as export warnings.
+    let partial = "Mesh-107.unityobj: Clip \"Missing\": bỏ 2/3 track không khớp xương";
+    let weighted_note =
+        "Mesh-107.unityobj: Bỏ clip \"Weighted\": Weighted tangent Unity chưa hỗ trợ";
+    let moved =
+        "Mesh-107.unityobj: Clip \"Reach\": bỏ 2/3 track trên xương có tư thế cảnh khác bind pose";
+    for (tag, position, animated, log) in [
+        ("valid", [1.0, 1.5, 0.0], true, vec![partial, weighted_note]),
+        (
+            "different-bind",
+            [0.; 3],
+            false,
+            vec![partial, weighted_note, moved],
+        ),
     ] {
         let child = positioned(503, 602, &[], position);
         let file = serialized_fixture::pack(
@@ -1945,7 +1967,7 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
             &Control::default(),
             |_| {},
         )?;
-        assert_eq!(export.progress.warnings, 0);
+        assert_eq!(export.log, log, "{tag}");
         let manifest = read_json(&target.join("manifest.json"))?;
         let output =
             gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
@@ -1953,7 +1975,7 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
             output.skins().next().unwrap().name(),
             Some("Unity Scene Rig")
         );
-        assert_eq!(output.animations().len(), usize::from(animated));
+        assert_eq!(output.animations().len(), 2);
         assert_eq!(
             source::bytes(
                 assets
@@ -2007,6 +2029,81 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
         let x = |time| preview.pose(Some(0), time, true).bones[0][0][0];
         assert!(((x(0.25) - x(0.0)) / (x(1.0) - x(0.0)) - 0.15625).abs() < 1e-5);
     }
+    Ok(())
+}
+
+#[test]
+fn unity_scene_pose_and_root_tracks_keep_legacy_clips() -> Result<()> {
+    use unity_animation_fixture::clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    // The scene places Forearm away from its bind pose.
+    let child = positioned(503, 601, &[], [0.5, 2., 0.]);
+    let hip_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let reach = clip("Reach", "Hips/Forearm", false);
+    // An empty path animates the animation root itself, which is not a bone.
+    let root_motion = clip("Root", "", false);
+    let file = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &child),
+            (1, 501, &hip_name),
+            (1, 503, &forearm_name),
+            (74, 801, &reach),
+            (74, 802, &root_motion),
+        ],
+    );
+    let path = temp.path().join("scene-pose.assets");
+    fs::write(&path, file)?;
+    let db = catalog::database(&temp.path().join("scene-pose.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let glb = model::unity_mesh_glb(mesh)?;
+    assert_eq!(
+        model::unity_notes(&glb),
+        ["Clip \"Root\": bỏ 2/3 track không khớp xương"]
+    );
+    let gltf = gltf::Gltf::from_slice(&glb)?;
+    assert_eq!(gltf.skins().next().unwrap().name(), Some("Unity Scene Rig"));
+    let forearm = gltf
+        .nodes()
+        .find(|node| node.name() == Some("Forearm"))
+        .unwrap();
+    let (translation, _, _) = forearm.transform().decomposed();
+    assert_eq!(translation, [-0.5, 2., 0.]);
+    let names = gltf
+        .animations()
+        .map(|clip| (clip.name().unwrap().to_owned(), clip.channels().count()))
+        .collect::<Vec<_>>();
+    assert_eq!(names, [("Reach".to_owned(), 3), ("Root".to_owned(), 1)]);
+    let preview = model::preview(mesh)?;
+    assert_eq!(preview.clips().len(), 2);
+    assert!(preview
+        .notice
+        .unwrap()
+        .contains("Clip \"Root\": bỏ 2/3 track không khớp xương"));
     Ok(())
 }
 
@@ -2075,12 +2172,27 @@ fn unity_dense_animation_exports_linear_samples_and_constant_tracks() -> Result<
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        [
+            "Mesh-107.unityobj: Bỏ clip \"Missing stream data\": StreamedClip thiếu dữ liệu kênh",
+            "Mesh-107.unityobj: Clip \"Unknown bone\": bỏ 2/3 track không khớp xương",
+            "Mesh-107.unityobj: Bỏ clip \"ReachDense\": AnimationClip bị cắt ngắn"
+        ]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
-    assert_eq!(gltf.animations().len(), 1);
-    let animation = gltf.animations().next().unwrap();
-    assert_eq!(animation.name(), Some("ReachDense"));
+    // The clip with an unknown bone keeps the one track that matches.
+    assert_eq!(gltf.animations().len(), 2);
+    let partial = gltf
+        .animations()
+        .find(|clip| clip.name() == Some("Unknown bone"))
+        .unwrap();
+    assert_eq!(partial.channels().count(), 1);
+    let animation = gltf
+        .animations()
+        .find(|clip| clip.name() == Some("ReachDense"))
+        .unwrap();
     assert_eq!(animation.channels().count(), 3);
     for channel in animation.channels() {
         assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
@@ -2188,7 +2300,10 @@ fn unity_streamed_animation_preserves_cubic_and_step_across_generic_clips() -> R
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        ["Mesh-107.unityobj: Bỏ clip \"ReachStream\": Chỉ số kênh StreamedClip không hợp lệ"]
+    );
     let manifest = read_json(&output.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(output.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 2);
@@ -2435,7 +2550,10 @@ fn unity_generic_euler_preserves_sparse_dense_and_constant_rotations() -> Result
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        ["Mesh-107.unityobj: Bỏ clip \"EulerConstant\": AnimationClip bị cắt ngắn"]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 4);
@@ -2589,7 +2707,13 @@ fn unity_legacy_packed_rotation_decodes_all_component_selectors_and_delta_times(
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        [
+            "Mesh-107.unityobj: Bỏ clip \"DuplicateTime\": Các mốc thời gian xoay nén không tăng",
+            "Mesh-107.unityobj: Bỏ clip \"ReachPacked\": AnimationClip bị cắt ngắn"
+        ]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 1);

@@ -1,5 +1,12 @@
 # Thay đổi
 
+## 0.18.1
+
+- Báo lý do khi bỏ clip, track hoặc cây xương cảnh của Mesh Unity. Lý do hiện trong thông báo xem trước, cảnh báo tác vụ xuất và `asset.extras.gameAssetStudioNotes` của GLB.
+- Giữ clip khi có track cho đối tượng không phải xương, kể cả đường dẫn rỗng của gốc animation. Chỉ bỏ các track đó.
+- Xương có Transform cha là xương cha dùng tư thế trong cảnh làm tư thế nghỉ, nên clip không còn bị bỏ khi tư thế cảnh khác bind pose. Xương còn lại chỉ bỏ track bị lệch.
+- Mesh dùng chung bởi nhiều SkinnedMeshRenderer lấy cây xương của renderer đầu tiên thay vì rơi về bind pose. Báo số AnimationClip bị bỏ vì vượt 4 MiB hoặc giới hạn 64 clip.
+
 ## 0.18.0
 
 - Phát và xuất GLB từ đường cong quaternion nén của Unity Legacy.
