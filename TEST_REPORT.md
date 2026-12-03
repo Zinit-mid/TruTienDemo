@@ -5,6 +5,7 @@
 - Từ chối topology chưa hỗ trợ, chỉ mục vượt số đỉnh và dữ liệu bị cắt ngắn. Đọc được dữ liệu nguyên bản của các đối tượng đó.
 - UnityPy 1.25.4 đọc sáu đỉnh, UV và hai submesh từ gói mẫu. Godot 4.7.2 mở được GLB xuất ra, có hai bề mặt với một tam giác ở mỗi bề mặt.
 - Giao diện Linux/Xvfb hiển thị đúng hai mặt của mô hình mẫu ở chế độ khung lưới và chế độ bề mặt.
+- GitHub Actions trên Windows x64 đã qua 21 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47038486539).
 - Build chéo Windows x64 tạo EXE GUI PE32+. Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.8.0
