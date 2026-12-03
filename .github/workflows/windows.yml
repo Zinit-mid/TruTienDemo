@@ -42,7 +42,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example pck_sample -- dist/Mau-Godot.pck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item README.md,FEATURES.md,DEPENDENCIES.md dist/
+          cargo run --release --locked --example unity_sample -- dist/Mau-Unity.bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.md,FEATURES.md,DEPENDENCIES.md,TEST_REPORT.md dist/
           $hash = (Get-FileHash dist/Game-Asset-Studio.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Game-Asset-Studio.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

@@ -11,6 +11,8 @@
 | src/media/ctex.rs | Header GST2, mipmap và giải mã texture Godot CTEX |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
+| src/source/unity.rs | Danh mục UnityFS và đọc tệp qua các khối dữ liệu |
+| examples/unity_sample.rs | Tạo gói UnityFS mẫu chứa PNG và GLB |
 | examples/pck_sample.rs | Tạo gói PCK mẫu chứa CTEX, ảnh và GLB |
 | src/model/appearance.rs | Vật liệu, sampler và giải mã texture màu gốc |
 | src/model_view.rs | Vẽ bề mặt và alpha trong khung xem OpenGL |

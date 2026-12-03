@@ -1,6 +1,6 @@
 # Game Asset Studio
 
-Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
+Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, UnityFS, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
 
 ## Chạy bản portable
 
@@ -13,6 +13,12 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+### Mở AssetBundle UnityFS
+
+Chọn **Tệp / Gói** và mở **Mau-Unity.bundle** đính kèm. Chọn **Bang-Mau.png** để xem ảnh hoặc **Mau-Chuyen-Dong.glb** để xem mô hình và bốn clip. Chọn **Nguyên bản** khi xuất để giữ nguyên dữ liệu của từng tệp. App mở UnityFS format 6–8 không nén hoặc nén LZ4/LZ4HC.
+
+Với AssetBundle của Unity, các đối tượng như Mesh, Texture2D và AnimationClip thường nằm trong tệp SerializedFile. App liệt kê và lưu được tệp đó nguyên bản. Việc mở và chuyển đổi các đối tượng bên trong cần hỗ trợ riêng.
 
 ### Mở gói Godot PCK
 

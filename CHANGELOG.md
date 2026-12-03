@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.6.0
+
+- Đọc danh mục và xuất từng tệp trong UnityFS format 6–8 không nén hoặc nén LZ4/LZ4HC.
+- Hiển thị phiên bản Unity, nhận dạng tệp SerializedFile và xem trước ảnh hoặc GLB/glTF có sẵn trong gói.
+- Thêm gói UnityFS mẫu chứa PNG và GLB có bốn clip.
+
 ## 0.5.0
 
 - Xem và chuyển đổi texture CTEX rời hoặc trong PCK/ZIP.

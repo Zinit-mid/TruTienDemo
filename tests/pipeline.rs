@@ -504,6 +504,32 @@ fn gl_tf_loads_relative_textures_and_keeps_pose_when_missing() -> Result<()> {
         preview.appearance.textures[&0].pixels.get_pixel(1, 1).0,
         [245, 205, 37, 255]
     );
+    let bundle = temp.path().join("rig.bundle");
+    fs::write(
+        &bundle,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x283,
+            &[
+                ("rig/rig.gltf", &data, 0),
+                ("rig/mesh.bin", bin, 0),
+                ("rig/textures/color map.png", texture, 0),
+            ],
+        ),
+    )?;
+    let (indexed, _) = scan(vec![bundle], &db)?;
+    let asset = indexed
+        .iter()
+        .find(|a| a.format == "GLTF" && matches!(a.origin, Origin::Unity(_)))
+        .unwrap();
+    let preview = model::preview(asset)?;
+    assert_eq!(preview.notice, None);
+    assert_eq!(preview.clips().len(), 4);
+    assert_eq!(
+        preview.appearance.textures[&0].pixels.get_pixel(1, 1).0,
+        [245, 205, 37, 255]
+    );
     Ok(())
 }
 
@@ -772,5 +798,138 @@ fn ctex_raw_and_bc_decode_edge_blocks_and_validate_mipmaps() -> Result<()> {
             .to_string()
             .contains(hint));
     }
+    Ok(())
+}
+
+#[path = "fixture/unity.rs"]
+mod unity_fixture;
+
+#[test]
+fn unityfs_lists_previews_and_exports_original_virtual_files() -> Result<()> {
+    for (version, engine, flags) in [
+        (6, "2018.4.2f1", 0),
+        (6, "2019.4.15f1", 2),
+        (7, "2022.3.20f1", 0x203),
+        (8, "6000.0.21f1", 0x283),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let image_path = temp.path().join("ảnh.png");
+        png(&image_path)?;
+        let image = fs::read(image_path)?;
+        let rig = rig_fixture::glb(true);
+        let bundle = temp.path().join("Mẫu");
+        let original = unity_fixture::pack(
+            version,
+            engine,
+            flags,
+            &[
+                ("ảnh/màu.png", &image, 0),
+                ("model/rig.glb", &rig, 0),
+                ("CAB-test", b"serialized fixture", 4),
+                ("empty.dat", b"", 0),
+            ],
+        );
+        fs::write(&bundle, &original)?;
+        let db = catalog::database(&temp.path().join("unity.sqlite3"))?;
+        let (assets, summary) = scan(vec![bundle.clone()], &db)?;
+        assert_eq!(summary.progress.warnings, 0);
+        assert_eq!(assets.len(), 5);
+        let parent = assets.iter().find(|a| a.format == "UNITYFS").unwrap();
+        assert!(parent.detail.as_deref().unwrap().contains(&format!(
+            "Unity {engine} · UnityFS format {version} · 4 mục"
+        )));
+        let picture = assets.iter().find(|a| a.format == "PNG").unwrap();
+        assert!(picture.origin.display().ends_with("ảnh/màu.png"));
+        assert_eq!(
+            game_asset_studio::media::decode(picture)?.get_pixel(0, 0).0,
+            [255, 0, 0, 128]
+        );
+        let model = assets.iter().find(|a| a.format == "GLB").unwrap();
+        assert_eq!(model::preview(model)?.clips().len(), 4);
+        let serialized = assets
+            .iter()
+            .find(|a| a.format == "UNITY SERIALIZED")
+            .unwrap();
+        assert_eq!(source::bytes(serialized, 100)?, b"serialized fixture");
+        let empty = assets.iter().find(|a| a.name == "empty.dat").unwrap();
+        assert!(source::bytes(empty, 1)?.is_empty());
+        let target = jobs::output_dir(temp.path())?;
+        jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![picture.clone(), model.clone()],
+                format: Format::Original,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        let report = read_json(&target.join("manifest.json"))?;
+        let entries = report["assets"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        for item in entries {
+            let bytes = fs::read(target.join(item["path"].as_str().unwrap()))?;
+            assert_eq!(
+                &bytes,
+                if item["format"] == "GLB" {
+                    &rig
+                } else {
+                    &image
+                }
+            );
+        }
+        assert_eq!(fs::read(&bundle)?, original);
+        fs::write(&bundle, b"changed")?;
+        assert!(source::bytes(picture, 1024).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn unityfs_reports_unsupported_and_unsafe_data_without_stopping_scan() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let roots = temp.path().join("input");
+    fs::create_dir(&roots)?;
+    for (name, engine, flags) in [
+        ("legacy-alignment.bundle", "2019.3.1f1", 0x200),
+        ("lzma.bundle", "2022.3.20f1", 1),
+        ("unknown.bundle", "2022.3.20f1", 0x400),
+    ] {
+        fs::write(roots.join(name), unity_fixture::pack(7, engine, flags, &[]))?;
+    }
+    let mut truncated = unity_fixture::pack(7, "2022.3.20f1", 0x83, &[("child", b"hello", 0)]);
+    truncated.pop();
+    fs::write(roots.join("truncated.bundle"), truncated)?;
+    let mut invalid_lz4 = unity_fixture::pack(7, "2022.3.20f1", 0x83, &[("child", b"hello", 0)]);
+    let rev_end = b"UnityFS\0".len() + 4 + b"5.x.x\0".len() + b"2022.3.20f1\0".len();
+    let stored_at = rev_end + 8;
+    let stored = u32::from_be_bytes(invalid_lz4[stored_at..stored_at + 4].try_into()?) as usize;
+    let start = invalid_lz4.len() - stored;
+    invalid_lz4[start..].fill(0);
+    fs::write(roots.join("invalid-lz4.bundle"), invalid_lz4)?;
+    let valid = roots.join("mixed.bundle");
+    fs::write(
+        valid,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0,
+            &[
+                ("../bad.txt", b"escape", 0),
+                ("ok.txt", b"working", 0),
+                ("ok.txt", b"duplicate", 0),
+            ],
+        ),
+    )?;
+    let db = catalog::database(&temp.path().join("unity.sqlite3"))?;
+    let (assets, summary) = scan(vec![roots], &db)?;
+    assert_eq!(summary.progress.warnings, 7);
+    assert_eq!(assets.len(), 7);
+    let good = assets.iter().find(|a| a.name == "ok.txt").unwrap();
+    assert_eq!(source::bytes(good, 128)?, b"working");
+    assert!(!assets.iter().any(|a| a.name == "bad.txt"));
+    assert!(assets
+        .iter()
+        .any(|a| a.name == "lzma.bundle" && a.detail.as_deref().unwrap().contains("LZMA")));
     Ok(())
 }

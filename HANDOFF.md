@@ -2,6 +2,6 @@
 
 - Mục tiêu hiện tại là công cụ nhập, kiểm tra và xuất tài nguyên với ưu tiên nhân vật và chuyển động.
 - v0.3 mở rộng fixture GLB có hai xương và bốn clip với PNG nhúng. Lõi đọc vật liệu trong src/model/appearance.rs và tư thế trong src/model/motion.rs. Khung xem OpenGL nằm ở src/model_view.rs.
-- v0.4 đọc Godot PCK độc lập format 2–4. Parser danh mục nằm trong src/source/pck.rs. src/source.rs lập chỉ mục và kiểm tra MD5 khi đọc. v0.5 giải mã texture CTEX phổ biến trong src/media/ctex.rs. Mốc tiếp theo khảo sát metadata UnityFS với gói mẫu hợp lệ.
+- v0.4 đọc Godot PCK độc lập format 2–4. Parser danh mục nằm trong src/source/pck.rs. src/source.rs lập chỉ mục và kiểm tra MD5 khi đọc. v0.5 giải mã texture CTEX phổ biến trong src/media/ctex.rs. v0.6 mở danh mục UnityFS và xuất tệp bên trong bằng src/source/unity.rs. Mốc tiếp theo khảo sát metadata của Unity SerializedFile trên mẫu tự tạo hoặc được cấp phép.
 - Lõi không phụ thuộc vào UI. Giữ sự phân biệt giữa nhận diện định dạng và đọc được nội dung.
 - Đọc REPO_MAP.md khi tìm nhánh xử lý, FEATURES.md khi thay đổi phạm vi, TEST_REPORT.md khi đánh giá kết quả và kiểm tra Git HEAD thực tế khi bắt đầu.

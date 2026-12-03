@@ -715,7 +715,7 @@ impl Studio {
                     self.set_view(View::Log);
                 }
             } else {
-                ui.label("Kéo thả gói PCK, ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
+                ui.label("Kéo thả gói PCK, UnityFS, ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
             }
         });
     }
@@ -1164,7 +1164,8 @@ impl Studio {
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
-                        ("Unity / Unreal", "Nhận diện chữ ký UnityFS và UASSET."),
+                        ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Tệp SerializedFile được lưu nguyên bản."),
+                        ("Unreal", "Nhận diện chữ ký UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
                     ] {

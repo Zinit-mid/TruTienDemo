@@ -11,11 +11,14 @@
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |
 | Godot PCK độc lập format 2–4 | Chữ ký, phiên bản Godot, số mục và tên nguồn res:// | Xem ảnh và GLB/glTF theo khả năng định dạng | Từng tệp nguyên bản hoặc chuyển định dạng ảnh đã hỗ trợ |
-| UnityFS, Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
+| UnityFS format 6–8 | Phiên bản Unity, phiên bản gói, số mục và đường dẫn | Xem ảnh và GLB/glTF khi gói chứa trực tiếp các tệp đó | Tệp nguyên bản, gồm SerializedFile, hoặc PNG/WebP nếu định dạng ảnh được hỗ trợ |
+| Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 
 Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapixel. ZIP bỏ qua liên kết tượng trưng, đường dẫn vượt gói, mục vượt 4 GiB hoặc tỷ lệ giải nén bất thường. Các gói lồng nhau được liệt kê như tệp. Phần xem 3D dựng tối đa 13.333 tam giác. OpenGL hiển thị màu gốc của vật liệu, màu đỉnh, UV, bộ lọc texture, bề mặt hai mặt, vật liệu unlit và các chế độ alpha OPAQUE/MASK/BLEND với sắp xếp trong suốt theo độ sâu tam giác. Có thể chuyển sang khung lưới. Bộ phát dùng LINEAR, STEP và CUBICSPLINE cho các kênh di chuyển, xoay và tỷ lệ. Texture PNG/JPEG có thể nằm trong GLB, data URI hoặc tệp tương đối trong thư mục hoặc ZIP. Một texture tối đa 4.096 px mỗi chiều và 24 MiB khi nén. Khung xem dùng đèn đơn giản và chưa tính đủ PBR, normal map, metallic/roughness, texture phát sáng hoặc morph target. Kết quả xuất mô hình có texture hoặc buffer ngoài cần mang các tệp phụ theo đường dẫn tham chiếu.
 
 PCK đọc tối đa 200.000 mục, 64 MiB danh mục, 4.096 byte đường dẫn và 4 GiB mỗi tệp. App kiểm tra MD5 của từng mục khi có trong danh mục và đọc hết tệp. PCK nhúng trong EXE, gói sparse, dữ liệu mã hóa và bản vá delta chưa hỗ trợ. CTEX dạng Basis Universal, ETC, ASTC, BC6/HDR và các kiểu pixel khác chưa giải mã. CTEX chưa hỗ trợ và tệp Godot như RES, SCN có thể lưu ở dạng gốc. glTF dùng texture hoặc buffer rời cần các tệp đó theo đường dẫn tham chiếu khi mang ra ngoài gói.
 
-Các phần còn thiếu gồm adapter Unity/Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.
+UnityFS hỗ trợ gói độc lập với danh mục kết hợp, lưu thô hoặc nén LZ4/LZ4HC. Giới hạn 16 MiB cho danh mục, 64 MiB cho mỗi khối và 200.000 mục hoặc khối. UnityFS nén LZMA, gói mã hóa và giải mã đối tượng SerializedFile chưa hỗ trợ.
+
+Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, atlas có frame xoay, render 3D thành sprite đa hướng, nghe/chuyển âm thanh, phát hiện thư viện Steam/Epic, hàng đợi nhiều tác vụ, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.

@@ -1,4 +1,4 @@
-use crate::catalog::{Asset, Group, Origin, PckOrigin};
+use crate::catalog::{Asset, Group, Origin, PckOrigin, UnityOrigin};
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -9,6 +9,7 @@ use walkdir::WalkDir;
 use zip::{read::ZipFile, ZipArchive};
 
 mod pck;
+mod unity;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ZIP_RATIO: u64 = 1000;
@@ -106,7 +107,7 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
         (
             b"UnityFS\0" as &[u8],
             "UnityFS",
-            "Đã nhận diện Unity. Chưa có bộ đọc nội dung",
+            "Gói UnityFS. Quét danh mục và tệp bên trong.",
         ),
         (
             b"GDPC",
@@ -168,6 +169,7 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
             name,
             ..
         } => format!("zip:{}:{index}:{name}", archive.display()),
+        Origin::Unity(entry) => format!("unity:{}:{}", entry.archive.display(), entry.path),
         Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
     };
     let id = format!("{:x}", Sha256::digest(key.as_bytes()));
@@ -387,6 +389,104 @@ pub(crate) fn pck_dependency(asset: &Asset, relative: &str, limit: u64) -> Resul
     Err(anyhow!("Thiếu tệp phụ res://{name} trong PCK"))
 }
 
+fn scan_unity(
+    path: &Path,
+    mut asset: Asset,
+    emit: &mut impl FnMut(ScanItem) -> Result<()>,
+    check: &impl Fn() -> Result<()>,
+) -> Result<()> {
+    let length = asset.size;
+    let stamp = asset.modified_ns;
+    let mut bundle = match unity::Bundle::open(open_stamped(path, length, stamp)?, length) {
+        Ok(bundle) => bundle,
+        Err(error) => {
+            asset.detail = Some(format!("Không mở được danh mục UnityFS: {error:#}"));
+            emit(ScanItem::Asset(asset))?;
+            return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
+        }
+    };
+    asset.detail = Some(format!(
+        "Unity {} · UnityFS format {} · {} mục trong danh mục",
+        bundle.revision,
+        bundle.version,
+        bundle.entries.len()
+    ));
+    emit(ScanItem::Asset(asset))?;
+    let mut seen = HashSet::new();
+    for index in 0..bundle.entries.len() {
+        check()?;
+        let result = (|| -> Result<Asset> {
+            let entry = &bundle.entries[index];
+            ensure!(
+                unity::safe_path(&entry.path),
+                "Đường dẫn UnityFS không an toàn"
+            );
+            ensure!(
+                seen.insert(entry.path.clone()),
+                "Mục UnityFS trùng đường dẫn: {}",
+                entry.path
+            );
+            let size = entry.size;
+            let serialized = entry.flags & 4 != 0;
+            let origin = Origin::Unity(Box::new(UnityOrigin {
+                archive: path.to_owned(),
+                archive_size: length,
+                index,
+                path: entry.path.clone(),
+            }));
+            let name = entry.path.rsplit('/').next().unwrap_or("tệp").to_owned();
+            let head = if serialized {
+                Vec::new()
+            } else {
+                prefix(&mut bundle.reader(index)?)?
+            };
+            let mut asset = identified(origin, &name, size, &head);
+            asset.modified_ns = stamp;
+            if serialized {
+                asset.group = Group::Data;
+                asset.format = "UNITY SERIALIZED".to_owned();
+                asset.detail = Some(
+                    "Tệp Unity SerializedFile. Xuất nguyên tệp. Chưa đọc đối tượng bên trong."
+                        .to_owned(),
+                );
+            }
+            Ok(asset)
+        })();
+        match result {
+            Ok(asset) => emit(ScanItem::Asset(asset))?,
+            Err(error) => emit(ScanItem::Warning(format!(
+                "{} · mục {}: {error:#}",
+                path.display(),
+                index + 1
+            )))?,
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn unity_dependency(asset: &Asset, relative: &str, limit: u64) -> Result<Vec<u8>> {
+    let Origin::Unity(entry) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải mục UnityFS"));
+    };
+    let name = entry.path.rsplit_once('/').map_or_else(
+        || relative.to_owned(),
+        |(parent, _)| format!("{parent}/{relative}"),
+    );
+    ensure!(unity::safe_path(&name), "Đường dẫn tệp phụ không an toàn");
+    let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
+    let mut bundle = unity::Bundle::open(file, entry.archive_size)?;
+    let (index, dependency) = bundle
+        .entries
+        .iter()
+        .enumerate()
+        .find(|(_, dependency)| dependency.path == name)
+        .ok_or_else(|| anyhow!("Thiếu tệp phụ {name} trong UnityFS"))?;
+    ensure!(dependency.size <= limit, "Tệp phụ vượt giới hạn đọc");
+    let mut bytes = Vec::new();
+    bundle.reader(index)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn inspect(path: &Path) -> Result<Asset> {
     let mut file = open_file(path)?;
     let metadata = file.metadata()?;
@@ -437,6 +537,9 @@ pub fn scan(
                 Ok(asset) if asset.group == Group::Archive && asset.format == "PCK" => {
                     scan_pck(item.path(), asset, &mut emit, &check)?;
                 }
+                Ok(asset) if asset.group == Group::Archive && asset.format == "UNITYFS" => {
+                    scan_unity(item.path(), asset, &mut emit, &check)?;
+                }
                 Ok(asset) => {
                     let archive = asset.group == Group::Archive && asset.format == "ZIP";
                     emit(ScanItem::Asset(asset))?;
@@ -485,6 +588,19 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
                 &entry.checksum,
                 run,
             )
+        }
+        Origin::Unity(entry) => {
+            let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
+            let mut bundle = unity::Bundle::open(file, entry.archive_size)?;
+            ensure!(
+                unity::safe_path(&entry.path)
+                    && bundle
+                        .entries
+                        .get(entry.index)
+                        .is_some_and(|item| { item.path == entry.path && item.size == asset.size }),
+                "Mục UnityFS đã thay đổi. Hãy quét lại"
+            );
+            run(&mut bundle.reader(entry.index)?)
         }
         Origin::Zip {
             archive,
