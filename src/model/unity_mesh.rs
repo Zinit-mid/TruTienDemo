@@ -44,10 +44,9 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         .next()
         .and_then(|s| s.parse::<u32>().ok())
         .zip(fields.next().and_then(|s| s.parse::<u32>().ok()));
-    ensure!(
-        version.is_some_and(|v| ((2020, 3)..=(2022, 3)).contains(&v)),
-        "Mesh Unity {revision} chưa hỗ trợ"
-    );
+    let (year, _) = version
+        .filter(|v| ((2020, 3)..=(2022, 3)).contains(v))
+        .with_context(|| format!("Mesh Unity {revision} chưa hỗ trợ"))?;
 
     let mut reader = Reader { bytes, offset: 0 };
     let name = std::str::from_utf8(reader.array(4096, 1)?)?;
@@ -117,11 +116,14 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         channels.iter().skip(12).all(|c| c.dimension == 0),
         "Mesh Unity có trọng số xương chưa hỗ trợ"
     );
-    let vertices = reader.array(bytes.len(), 1)?;
-    ensure!(
-        !vertices.is_empty(),
-        "Mesh Unity lưu đỉnh ở tệp ngoài hoặc thiếu dữ liệu"
-    );
+    let inline_vertices = reader.array(bytes.len(), 1)?;
+    let external_vertices;
+    let vertices = if inline_vertices.is_empty() {
+        external_vertices = read_streamed_vertices(asset, &mut reader, year)?;
+        external_vertices.as_slice()
+    } else {
+        inline_vertices
+    };
 
     let mut streams = [Stream::default(); 14];
     for channel in channels.iter().filter(|c| c.dimension > 0) {
@@ -239,6 +241,40 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         primitives.push(json!({"attributes":attributes,"indices":indices,"mode":4}));
     }
     glb.finish(if name.is_empty() { &asset.name } else { name }, primitives)
+}
+
+fn read_streamed_vertices(asset: &Asset, reader: &mut Reader<'_>, year: u32) -> Result<Vec<u8>> {
+    reader.align()?;
+    // CompressedMesh stores ten packed vectors. The float variants add range and start.
+    for float_vector in [
+        true, true, true, true, false, false, false, true, false, false,
+    ] {
+        ensure!(reader.u32()? == 0, "Dữ liệu Mesh Unity nén chưa hỗ trợ");
+        if float_vector {
+            reader.take(8)?;
+        }
+        ensure!(reader.u32()? == 0, "Dữ liệu Mesh Unity nén chưa hỗ trợ");
+        reader.take(1)?; // Packed bit size
+        reader.align()?;
+    }
+    reader.take(32)?; // UVInfo, local AABB and mesh usage flags
+    if year >= 2022 {
+        reader.take(4)?; // Cooking options
+    }
+    for _ in 0..2 {
+        reader.array(reader.bytes.len(), 1)?; // Baked collision data
+        reader.align()?;
+    }
+    reader.take(8)?; // Mesh metrics
+    let offset = u64::from_le_bytes(reader.take(8)?.try_into()?);
+    let size = u64::from(reader.u32()?);
+    let path = std::str::from_utf8(reader.array(4096, 1)?)?;
+    ensure!(
+        !path.is_empty() && size > 0,
+        "Mesh Unity thiếu dữ liệu đỉnh và tệp đi kèm"
+    );
+    source::unity_resource_stream(asset, path, offset, size, super::ASSET_LIMIT)
+        .context("Không đọc được dữ liệu đỉnh Mesh Unity")
 }
 
 #[derive(Default)]

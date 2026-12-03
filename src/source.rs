@@ -758,7 +758,7 @@ pub(crate) fn unity_desktop_revision(asset: &Asset) -> Result<String> {
     }
 }
 
-pub(crate) fn unity_texture_stream(
+pub(crate) fn unity_resource_stream(
     asset: &Asset,
     name: &str,
     offset: u64,
@@ -768,16 +768,16 @@ pub(crate) fn unity_texture_stream(
     let Origin::UnityObject(object) = &asset.origin else {
         return Err(anyhow!("Nguồn không phải đối tượng Unity"));
     };
-    ensure!(size <= limit, "Dữ liệu texture Unity vượt giới hạn đọc");
+    ensure!(size <= limit, "Dữ liệu tài nguyên Unity vượt giới hạn đọc");
     let archived = name.strip_prefix("archive:/");
     let path = archived.unwrap_or(name);
     ensure!(
         unity::safe_path(path),
-        "Đường dẫn dữ liệu texture Unity không an toàn"
+        "Đường dẫn dữ liệu tài nguyên Unity không an toàn"
     );
     ensure!(
         suffix(path) == "ress" || suffix(path) == "resource",
-        "Texture Unity chỉ đọc tệp dữ liệu .resS hoặc .resource"
+        "Unity chỉ đọc tệp dữ liệu .resS hoặc .resource"
     );
     let mut data = Vec::new();
     match &object.source {
@@ -794,16 +794,16 @@ pub(crate) fn unity_texture_stream(
             let target = parent
                 .join(path)
                 .canonicalize()
-                .with_context(|| format!("Thiếu tệp dữ liệu texture {name}"))?;
+                .with_context(|| format!("Thiếu tệp dữ liệu tài nguyên {name}"))?;
             ensure!(
                 target.starts_with(parent),
-                "Tệp dữ liệu texture nằm ngoài thư mục nguồn"
+                "Tệp dữ liệu tài nguyên nằm ngoài thư mục nguồn"
             );
             let mut file = open_file(&target)?;
             let length = file.metadata()?.len();
             ensure!(
                 offset <= length && size <= length - offset,
-                "Dữ liệu texture vượt phạm vi tệp"
+                "Dữ liệu tài nguyên vượt phạm vi tệp"
             );
             file.seek(SeekFrom::Start(offset))?;
             file.take(size).read_to_end(&mut data)?;
@@ -813,23 +813,23 @@ pub(crate) fn unity_texture_stream(
             size: entry_size,
         } => {
             let mut bundle = open_unity_entry(entry, *entry_size, asset.modified_ns)?;
-            let sibling = entry
-                .path
-                .rsplit_once('/')
-                .map(|(parent, _)| format!("{parent}/{path}"));
+            let parent = entry.path.rsplit_once('/').map(|(parent, _)| parent);
+            let sibling = parent.map(|parent| format!("{parent}/{path}"));
             let basename = path.rsplit('/').next().unwrap_or(path);
+            let sibling_basename = parent.map(|parent| format!("{parent}/{basename}"));
             let mut matches = bundle.entries.iter().enumerate().filter(|(_, item)| {
                 item.path == path
                     || sibling.as_ref() == Some(&item.path)
-                    || (archived.is_some() && item.path == basename)
+                    || (archived.is_some()
+                        && (item.path == basename || sibling_basename.as_ref() == Some(&item.path)))
             });
             let index = matches
                 .next()
-                .with_context(|| format!("Thiếu dữ liệu texture {name} trong UnityFS"))?
+                .with_context(|| format!("Thiếu dữ liệu tài nguyên {name} trong UnityFS"))?
                 .0;
             ensure!(
                 matches.next().is_none(),
-                "Tệp dữ liệu texture trùng đường dẫn trong UnityFS"
+                "Tệp dữ liệu tài nguyên trùng đường dẫn trong UnityFS"
             );
             bundle
                 .reader_range(index, offset, size)?
@@ -838,7 +838,7 @@ pub(crate) fn unity_texture_stream(
     }
     ensure!(
         data.len() as u64 == size,
-        "Dữ liệu texture Unity bị cắt ngắn"
+        "Dữ liệu tài nguyên Unity bị cắt ngắn"
     );
     Ok(data)
 }

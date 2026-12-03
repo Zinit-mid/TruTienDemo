@@ -1400,3 +1400,146 @@ fn unity_mesh_rejects_unsupported_or_out_of_bounds_geometry() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn unity_mesh_stream_matches_inline_glb_in_unityfs_and_loose_assets() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let vertex_data = unity_mesh_fixture::vertex_data();
+    let mut resource = vec![0xFE; 17];
+    resource.extend(&vertex_data);
+    resource.extend([0xFF; 11]);
+
+    let inline = unity_mesh_fixture::pack(false, 0, 3);
+    let stream = unity_mesh_fixture::pack_stream(
+        2022,
+        "archive:/CAB-Sample/vertices.resS",
+        17,
+        vertex_data.len() as u32,
+    );
+    let cabinet = serialized_fixture::pack(22, false, false, &[(43, 1, &inline), (43, 2, &stream)]);
+    let bundle = temp.path().join("stream.bundle");
+    fs::write(
+        &bundle,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x283,
+            &[
+                ("path/CAB-Sample", &cabinet, 4),
+                ("path/vertices.resS", &resource, 0),
+            ],
+        ),
+    )?;
+    fs::write(temp.path().join("vertices.resource"), &resource)?;
+    let mut roots = vec![bundle];
+    for (year, revision) in [(2020, "2020.3.48f1"), (2021, "2021.3.45f1")] {
+        let stream = unity_mesh_fixture::pack_stream(
+            year,
+            "vertices.resource",
+            17,
+            vertex_data.len() as u32,
+        );
+        let cabinet = serialized_fixture::pack_with_revision(
+            22,
+            revision,
+            false,
+            false,
+            &[(43, i64::from(year), &stream)],
+        );
+        let file = temp.path().join(format!("loose-{year}.assets"));
+        fs::write(&file, cabinet)?;
+        roots.push(file);
+    }
+
+    let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
+    let (assets, summary) = scan(roots, &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let meshes = assets
+        .into_iter()
+        .filter(model::is_unity_mesh)
+        .collect::<Vec<_>>();
+    assert_eq!(meshes.len(), 4);
+    let inline_asset = meshes
+        .iter()
+        .find(|mesh| mesh.name == "Mesh-1.unityobj")
+        .unwrap();
+    let expected = model::unity_mesh_glb(inline_asset)?;
+    let exported_assets = meshes
+        .into_iter()
+        .filter(|mesh| mesh.name != "Mesh-1.unityobj")
+        .collect::<Vec<_>>();
+    assert!(exported_assets
+        .iter()
+        .any(|mesh| mesh.name == "Mesh-2.unityobj"));
+    for mesh in &exported_assets {
+        assert_eq!(model::unity_mesh_glb(mesh)?, expected);
+        let preview = model::preview(mesh)?;
+        assert_eq!(preview.notice, None);
+        assert_eq!(preview.surface_pose(None, 0.0, false).surfaces.len(), 2);
+    }
+    let out = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: out.clone(),
+            assets: exported_assets,
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let report = read_json(&out.join("manifest.json"))?;
+    let entries = report["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for item in entries {
+        assert_eq!(item["format"], "GLB");
+        assert_eq!(
+            fs::read(out.join(item["path"].as_str().unwrap()))?,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unity_mesh_stream_rejects_unsafe_missing_and_truncated_resources() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let vertices = unity_mesh_fixture::vertex_data();
+    let size = vertices.len() as u32;
+    let cases = [
+        ("../vertices.resS", 0, size, "không an toàn"),
+        ("nonexistent.resS", 0, size, "Thiếu tệp"),
+        ("vertices.resS", u64::MAX, size, "vượt phạm vi"),
+        ("vertices.resS", 0, 4, "Dữ liệu đỉnh Unity bị cắt ngắn"),
+        ("vertices.resS", 0, 128 * 1024 * 1024 + 1, "vượt giới hạn"),
+    ];
+    let objects = cases
+        .iter()
+        .map(|&(path, offset, size, _)| unity_mesh_fixture::pack_stream(2022, path, offset, size))
+        .collect::<Vec<_>>();
+    let entries = objects
+        .iter()
+        .enumerate()
+        .map(|(i, mesh)| (43, (i + 1) as i64, mesh.as_slice()))
+        .collect::<Vec<_>>();
+    let source = temp.path().join("read.assets");
+    fs::write(
+        &source,
+        serialized_fixture::pack(22, false, false, &entries),
+    )?;
+    fs::write(temp.path().join("vertices.resS"), vertices)?;
+    let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
+    let (assets, summary) = scan(vec![source], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    for (i, &(_, _, _, message)) in cases.iter().enumerate() {
+        let asset = assets
+            .iter()
+            .find(|asset| asset.name == format!("Mesh-{}.unityobj", i + 1))
+            .unwrap();
+        let error = model::unity_mesh_glb(asset).unwrap_err();
+        assert!(format!("{error:#}").contains(message), "{error:#}");
+        assert_eq!(source::bytes(asset, 1024)?, objects[i]);
+    }
+    Ok(())
+}

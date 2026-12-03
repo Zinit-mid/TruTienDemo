@@ -1,4 +1,12 @@
-# Kiểm thử v0.9.0
+# Kiểm thử v0.10.0
+
+- Linux x86_64. Format, Clippy và 23 bài kiểm thử tích hợp đã qua.
+- Đỉnh lưu trong .resS của UnityFS LZ4 và .resource cạnh .assets rời. Fixture Unity 2020.3, 2021.3 và 2022.3 kiểm tra khác biệt trường cooking, dữ liệu va chạm có đệm, offset khác 0 và gói có thư mục con. GLB trùng byte với mẫu có đỉnh nhúng.
+- Kiểm tra lỗi đường dẫn vượt thư mục, tài nguyên thiếu, dải đọc sai, đỉnh bị cắt và kích thước vượt giới hạn. Xuất nguyên bản vẫn đọc được các đối tượng này.
+- UnityPy 1.25.4 cho cùng vị trí, pháp tuyến, UV và chỉ mục với hai mesh mẫu. Godot 4.7.2 mở GLB của mesh lấy đỉnh từ .resS, giữ đủ hai submesh.
+- Giao diện Linux/Xvfb hiển thị mesh đọc từ .resS. Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.9.0
 
 - Linux x86_64. Format, Clippy và 21 bài kiểm thử tích hợp đã qua.
 - Mesh Unity trong UnityFS nén LZ4. Kiểm tra index 16/32 bit, hai submesh với baseVertex, phản chiếu trục X, đảo thứ tự đỉnh của mặt và đổi gốc UV. Kiểm tra pháp tuyến Float32, UV Float16 qua stream riêng, xem trước 3D và xuất .unityobj nguyên bản.

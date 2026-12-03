@@ -32,9 +32,9 @@ Hỗ trợ kết cấu 2D một ảnh từ bản build Windows Unity 2020.3–20
 
 ### Xem và xuất mô hình Unity Mesh
 
-Mở **Mau-Unity-Mesh.bundle** và chọn **Mesh-105**. Kéo chuột trên khung xem để xoay mô hình. Đánh dấu mesh, chọn **GLB** rồi bấm **Xuất tài nguyên**. Mẫu có hai submesh và có thể mở trong Godot hoặc Blender sau khi xuất. Chọn **Nguyên bản** để lưu dữ liệu .unityobj.
+Mở **Mau-Unity-Mesh.bundle**. Chọn **Mesh-105** để thử đỉnh nhúng hoặc **Mesh-106** để thử đỉnh đọc từ tệp .resS trong gói. Kéo chuột trên khung xem để xoay mô hình. Đánh dấu mesh, chọn **GLB** rồi bấm **Xuất tài nguyên**. Mẫu có hai submesh và có thể mở trong Godot hoặc Blender sau khi xuất. Chọn **Nguyên bản** để lưu dữ liệu .unityobj.
 
-Bản này hỗ trợ mesh tĩnh dạng tam giác từ bản build Windows Unity 2020.3–2022.3 với dữ liệu đỉnh nhúng. GLB giữ vị trí, pháp tuyến, UV0 và các submesh. Material, texture, skin, animation, blend shape, mesh nén và dữ liệu đỉnh lưu ở tệp ngoài chưa được chuyển đổi.
+Bản này hỗ trợ mesh tĩnh dạng tam giác từ bản build Windows Unity 2020.3–2022.3. Đỉnh có thể nằm trong đối tượng, trong .resS/.resource của cùng gói UnityFS hoặc cạnh tệp .assets rời theo đường dẫn tương đối. GLB giữ vị trí, pháp tuyến, UV0 và các submesh. Mesh nén, material, texture, skin, animation và blend shape chưa được chuyển đổi. Khi xuất .unityobj, giữ cả tệp đi kèm nếu muốn dùng lại dữ liệu gốc.
 
 ### Mở gói Godot PCK
 

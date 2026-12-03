@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.10.0
+
+- Xem và xuất GLB từ mesh tĩnh có dữ liệu đỉnh lưu ở .resS/.resource trong UnityFS hoặc cạnh .assets.
+- Đọc đúng dải byte theo m_StreamData, báo lỗi nếu thiếu tệp hoặc dải đọc vượt kích thước.
+- Cập nhật gói mẫu với một mesh có đỉnh nhúng và một mesh có đỉnh lưu ngoài.
+
 ## 0.9.0
 
 - Xem và xuất GLB từ Mesh tĩnh của bản build Windows Unity 2020.3–2022.3.

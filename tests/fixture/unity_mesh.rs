@@ -8,6 +8,20 @@ pub const POSITIONS: [[f32; 3]; 6] = [
 ];
 
 pub fn pack(wide: bool, topology: u32, second_base: u32) -> Vec<u8> {
+    pack_mesh(wide, topology, second_base, 2022, None)
+}
+
+pub fn pack_stream(year: u32, path: &str, offset: u64, length: u32) -> Vec<u8> {
+    pack_mesh(false, 0, 3, year, Some((path, offset, length)))
+}
+
+fn pack_mesh(
+    wide: bool,
+    topology: u32,
+    second_base: u32,
+    year: u32,
+    stream: Option<(&str, u64, u32)>,
+) -> Vec<u8> {
     let mut bytes = Vec::new();
     array(&mut bytes, b"Mesh Mau");
     word(&mut bytes, 2);
@@ -36,6 +50,28 @@ pub fn pack(wide: bool, topology: u32, second_base: u32) -> Vec<u8> {
     bytes.extend([0, 12, 0, 3]); // NORMAL float32
     bytes.extend([0; 8]); // Tangents and colors absent
     bytes.extend([1, 0, 1, 2]); // UV0 float16 in a second stream
+    let inline = if stream.is_none() {
+        vertex_data()
+    } else {
+        Vec::new()
+    };
+    array(&mut bytes, &inline);
+    // CompressedMesh, local bounds and usage flags.
+    bytes.extend([0; 5 * 20 + 5 * 12 + 4 + 24 + 4]);
+    if year >= 2022 {
+        word(&mut bytes, 0); // Cooking options
+    }
+    array(&mut bytes, &[1, 2, 3]); // Convex collision data with alignment
+    array(&mut bytes, &[4, 5, 6, 7, 8]); // Triangle collision data
+    bytes.extend([0; 8]); // Metrics
+    let (name, offset, length) = stream.unwrap_or(("", 0, 0));
+    bytes.extend(offset.to_le_bytes());
+    word(&mut bytes, length);
+    array(&mut bytes, name.as_bytes());
+    bytes
+}
+
+pub fn vertex_data() -> Vec<u8> {
     let mut vertices = Vec::new();
     for position in POSITIONS {
         for value in position.into_iter().chain([0.0, 0.0, 1.0]) {
@@ -54,11 +90,7 @@ pub fn pack(wide: bool, topology: u32, second_base: u32) -> Vec<u8> {
         vertices.extend(u.to_le_bytes());
         vertices.extend(v.to_le_bytes());
     }
-    array(&mut bytes, &vertices);
-    // Empty CompressedMesh sections and remaining metadata (Unity 2022.3).
-    bytes.extend([0; 5 * 20 + 5 * 12 + 4]);
-    bytes.extend([0; 24 + 4 + 4 + 8 + 8 + 16]);
-    bytes
+    vertices
 }
 
 fn word(bytes: &mut Vec<u8>, value: u32) {

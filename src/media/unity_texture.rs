@@ -137,7 +137,7 @@ pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<RgbaImage> {
         let size = u64::from(reader.u32()?);
         let path = std::str::from_utf8(reader.field(4096)?)?;
         ensure!(!path.is_empty() && size != 0, "Texture2D thiếu dữ liệu ảnh");
-        streamed = source::unity_texture_stream(asset, path, offset, size, READ_LIMIT)?;
+        streamed = source::unity_resource_stream(asset, path, offset, size, READ_LIMIT)?;
         streamed.as_slice()
     } else {
         inline
