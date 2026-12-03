@@ -243,6 +243,7 @@ fn safe_entry<R: Read>(entry: &ZipFile<'_, R>) -> Result<()> {
 pub enum ScanItem {
     Asset(Asset),
     Warning(String),
+    Info(String),
 }
 
 fn scan_archive(
@@ -608,6 +609,23 @@ fn modified_ns(metadata: &fs::Metadata) -> Option<u64> {
 
 pub fn scan(
     inputs: &[PathBuf],
+    emit: impl FnMut(ScanItem) -> Result<()>,
+    check: impl Fn() -> Result<()>,
+) -> Result<()> {
+    scan_inputs(inputs, false, emit, check)
+}
+
+pub(crate) fn scan_game(
+    inputs: &[PathBuf],
+    emit: impl FnMut(ScanItem) -> Result<()>,
+    check: impl Fn() -> Result<()>,
+) -> Result<()> {
+    scan_inputs(inputs, true, emit, check)
+}
+
+fn scan_inputs(
+    inputs: &[PathBuf],
+    game: bool,
     mut emit: impl FnMut(ScanItem) -> Result<()>,
     check: impl Fn() -> Result<()>,
 ) -> Result<()> {
@@ -620,47 +638,141 @@ pub fn scan(
                 continue;
             }
         };
-        for item in WalkDir::new(&path).follow_links(false) {
-            check()?;
-            let item = match item {
-                Ok(item) if item.file_type().is_file() => item,
-                Ok(_) => continue,
-                Err(error) => {
-                    emit(ScanItem::Warning(error.to_string()))?;
-                    continue;
-                }
-            };
-            match inspect(item.path()) {
-                Ok(asset) if asset.group == Group::Archive && asset.format == "PCK" => {
-                    scan_pck(item.path(), asset, &mut emit, &check)?;
-                }
-                Ok(asset) if asset.group == Group::Archive && asset.format == "UNITYFS" => {
-                    scan_unity(item.path(), asset, &mut emit, &check)?;
-                }
-                Ok(asset) if asset.format == "UNITY SERIALIZED" => {
-                    let origin = SerializedSource::File {
-                        path: item.path().to_owned(),
-                        size: asset.size,
-                    };
-                    let directory = open_stamped(item.path(), asset.size, asset.modified_ns)
-                        .and_then(|file| serialized::Directory::open(file, asset.size, &check));
-                    emit_serialized(asset, origin, directory, &mut emit, &check)?;
-                }
-                Ok(asset) => {
-                    let archive = asset.group == Group::Archive && asset.format == "ZIP";
-                    emit(ScanItem::Asset(asset))?;
-                    if archive {
-                        scan_archive(item.path(), &mut emit, &check)?;
-                    }
-                }
-                Err(error) => emit(ScanItem::Warning(format!(
-                    "{}: {error:#}",
-                    item.path().display()
-                )))?,
+        if !game || !path.is_dir() {
+            scan_path(&path, false, &mut emit, &check)?;
+            continue;
+        }
+        let mut data_roots = Vec::new();
+        let children = match fs::read_dir(&path) {
+            Ok(children) => children,
+            Err(error) => {
+                emit(ScanItem::Warning(format!("{}: {error}", path.display())))?;
+                continue;
             }
+        };
+        for entry in children {
+            check()?;
+            match entry {
+                Ok(entry) if is_unity_data(&entry.path()) => data_roots.push(entry.path()),
+                Err(error) => emit(ScanItem::Warning(format!("{}: {error}", path.display())))?,
+                Ok(_) => {}
+            }
+        }
+        if data_roots.is_empty() {
+            data_roots.push(path.clone());
+        }
+        data_roots.sort_unstable();
+        let mut count = 0;
+        for root in data_roots {
+            emit(ScanItem::Info(format!(
+                "Quét thư mục dữ liệu: {}",
+                root.display()
+            )))?;
+            count += scan_path(&root, true, &mut emit, &check)?;
+        }
+        if count == 0 {
+            emit(ScanItem::Warning(format!(
+                "Không tìm thấy dữ liệu nhận diện được trong {}. Có thể tắt Tự tìm dữ liệu game trong Cài đặt để xem mọi tệp.",
+                path.display()
+            )))?;
         }
     }
     Ok(())
+}
+
+fn is_unity_data(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        name.to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with("_data")
+    }) && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+        && (path.join("StreamingAssets").is_dir()
+            || [
+                "globalgamemanagers",
+                "globalgamemanagers.assets",
+                "resources.assets",
+                "data.unity3d",
+            ]
+            .iter()
+            .any(|marker| path.join(marker).is_file()))
+}
+
+fn scan_path(
+    path: &Path,
+    game: bool,
+    emit: &mut impl FnMut(ScanItem) -> Result<()>,
+    check: &impl Fn() -> Result<()>,
+) -> Result<usize> {
+    let unity_data = game && is_unity_data(path);
+    let entries = WalkDir::new(path).follow_links(false).into_iter();
+    let mut count = 0;
+    for item in entries.filter_entry(|entry| {
+        if !game || entry.depth() == 0 || !entry.file_type().is_dir() {
+            return true;
+        }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        !(name.starts_with("gameassets-")
+            || (unity_data
+                && entry.depth() == 1
+                && matches!(name.as_str(), "managed" | "plugins" | "il2cpp_data")))
+    }) {
+        check()?;
+        let item = match item {
+            Ok(item) if item.file_type().is_file() => item,
+            Ok(_) => continue,
+            Err(error) => {
+                emit(ScanItem::Warning(error.to_string()))?;
+                continue;
+            }
+        };
+        if game
+            && matches!(
+                suffix(&item.file_name().to_string_lossy()).as_str(),
+                "exe" | "dll" | "pdb"
+            )
+        {
+            continue;
+        }
+        let asset = match inspect(item.path()) {
+            Ok(asset) => asset,
+            Err(error) => {
+                emit(ScanItem::Warning(format!(
+                    "{}: {error:#}",
+                    item.path().display()
+                )))?;
+                continue;
+            }
+        };
+        if game && asset.group == Group::Unknown {
+            continue;
+        }
+        count += 1;
+        match asset {
+            asset if asset.group == Group::Archive && asset.format == "PCK" => {
+                scan_pck(item.path(), asset, emit, check)?;
+            }
+            asset if asset.group == Group::Archive && asset.format == "UNITYFS" => {
+                scan_unity(item.path(), asset, emit, check)?;
+            }
+            asset if asset.format == "UNITY SERIALIZED" => {
+                let origin = SerializedSource::File {
+                    path: item.path().to_owned(),
+                    size: asset.size,
+                };
+                let directory = open_stamped(item.path(), asset.size, asset.modified_ns)
+                    .and_then(|file| serialized::Directory::open(file, asset.size, check));
+                emit_serialized(asset, origin, directory, emit, check)?;
+            }
+            asset => {
+                let archive = asset.group == Group::Archive && asset.format == "ZIP";
+                emit(ScanItem::Asset(asset))?;
+                if archive {
+                    scan_archive(item.path(), emit, check)?;
+                }
+            }
+        }
+    }
+    Ok(count)
 }
 
 fn open_file(path: &Path) -> Result<File> {

@@ -1,4 +1,12 @@
-# Kiểm thử v0.18.0
+# Kiểm thử v0.18.1
+
+- Windows x64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
+- Fixture thư mục cài Unity xác nhận app chọn đúng thư mục dữ liệu, quét đến gói UnityFS nằm sâu trong StreamingAssets, đọc SerializedFile rời và bỏ qua tệp launcher, runtime và nhật ký.
+- Fixture Godot xác nhận app đọc PCK khi không có thư mục Unity. Kiểm tra byte PNG từ cả hai loại gói và bỏ qua thư mục xuất cũ.
+- Thư mục không chứa định dạng nhận diện được báo một cảnh báo kèm gợi ý quét đầy đủ. Chế độ quét đầy đủ vẫn lập chỉ mục tệp thông thường.
+- Chưa thử trên dữ liệu của một game do người dùng cung cấp.
+
+## Kết quả v0.18.0
 
 - Linux x86_64. Format, Clippy và 33 bài kiểm thử tích hợp đã qua.
 - Kiểm tra cả bốn chỉ số thành phần quaternion bỏ đi, dấu âm, mốc thời gian 6 bit bắc qua byte và đồng tồn tại đường cong vị trí CUBICSPLINE. Clip có mốc trùng hoặc dữ liệu bị cắt được bỏ qua. Xuất Nguyên bản vẫn giữ byte nguồn.

@@ -55,6 +55,8 @@ struct Settings {
     dark: bool,
     scale: f32,
     format: Format,
+    #[serde(default)]
+    scan_all_files: bool,
 }
 
 impl Default for Settings {
@@ -63,6 +65,7 @@ impl Default for Settings {
             dark: true,
             scale: 1.0,
             format: Format::Original,
+            scan_all_files: false,
         }
     }
 }
@@ -523,13 +526,26 @@ impl Studio {
                 let ready = self.ready();
                 if ui
                     .add_enabled(ready, egui::Button::new("+ Thư mục"))
+                    .on_hover_text("Chọn thư mục cài game hoặc thư mục chứa tài nguyên")
                     .clicked()
                 {
                     if let Some(folder) = rfd::FileDialog::new()
-                        .set_title("Chọn thư mục nguồn")
+                        .set_title("Chọn thư mục cài game hoặc thư mục tài nguyên")
                         .pick_folder()
                     {
-                        self.select_roots(vec![folder], ctx);
+                        if self.settings.scan_all_files {
+                            self.select_roots(vec![folder], ctx);
+                        } else {
+                            self.set_view(View::All);
+                            self.filter.clear();
+                            self.rebuild = true;
+                            self.start(
+                                Job::ScanGame {
+                                    roots: vec![folder],
+                                },
+                                ctx,
+                            );
+                        }
                     }
                 }
                 if ui
@@ -1126,6 +1142,14 @@ impl Studio {
                         )
                         .changed();
                 });
+                let mut smart_scan = !self.settings.scan_all_files;
+                if ui
+                    .checkbox(&mut smart_scan, "Tự tìm dữ liệu game")
+                    .changed()
+                {
+                    self.settings.scan_all_files = !smart_scan;
+                    changed = true;
+                }
                 if changed {
                     self.save_settings(ctx);
                 }

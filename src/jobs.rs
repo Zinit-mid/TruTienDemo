@@ -24,6 +24,9 @@ pub enum Job {
     Scan {
         roots: Vec<PathBuf>,
     },
+    ScanGame {
+        roots: Vec<PathBuf>,
+    },
     Export {
         target: PathBuf,
         assets: Vec<Asset>,
@@ -43,6 +46,7 @@ impl Job {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Scan { .. } => "Quét nguồn",
+            Self::ScanGame { .. } => "Tự tìm dữ liệu game",
             Self::Export { .. } => "Xuất tài nguyên",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::Hash { .. } => "Tính SHA-256",
@@ -126,6 +130,7 @@ struct Run<'a, F> {
     last_update: Option<Instant>,
     progress: Progress,
     log: Vec<String>,
+    omitted: usize,
 }
 
 impl<F: FnMut(Progress)> Run<'_, F> {
@@ -140,12 +145,18 @@ impl<F: FnMut(Progress)> Run<'_, F> {
             (self.notify)(self.progress.clone());
         }
     }
-    fn warn(&mut self, message: String) {
-        self.progress.warnings += 1;
+    fn record(&mut self, message: String) {
         if self.log.len() < 1000 {
             self.log.push(message.clone());
+        } else {
+            self.omitted += 1;
         }
         self.change(message);
+    }
+
+    fn warn(&mut self, message: String) {
+        self.progress.warnings += 1;
+        self.record(message);
     }
 }
 
@@ -169,9 +180,11 @@ pub fn execute(
         last_update: None,
         progress: Progress::default(),
         log: Vec::new(),
+        omitted: 0,
     };
     let (result, output) = match job {
-        Job::Scan { roots } => (scan(db, roots, &mut run), None),
+        Job::Scan { roots } => (scan(db, roots, false, &mut run), None),
+        Job::ScanGame { roots } => (scan(db, roots, true, &mut run), None),
         Job::Export {
             target,
             assets,
@@ -196,10 +209,10 @@ pub fn execute(
             return Err(error);
         }
     }
-    if run.progress.warnings > run.log.len() {
+    if run.omitted != 0 {
         run.log.push(format!(
             "Đã lược {} mục nhật ký trong giao diện",
-            run.progress.warnings - run.log.len()
+            run.omitted
         ));
     }
     run.progress.elapsed_ms = run.started.elapsed().as_millis();
@@ -212,10 +225,20 @@ pub fn execute(
     })
 }
 
-fn scan(db: &Connection, roots: &[PathBuf], run: &mut Run<impl FnMut(Progress)>) -> Result<()> {
+fn scan(
+    db: &Connection,
+    roots: &[PathBuf],
+    game: bool,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<()> {
     let control = run.control;
     let mut batch = Vec::with_capacity(64);
-    let result = source::scan(
+    let scan_inputs = if game {
+        source::scan_game
+    } else {
+        source::scan
+    };
+    let result = scan_inputs(
         roots,
         |entry| {
             match entry {
@@ -231,6 +254,7 @@ fn scan(db: &Connection, roots: &[PathBuf], run: &mut Run<impl FnMut(Progress)>)
                     }
                 }
                 ScanItem::Warning(warning) => run.warn(warning),
+                ScanItem::Info(message) => run.record(message),
             }
             Ok(())
         },

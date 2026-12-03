@@ -8,11 +8,17 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 ## Dùng ứng dụng
 
-1. Chọn **Thư mục** hoặc **Tệp / Gói**. Bạn cũng có thể kéo nhiều tệp và thư mục vào cửa sổ.
+1. Bấm **+ Thư mục** rồi chọn thư mục cài game. Bấm **+ Tệp / Gói** để chọn trực tiếp tài nguyên. Bạn cũng có thể kéo tệp và thư mục vào cửa sổ.
 2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+### Tự tìm dữ liệu từ thư mục cài game
+
+**+ Thư mục** tự chọn thư mục Unity `*_Data` nằm ngay bên dưới thư mục bạn chọn khi tìm thấy dấu hiệu dữ liệu Unity. App quét cả `StreamingAssets` và các thư mục con trong vùng dữ liệu đã chọn. Nếu không thấy cấu trúc này, app tìm đệ quy các định dạng nhận diện được, gồm gói Godot PCK độc lập, UnityFS, ZIP, ảnh và GLB. Nhật ký ghi thư mục đã quét và cảnh báo khi không tìm thấy mục nào.
+
+Sau khi quét, chọn tệp cần xem hoặc xuất. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
 
 ### Mở AssetBundle UnityFS
 

@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.1
+
+- Nút + Thư mục tự tìm vùng dữ liệu Unity hoặc quét đệ quy để nhận diện gói và tài nguyên trong thư mục cài game.
+- Nhật ký ghi đường dẫn đã chọn và thông báo khi không tìm thấy dữ liệu. Cài đặt cho phép quay lại quét toàn bộ tệp.
+
 ## 0.18.0
 
 - Phát và xuất GLB từ đường cong quaternion nén của Unity Legacy.

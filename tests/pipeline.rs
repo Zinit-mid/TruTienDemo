@@ -2638,3 +2638,86 @@ fn unity_legacy_packed_rotation_decodes_all_component_selectors_and_delta_times(
     assert_eq!(source::bytes(original, 8192)?, truncated);
     Ok(())
 }
+
+#[test]
+fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let unity = temp.path().join("Trò chơi Unity");
+    let data = unity.join("Hành trình_Data");
+    let streaming = data.join("StreamingAssets").join("aa").join("Windows");
+    let godot = temp.path().join("Trò chơi Godot");
+    let unrelated = unity.join("Launcher");
+    let runtime = data.join("Managed");
+    let previous_export = godot.join("GameAssets-test");
+    let empty = temp.path().join("Trò chơi chưa hỗ trợ");
+    for dir in [&streaming, &unrelated, &runtime, &previous_export, &empty] {
+        fs::create_dir_all(dir)?;
+    }
+    let texture = data.join("texture.png");
+    png(&texture)?;
+    let pixels = fs::read(&texture)?;
+    png(&unrelated.join("launcher.png"))?;
+    png(&runtime.join("runtime.png"))?;
+    png(&previous_export.join("old-export.png"))?;
+    fs::write(unity.join("Hành trình.exe"), b"MZ")?;
+    fs::write(data.join("player.log"), b"text")?;
+    fs::write(
+        data.join("resources.assets"),
+        serialized_fixture::pack(22, false, false, &[]),
+    )?;
+    fs::write(
+        streaming.join("characters.bundle"),
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("image.png", &pixels, 0)]),
+    )?;
+    fs::write(godot.join("game.exe"), b"MZ")?;
+    fs::write(
+        godot.join("game.pck"),
+        pck_fixture::pack(4, 2, &[("art/icon.png", &pixels, 0)]),
+    )?;
+    fs::write(empty.join("data.bin"), b"unknown")?;
+
+    let db = catalog::database(&temp.path().join("auto.sqlite3"))?;
+    let summary = jobs::execute(
+        &db,
+        &Job::ScanGame {
+            roots: vec![unity.clone(), godot, empty],
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let assets = catalog::assets(&db)?;
+    assert_eq!(summary.progress.done, assets.len());
+    assert_eq!(summary.progress.warnings, 1);
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Hành trình_Data")));
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Không tìm thấy dữ liệu")));
+    assert!(assets
+        .iter()
+        .any(|asset| asset.format == "UNITY SERIALIZED"));
+    assert!(assets.iter().any(|asset| asset.format == "UNITYFS"));
+    assert!(assets.iter().any(|asset| asset.format == "PCK"));
+    let images: Vec<_> = assets
+        .iter()
+        .filter(|asset| asset.format == "PNG")
+        .collect();
+    assert_eq!(images.len(), 3);
+    for asset in images {
+        assert_eq!(source::bytes(asset, 1024)?, pixels);
+        assert!(matches!(
+            asset.name.as_str(),
+            "texture.png" | "image.png" | "art/icon.png" | "icon.png"
+        ));
+    }
+    assert!(!assets.iter().any(|asset| asset.group == Group::Unknown));
+
+    let manual = catalog::database(&temp.path().join("manual.sqlite3"))?;
+    let (assets, _) = scan(vec![unity], &manual)?;
+    assert!(assets.iter().any(|asset| asset.name == "launcher.png"));
+    assert!(assets.iter().any(|asset| asset.name == "player.log"));
+    Ok(())
+}
