@@ -1,4 +1,11 @@
-# Kiểm thử v0.13.0
+# Kiểm thử v0.14.0
+
+- Linux x86_64. Format, Clippy và 29 bài kiểm thử tích hợp đã qua.
+- Kiểm tra DenseClip có mốc bắt đầu khác 0, ba frame, đổi dấu quaternion để giữ xoay liên tục, ConstantClip và ghép xương theo CRC32. Bỏ clip có StreamedClip, binding sai hoặc dữ liệu bị cắt. Xuất nguyên bản vẫn giữ dữ liệu nguồn.
+- UnityPy đọc đúng số frame, số mẫu, giá trị ConstantClip và CRC32 của gói mẫu. Godot 4.7.2 mở GLB với cả Reach và ReachDense. Tại 0,5 giây, ReachDense dịch Hips −0,15 theo X, xoay Forearm −45° theo Z và giữ tỷ lệ X 1,25.
+- Chưa kiểm thử giao diện trực tiếp trên Windows.
+
+## Kết quả v0.13.0
 
 - Linux x86_64. Format, Clippy và 28 bài kiểm thử tích hợp đã qua.
 - Bài kiểm thử Unity xác nhận clip Reach giữ đủ ba kênh cubic, đổi hệ tọa độ cho vị trí và quaternion, nội suy ở 0,25 giây và xuất GLB qua tác vụ bình thường. Bỏ clip có đích thiếu, weighted tangent hoặc hệ tọa độ khác bind pose. Vẫn xuất được skin và byte gốc.

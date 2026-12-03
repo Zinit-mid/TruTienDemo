@@ -16,6 +16,7 @@
 | Unity Texture2D Windows 2020.3–2022.3 | Đối tượng Class ID 28 trong SerializedFile, dữ liệu nhúng hoặc tệp .resS/.resource | Xem ảnh 2D và alpha | PNG, WebP, JPEG, TGA hoặc đối tượng gốc |
 | Unity Mesh Windows 2020.3–2022.3 | Class ID 43, mesh dạng tam giác có đỉnh nhúng hoặc lưu ở .resS/.resource | Mô hình 3D và các điểm xương ở bind pose | GLB giữ vị trí, pháp tuyến, UV0, submesh và skin được hỗ trợ, hoặc .unityobj nguyên bản |
 | Unity AnimationClip Legacy không nén | Vị trí, quaternion và tỷ lệ từ cùng SerializedFile, ghép theo đường dẫn xương đủ rõ | Phát trên mesh có skin | GLB kèm clip CUBICSPLINE, hoặc .unityobj nguyên bản |
+| Unity Generic DenseClip và ConstantClip | Vị trí, quaternion và tỷ lệ có binding Transform trùng CRC32 đường dẫn trong cùng SerializedFile | Phát trên mesh có skin | GLB giữ mốc lấy mẫu và kênh cố định, hoặc .unityobj nguyên bản |
 | Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 

@@ -1108,11 +1108,12 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "base64",
  "bcdec_rs",
+ "crc32fast",
  "eframe",
  "glam",
  "gltf",

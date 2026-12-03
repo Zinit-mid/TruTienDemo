@@ -306,16 +306,26 @@ fn add_animations(
             );
             let start = glb.bin.len();
             let dimensions = track.property.dimensions();
-            for sample in track.samples.into_iter().flatten() {
+            let mut write = |sample: [f32; 4]| {
                 for component in &sample[..dimensions] {
                     glb.bin.extend(component.to_le_bytes());
                 }
-            }
+            };
+            let (interpolation, sample_count) = match track.samples {
+                source::UnitySamples::Cubic(samples) => {
+                    samples.into_iter().flatten().for_each(&mut write);
+                    ("CUBICSPLINE", 3 * count)
+                }
+                source::UnitySamples::Linear(samples) => {
+                    samples.into_iter().for_each(&mut write);
+                    ("LINEAR", count)
+                }
+            };
             let output = glb.accessor(start, None, json!({
-                "componentType":5126,"count":3*count,"type":if dimensions == 4 {"VEC4"} else {"VEC3"},
+                "componentType":5126,"count":sample_count,"type":if dimensions == 4 {"VEC4"} else {"VEC3"},
             }));
             channels.push(json!({"sampler":samplers.len(),"target":{"node":first_joint+joint,"path":track.property.path()}}));
-            samplers.push(json!({"input":input,"output":output,"interpolation":"CUBICSPLINE"}));
+            samplers.push(json!({"input":input,"output":output,"interpolation":interpolation}));
         }
         animations.push(json!({"name":clip.name,"channels":channels,"samplers":samplers}));
     }

@@ -1,4 +1,4 @@
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use glam::Quat;
 
 pub(crate) struct Clip {
@@ -7,10 +7,20 @@ pub(crate) struct Clip {
 }
 
 pub(crate) struct Track {
-    pub path: String,
+    pub path: Target,
     pub property: Property,
     pub times: Vec<f32>,
-    pub samples: Vec<[[f32; 4]; 3]>,
+    pub samples: Samples,
+}
+
+pub(crate) enum Target {
+    Path(String),
+    Hash(u32),
+}
+
+pub(crate) enum Samples {
+    Cubic(Vec<[[f32; 4]; 3]>),
+    Linear(Vec<[f32; 4]>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,6 +39,18 @@ impl Property {
         }
     }
 
+    fn reflect(self, mut value: [f32; 4]) -> [f32; 4] {
+        match self {
+            Self::Translation => value[0] = -value[0],
+            Self::Rotation => {
+                value[1] = -value[1];
+                value[2] = -value[2];
+            }
+            Self::Scale => (),
+        }
+        value
+    }
+
     pub fn dimensions(self) -> usize {
         if self == Self::Rotation {
             4
@@ -44,9 +66,15 @@ pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     ensure!(!name.is_empty(), "AnimationClip thiếu tên");
     let flags = r.take(4)?;
     ensure!(
-        flags[0] == 1 && flags[1] == 0,
-        "Chỉ hỗ trợ AnimationClip Legacy không nén"
+        flags[0] <= 1 && flags[1] == 0,
+        "AnimationClip có cờ không hỗ trợ"
     );
+    if flags[0] == 0 {
+        return Ok(Clip {
+            name,
+            tracks: r.dense()?,
+        });
+    }
     let mut tracks = Vec::new();
     let mut budget = 65_536;
     r.curves(Property::Rotation, &mut tracks, &mut budget)?;
@@ -72,6 +100,128 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    fn dense(&mut self) -> Result<Vec<Track>> {
+        // The seven explicit curve arrays must be empty in this sampled layout.
+        for _ in 0..7 {
+            ensure!(
+                self.u32()? == 0,
+                "AnimationClip có curve kết hợp chưa hỗ trợ"
+            );
+        }
+        self.take(32)?;
+        ensure!(self.u32()? > 0, "AnimationClip thiếu ClipMuscleConstant");
+
+        // HumanPose prefix, then its variable arrays, hand poses and root transforms.
+        self.take(68)?;
+        self.skip_array(64)?;
+        for _ in 0..2 {
+            self.take(40)?;
+            self.skip_array(4)?;
+            self.take(16)?;
+        }
+        self.skip_array(4)?;
+        self.skip_array(12)?;
+        self.take(172)?;
+        ensure!(
+            self.u32()? == 0 && self.u32()? == 0,
+            "StreamedClip chưa hỗ trợ"
+        );
+
+        let frames = self.count(65_536)?;
+        let stride = self.count(4096)?;
+        let rate = self.float()?;
+        let begin = self.float()?;
+        ensure!(
+            frames >= 2 && stride > 0 && rate > 0.0 && begin >= 0.0,
+            "Thông số DenseClip không hợp lệ"
+        );
+        let elements = self.count(262_144)?;
+        ensure!(elements == frames * stride, "Số mẫu DenseClip không khớp");
+        let dense = self.take(elements * 4)?;
+        let constant_size = self.count(4096)?;
+        let constants = self.take(constant_size * 4)?;
+
+        self.take(24)?; // Timing and root offsets in ClipMuscleConstant
+        self.skip_array(4)?;
+        self.skip_array(8)?;
+        self.skip_array(4)?;
+        let flags = self.take(12)?;
+        ensure!(flags[0] == 0, "AnimationClip có mirror chưa hỗ trợ");
+        let mut tracks = Vec::new();
+        let bindings = self.count(1024)?;
+        let times = (0..frames)
+            .map(|i| begin + i as f32 / rate)
+            .collect::<Vec<_>>();
+        ensure!(
+            times.last().is_some_and(|v| v.is_finite()) && times.windows(2).all(|t| t[0] < t[1]),
+            "Mốc thời gian DenseClip không hợp lệ"
+        );
+        let mut channel = 0;
+        let mut key_budget: usize = 65_536;
+        for _ in 0..bindings {
+            let hash = self.u32()?;
+            let property = match self.u32()? {
+                1 => Property::Translation,
+                2 => Property::Rotation,
+                3 => Property::Scale,
+                _ => bail!("DenseClip có binding ngoài vị trí, quaternion, tỷ lệ"),
+            };
+            let script = self.take(12)?;
+            let class = self.u32()?;
+            let flags = self.take(4)?;
+            ensure!(
+                hash != 0 && class == 4 && script == [0; 12] && flags[..2] == [0; 2],
+                "DenseClip có binding ngoài Transform"
+            );
+            let width = property.dimensions();
+            let end = channel + width;
+            let (timestamps, values) = if end <= stride {
+                let mut previous: Option<Quat> = None;
+                let values = (0..frames)
+                    .map(|frame| {
+                        let start = (frame * stride + channel) * 4;
+                        dense_value(property, &dense[start..start + width * 4], &mut previous)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                (times.clone(), values)
+            } else {
+                ensure!(
+                    channel >= stride && end <= stride + constant_size,
+                    "Ranh giới DenseClip và ConstantClip không hợp lệ"
+                );
+                let start = (channel - stride) * 4;
+                let value = dense_value(property, &constants[start..start + width * 4], &mut None)?;
+                (vec![times[0], times[frames - 1]], vec![value; 2])
+            };
+            key_budget = key_budget
+                .checked_sub(timestamps.len())
+                .context("DenseClip vượt giới hạn keyframe")?;
+            tracks.push(Track {
+                path: Target::Hash(hash),
+                property,
+                times: timestamps,
+                samples: Samples::Linear(values),
+            });
+            channel = end;
+        }
+        ensure!(
+            channel == stride + constant_size && self.u32()? == 0,
+            "Số binding DenseClip không khớp hoặc có tham chiếu đối tượng"
+        );
+        let flags = self.take(4)?;
+        ensure!(
+            flags[..2] == [0; 2],
+            "DenseClip có root motion riêng hoặc curve thuộc tính"
+        );
+        Ok(tracks)
+    }
+
+    fn skip_array(&mut self, width: usize) -> Result<()> {
+        let count = self.count(self.bytes.len() / width)?;
+        self.take(count * width)?;
+        Ok(())
+    }
+
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
         let value = self.bytes[self.offset..]
             .get(..count)
@@ -115,15 +265,7 @@ impl<'a> Reader<'a> {
         for component in &mut value[..property.dimensions()] {
             *component = self.float()?;
         }
-        match property {
-            Property::Translation => value[0] = -value[0],
-            Property::Rotation => {
-                value[1] = -value[1];
-                value[2] = -value[2];
-            }
-            Property::Scale => (),
-        }
-        Ok(value)
+        Ok(property.reflect(value))
     }
 
     fn curves(
@@ -173,12 +315,35 @@ impl<'a> Reader<'a> {
             }
             self.take(12)?; // Infinity modes and rotation order
             tracks.push(Track {
-                path: self.string()?,
+                path: Target::Path(self.string()?),
                 property,
                 times,
-                samples,
+                samples: Samples::Cubic(samples),
             });
         }
         Ok(())
     }
+}
+
+fn dense_value(property: Property, bytes: &[u8], previous: &mut Option<Quat>) -> Result<[f32; 4]> {
+    let mut value = [0.; 4];
+    for (out, raw) in value.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *out = f32::from_le_bytes(*raw);
+        ensure!(out.is_finite(), "DenseClip chứa giá trị không hữu hạn");
+    }
+    let mut value = property.reflect(value);
+    if property == Property::Rotation {
+        let rotation = Quat::from_array(value);
+        ensure!(
+            (rotation.length_squared() - 1.0).abs() < 0.01,
+            "Quaternion DenseClip không chuẩn hóa"
+        );
+        let mut rotation = rotation.normalize();
+        if previous.is_some_and(|before| before.dot(rotation) < 0.0) {
+            rotation = -rotation;
+        }
+        *previous = Some(rotation);
+        value = rotation.to_array();
+    }
+    Ok(value)
 }

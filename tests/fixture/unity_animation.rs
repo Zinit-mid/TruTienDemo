@@ -41,3 +41,49 @@ fn string(bytes: &mut Vec<u8>, value: &str) {
 fn word(bytes: &mut Vec<u8>, value: u32) {
     bytes.extend(value.to_le_bytes());
 }
+
+pub fn dense_clip(name: &str, mixed_stream: bool, child_path: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    string(&mut bytes, name);
+    bytes.extend([0, 0, 1, 0]); // Generic, uncompressed, high quality
+    bytes.extend([0; 28]); // Empty explicit curve arrays
+    bytes.extend(2.0f32.to_le_bytes());
+    bytes.extend([0; 28]); // Wrap mode and bounds
+    let mut muscle = vec![0; 372]; // Empty HumanPose arrays and root motion transforms
+    word(&mut muscle, 0);
+    word(&mut muscle, u32::from(mixed_stream)); // Streamed curve counts
+    word(&mut muscle, 3); // Frames
+    word(&mut muscle, 7); // Position and quaternion
+    muscle.extend(2.0f32.to_le_bytes());
+    muscle.extend(0.25f32.to_le_bytes());
+    word(&mut muscle, 21);
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    for frame in [
+        [0., 0., 0., 0., 0., 0., 1.],
+        [0.3, 0., 0., 0., 0., h, h],
+        [1., 0., 0., 0., 0., -1., 0.],
+    ] {
+        for sample in frame {
+            muscle.extend(sample.to_le_bytes());
+        }
+    }
+    word(&mut muscle, 3); // Constant scale
+    for sample in [1.25f32, 1., 1.] {
+        muscle.extend(sample.to_le_bytes());
+    }
+    muscle.extend(0.25f32.to_le_bytes());
+    muscle.extend(1.25f32.to_le_bytes());
+    muscle.extend([0; 40]); // Remaining timing, empty arrays and flags
+    word(&mut bytes, muscle.len() as u32);
+    bytes.extend(muscle);
+    word(&mut bytes, 3);
+    for (path, attribute) in [("Hips", 1), (child_path, 2), (child_path, 3)] {
+        word(&mut bytes, crc32fast::hash(path.as_bytes()));
+        word(&mut bytes, attribute);
+        bytes.extend([0; 12]); // Script pointer
+        word(&mut bytes, 4); // Transform
+        bytes.extend([0; 4]); // Generic flags
+    }
+    bytes.extend([0; 12]); // Object mapping, clip flags and events
+    bytes
+}

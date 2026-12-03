@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.14.0
+
+- Thêm phát và xuất GLB cho clip Unity Generic có DenseClip và kênh ConstantClip.
+- Ghép binding Transform theo CRC32 đường dẫn xương, giữ mốc lấy mẫu và nội suy tuyến tính.
+- Gói Mesh-107 mẫu có cả ReachDense và Reach.
+
 ## 0.13.0
 
 - Phát AnimationClip Unity Legacy không nén trên mesh có skin và xuất cùng GLB.

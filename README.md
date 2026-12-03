@@ -40,9 +40,9 @@ Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin
 
 ### Phát và xuất AnimationClip Unity
 
-Trong **Mau-Unity-Mesh.bundle**, mở **Mesh-107**, chọn clip **Reach** và bấm **Phát**. Chọn **GLB** rồi xuất Mesh-107 để lưu mô hình, skin và clip cùng tệp. App hỗ trợ AnimationClip Legacy không nén từ cùng SerializedFile, với các curve vị trí, quaternion và tỷ lệ. App chỉ gắn clip khi xác định được đường dẫn đích duy nhất và hệ tọa độ cục bộ phù hợp bind pose.
+Trong **Mau-Unity-Mesh.bundle**, mở **Mesh-107**, chọn **ReachDense** hoặc **Reach** rồi bấm **Phát**. Chọn **GLB** rồi xuất Mesh-107 để lưu mô hình, skin và clip cùng tệp. App hỗ trợ AnimationClip Legacy không nén từ cùng SerializedFile, với các curve vị trí, quaternion và tỷ lệ. App chỉ gắn clip khi xác định được đường dẫn đích duy nhất và hệ tọa độ cục bộ phù hợp bind pose.
 
-Các clip nén, Humanoid, Euler, weighted tangent và clip điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
+ReachDense minh họa clip Generic lưu mẫu theo khung (DenseClip) và một kênh ConstantClip. App ghép các kênh dạng này theo mã CRC32 của đường dẫn xương và xuất nội suy tuyến tính. Clip Dense trộn StreamedClip, root motion riêng, clip nén, Humanoid, Euler, weighted tangent và clip điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
 
 ### Mở gói Godot PCK
 

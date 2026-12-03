@@ -15,6 +15,7 @@ mod serialized;
 mod unity;
 mod unity_animation;
 mod unity_rig;
+pub(crate) use unity_animation::Samples as UnitySamples;
 pub(crate) use unity_rig::Rig as UnityRig;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;

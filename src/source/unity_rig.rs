@@ -171,12 +171,13 @@ pub(super) fn find(
     }
 
     let mut clips = Vec::new();
+    let mut hashes = None;
     let mut keys_left: usize = 200_000;
     for object in candidates {
         let bound = read(object.offset, object.size)
             .ok()
             .and_then(|bytes| unity_animation::read(&bytes).ok())
-            .and_then(|clip| bind_clip(&joints, clip));
+            .and_then(|clip| bind_clip(&joints, &mut hashes, clip));
         if let Some(clip) = bound {
             let keys = clip
                 .tracks
@@ -192,29 +193,69 @@ pub(super) fn find(
     Ok(Some(Rig { joints, clips }))
 }
 
-fn bind_clip(joints: &[Joint], clip: unity_animation::Clip) -> Option<BoundClip> {
+type PathMatch<'a> = (usize, &'a [String]);
+type PathHashes<'a> = HashMap<u32, Option<PathMatch<'a>>>;
+
+fn hash_paths(joints: &[Joint]) -> Option<PathHashes<'_>> {
+    let mut hashes = HashMap::new();
+    let mut budget = 32 * 1024 * 1024usize;
+    for (joint, item) in joints.iter().enumerate() {
+        let Some(parts) = item.path.as_deref() else {
+            continue;
+        };
+        let text = parts.join("/");
+        for (index, start) in std::iter::once(0)
+            .chain(text.match_indices('/').map(|(i, _)| i + 1))
+            .enumerate()
+        {
+            let tail = &text.as_bytes()[start..];
+            budget = budget.checked_sub(tail.len() + 1)?;
+            hashes
+                .entry(crc32fast::hash(tail))
+                .and_modify(|found| *found = None)
+                .or_insert(Some((joint, &parts[..index])));
+        }
+    }
+    Some(hashes)
+}
+
+fn bind_clip<'a>(
+    joints: &'a [Joint],
+    hashes: &mut Option<Option<PathHashes<'a>>>,
+    clip: unity_animation::Clip,
+) -> Option<BoundClip> {
+    use unity_animation::Target;
     let mut seen = HashSet::new();
     let mut anchor: Option<&[String]> = None;
     let mut tracks = Vec::new();
     for track in clip.tracks {
-        let parts = track.path.split('/').collect::<Vec<_>>();
-        if parts.iter().any(|part| part.is_empty()) {
-            return None;
-        }
-        let mut matches = joints.iter().enumerate().filter_map(|(index, joint)| {
-            let full = joint.path.as_deref()?;
-            let start = full.len().checked_sub(parts.len())?;
-            full[start..]
-                .iter()
-                .map(String::as_str)
-                .eq(parts.iter().copied())
-                .then_some((index, &full[..start]))
-        });
-        let (joint, root) = matches.next()?;
-        if matches.next().is_some()
-            || anchor.is_some_and(|other| other != root)
-            || !seen.insert((joint, track.property))
-        {
+        let (joint, root) = match &track.path {
+            Target::Hash(hash) => {
+                let index = hashes.get_or_insert_with(|| hash_paths(joints)).as_ref()?;
+                (*index.get(hash)?)?
+            }
+            Target::Path(path) => {
+                let parts = path.split('/').collect::<Vec<_>>();
+                if parts.iter().any(|part| part.is_empty()) {
+                    return None;
+                }
+                let mut matches = joints.iter().enumerate().filter_map(|(index, joint)| {
+                    let full = joint.path.as_deref()?;
+                    let start = full.len().checked_sub(parts.len())?;
+                    full[start..]
+                        .iter()
+                        .map(String::as_str)
+                        .eq(parts.iter().copied())
+                        .then_some((index, &full[..start]))
+                });
+                let found = matches.next()?;
+                if matches.next().is_some() {
+                    return None;
+                }
+                found
+            }
+        };
+        if anchor.is_some_and(|other| other != root) || !seen.insert((joint, track.property)) {
             return None;
         }
         anchor = Some(root);

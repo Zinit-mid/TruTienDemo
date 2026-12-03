@@ -2009,3 +2009,113 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
     }
     Ok(())
 }
+
+#[test]
+fn unity_dense_animation_exports_linear_samples_and_constant_tracks() -> Result<()> {
+    use gltf::animation::{util::ReadOutputs, Interpolation};
+    use unity_animation_fixture::dense_clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    let child = positioned(503, 601, &[], [1., 1.5, 0.]);
+    let hip_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let good = dense_clip("ReachDense", false, "Hips/Forearm");
+    let mixed = dense_clip("Unsupported stream", true, "Hips/Forearm");
+    let missing = dense_clip("Unknown bone", false, "Hips/Hidden");
+    let wrong_records = &good[..good.len() - 50];
+    let file = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &child),
+            (1, 501, &hip_name),
+            (1, 503, &forearm_name),
+            (74, 801, &good),
+            (74, 802, &mixed),
+            (74, 803, &missing),
+            (74, 804, wrong_records),
+        ],
+    );
+    let path = temp.path().join("dense.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Dense", &file, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("dense.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let target = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![mesh.clone()],
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+    assert_eq!(gltf.animations().len(), 1);
+    let animation = gltf.animations().next().unwrap();
+    assert_eq!(animation.name(), Some("ReachDense"));
+    assert_eq!(animation.channels().count(), 3);
+    for channel in animation.channels() {
+        assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
+        let reader = channel.reader(|_| gltf.blob.as_deref());
+        let times = reader.read_inputs().unwrap().collect::<Vec<_>>();
+        match reader.read_outputs().unwrap() {
+            ReadOutputs::Translations(values) => {
+                assert_eq!(channel.target().node().name(), Some("Hips"));
+                assert_eq!(times, [0.25, 0.75, 1.25]);
+                assert_eq!(
+                    values.collect::<Vec<_>>(),
+                    [[0., 0., 0.], [-0.3, 0., 0.], [-1., 0., 0.]]
+                );
+            }
+            ReadOutputs::Rotations(values) => {
+                assert_eq!(channel.target().node().name(), Some("Forearm"));
+                assert_eq!(times, [0.25, 0.75, 1.25]);
+                // Last key is sign-flipped in Unity and normalized to the continuous equivalent.
+                assert_eq!(values.into_f32().last().unwrap(), [0., 0., -1., 0.]);
+            }
+            ReadOutputs::Scales(values) => {
+                assert_eq!(times, [0.25, 1.25]);
+                assert_eq!(values.collect::<Vec<_>>(), [[1.25, 1., 1.]; 2]);
+            }
+            _ => panic!("Kênh DenseClip không hợp lệ"),
+        }
+    }
+    let preview = model::preview(mesh)?;
+    assert!(preview.clips()[0].playable);
+    let x = |t| preview.pose(Some(0), t, true).bones[0][0][0];
+    assert!(((x(0.5) - x(0.25)) / (x(1.25) - x(0.25)) - 0.15).abs() < 1e-5);
+    let unsupported = assets
+        .iter()
+        .find(|a| a.name == "AnimationClip-802.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(unsupported, 8192)?, mixed);
+    Ok(())
+}
