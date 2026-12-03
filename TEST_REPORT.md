@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận hai submesh giữ UV riêng và dùng chung một PNG nhúng. Tọa độ UV sau khi xem trước và đọc lại GLB khớp với giá trị kỳ vọng, gồm phép đổi chiều V từ Unity sang glTF.
 - UnityPy đọc đúng tỷ lệ và độ lệch trong gói mẫu. Godot 4.7.2 mở GLB của Mesh-107, giữ UV đã biến đổi và ảnh ở bề mặt đầu, UV mặc định ở bề mặt thứ hai.
-- Biên dịch chéo bản Windows PE32+ x64 thành công. Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
+- Luồng quét thư mục game mẫu tìm được gói Unity trong StreamingAssets. Xuất Tự động tạo GLB và PNG, giữ UV đã biến đổi. Giao diện Linux/Xvfb hiển thị cả hai bề mặt của Mesh-107.
+- Biên dịch chéo bản Windows PE32+ x64 thành công. GitHub Actions Windows x64 đã qua format, Clippy, 36 bài kiểm thử, build và tải lên artifact. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47198470427).
+- Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
 
 ## Kết quả v0.18.5
 
