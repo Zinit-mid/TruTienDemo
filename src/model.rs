@@ -202,6 +202,7 @@ fn read_dependency(asset: &Asset, uri: &str, limit: u64) -> Result<Vec<u8>> {
     );
     match &asset.origin {
         Origin::UnityObject(_) => Err(anyhow!("Đối tượng Unity chưa hỗ trợ tệp phụ glTF")),
+        Origin::Mpk(_) => Err(anyhow!("Gói MPK chưa hỗ trợ tệp phụ glTF")),
         Origin::Pck(_) => source::pck_dependency(asset, decoded.as_ref(), limit),
         Origin::Unity(_) => source::unity_dependency(asset, decoded.as_ref(), limit),
         Origin::File(file) => {

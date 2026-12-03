@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use md5::{Digest, Md5};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufReader, Read, Seek};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 const RECORD_SIZE: usize = 20;
@@ -50,7 +50,7 @@ fn read_index(
     };
     let mut packs = HashMap::<u32, Vec<Entry>>::new();
     for (index, record) in records.chunks_exact(RECORD_SIZE).enumerate() {
-        if index % 4096 == 0 {
+        if index.is_multiple_of(4096) {
             check()?;
         }
         let pack = word(record, pack_at) >> 1;
