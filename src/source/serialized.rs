@@ -67,31 +67,55 @@ pub(super) fn recognizable(bytes: &[u8], length: u64) -> bool {
         .is_ok_and(|h| (17..=22).contains(&h.version) && h.metadata_size >= 14 && h.fits(length))
 }
 
+fn read_header(mut input: impl Read, length: u64) -> Result<Header> {
+    let mut bytes = [0; 48];
+    input
+        .read_exact(&mut bytes[..20])
+        .context("Tiêu đề SerializedFile bị cắt ngắn")?;
+    let version = u32::from_be_bytes(bytes[8..12].try_into()?);
+    ensure!(
+        (17..=22).contains(&version),
+        "Chưa hỗ trợ Unity SerializedFile format {version}"
+    );
+    if version == 22 {
+        input
+            .read_exact(&mut bytes[20..])
+            .context("Tiêu đề SerializedFile mở rộng bị cắt ngắn")?;
+    }
+    let header = header(&bytes)?;
+    ensure!(
+        header.fits(length),
+        "Kích thước hoặc vùng metadata SerializedFile không hợp lệ"
+    );
+    Ok(header)
+}
+
+pub(super) fn texture_revision(mut input: impl Read, length: u64) -> Result<String> {
+    let header = read_header(&mut input, length)?;
+    ensure!(!header.big_endian, "Texture Unity big-endian chưa hỗ trợ");
+    let mut data = vec![0; header.metadata_size.min(132) as usize];
+    input.read_exact(&mut data)?;
+    let mut metadata = Metadata {
+        remaining: &data,
+        big_endian: false,
+    };
+    let revision = metadata.engine()?;
+    let platform = metadata.i32()?;
+    ensure!(
+        matches!(platform, 5 | 19),
+        "Texture Unity cho nền tảng {platform} chưa hỗ trợ"
+    );
+    Ok(revision)
+}
+
 impl Directory {
     pub fn open(
         mut input: impl Read,
         length: u64,
         check: &impl Fn() -> Result<()>,
     ) -> Result<Self> {
-        let mut bytes = [0; 48];
-        input
-            .read_exact(&mut bytes[..20])
-            .context("Tiêu đề SerializedFile bị cắt ngắn")?;
-        let version = u32::from_be_bytes(bytes[8..12].try_into()?);
-        ensure!(
-            (17..=22).contains(&version),
-            "Chưa hỗ trợ Unity SerializedFile format {version}"
-        );
-        if version == 22 {
-            input
-                .read_exact(&mut bytes[20..])
-                .context("Tiêu đề SerializedFile mở rộng bị cắt ngắn")?;
-        }
-        let header = header(&bytes)?;
-        ensure!(
-            header.fits(length),
-            "Kích thước hoặc vùng metadata SerializedFile không hợp lệ"
-        );
+        let header = read_header(&mut input, length)?;
+        let version = header.version;
         ensure!(
             header.metadata_size <= MAX_METADATA,
             "Metadata SerializedFile vượt 32 MiB"

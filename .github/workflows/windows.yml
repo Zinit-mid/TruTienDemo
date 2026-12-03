@@ -46,6 +46,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example serialized_sample -- dist/Mau-Unity-Doi-Tuong.bundle
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --release --locked --example unity_texture_sample -- dist/Mau-Unity-Texture.bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md,FEATURES.md,DEPENDENCIES.md,TEST_REPORT.md dist/
           $hash = (Get-FileHash dist/Game-Asset-Studio.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Game-Asset-Studio.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt

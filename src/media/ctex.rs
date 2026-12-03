@@ -1,4 +1,4 @@
-use super::{check_size, decode_raster};
+use super::{bc::BlockFormat, check_size, decode_raster};
 use anyhow::{anyhow, bail, ensure, Result};
 use image::{ImageFormat, RgbaImage};
 
@@ -74,7 +74,7 @@ fn decode_encoded(
 #[derive(Clone, Copy)]
 enum Pixels {
     Raw(usize),
-    Bc(usize),
+    Bc(BlockFormat),
 }
 
 impl Pixels {
@@ -84,8 +84,12 @@ impl Pixels {
             1 | 3 => Self::Raw(2),
             4 => Self::Raw(3),
             5 => Self::Raw(4),
-            17 | 20 => Self::Bc(8),
-            18 | 19 | 21 | 22 => Self::Bc(16),
+            17 => Self::Bc(BlockFormat::Bc1),
+            18 => Self::Bc(BlockFormat::Bc2),
+            19 => Self::Bc(BlockFormat::Bc3),
+            20 => Self::Bc(BlockFormat::Bc4),
+            21 => Self::Bc(BlockFormat::Bc5),
+            22 => Self::Bc(BlockFormat::Bc7),
             other => bail!("CTEX Image::Format #{other} chưa hỗ trợ. Có thể xuất nguyên tệp"),
         })
     }
@@ -93,7 +97,7 @@ impl Pixels {
     fn length(self, width: u32, height: u32) -> usize {
         match self {
             Self::Raw(bytes) => width as usize * height as usize * bytes,
-            Self::Bc(bytes) => width.div_ceil(4) as usize * height.div_ceil(4) as usize * bytes,
+            Self::Bc(format) => format.length(width, height),
         }
     }
 }
@@ -133,55 +137,7 @@ fn decode_pixels(
                 };
             }
         }
-        Pixels::Bc(bytes) => decode_blocks(base, bytes, format, &mut image),
+        Pixels::Bc(format) => format.decode(base, &mut image),
     }
     Ok(image)
-}
-
-fn decode_blocks(data: &[u8], bytes: usize, format: u32, image: &mut RgbaImage) {
-    let (width, height) = image.dimensions();
-    let blocks_per_row = width.div_ceil(4) as usize;
-    let mut block = [0; 64];
-    for (index, encoded) in data.chunks_exact(bytes).enumerate() {
-        let channels = match format {
-            17 => {
-                bcdec_rs::bc1(encoded, &mut block, 16);
-                4
-            }
-            18 => {
-                bcdec_rs::bc2(encoded, &mut block, 16);
-                4
-            }
-            19 => {
-                bcdec_rs::bc3(encoded, &mut block, 16);
-                4
-            }
-            20 => {
-                bcdec_rs::bc4(encoded, &mut block, 4, false);
-                1
-            }
-            21 => {
-                bcdec_rs::bc5(encoded, &mut block, 8, false);
-                2
-            }
-            22 => {
-                bcdec_rs::bc7(encoded, &mut block, 16);
-                4
-            }
-            _ => unreachable!("block format already validated"),
-        };
-        let x = (index % blocks_per_row) as u32 * 4;
-        let y = (index / blocks_per_row) as u32 * 4;
-        for row in 0..(height - y).min(4) {
-            for col in 0..(width - x).min(4) {
-                let p = (row * 4 + col) as usize * channels;
-                let color = match channels {
-                    1 => [block[p], 0, 0, 255],
-                    2 => [block[p], block[p + 1], 0, 255],
-                    _ => [block[p], block[p + 1], block[p + 2], block[p + 3]],
-                };
-                image.put_pixel(x + col, y + row, image::Rgba(color));
-            }
-        }
-    }
 }

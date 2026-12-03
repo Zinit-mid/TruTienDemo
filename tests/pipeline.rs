@@ -1011,7 +1011,7 @@ fn serialized_unity_objects_are_indexed_and_exported_without_decoding() -> Resul
             &Job::Export {
                 target: target.clone(),
                 assets: vec![texture.clone()],
-                format: Format::Png,
+                format: Format::Original,
             },
             &Control::default(),
             |_| {},
@@ -1077,5 +1077,180 @@ fn malformed_serialized_objects_leave_parent_and_unrelated_entries_readable() ->
     }
     let notes = assets.iter().find(|a| a.name == "notes.txt").unwrap();
     assert_eq!(source::bytes(notes, 10)?, b"safe");
+    Ok(())
+}
+
+#[path = "fixture/unity_texture.rs"]
+mod unity_texture_fixture;
+
+#[test]
+fn unity_texture_preview_and_export_keep_orientation_alpha_and_source_bytes() -> Result<()> {
+    use unity_texture_fixture::Texture;
+    let temp = tempfile::tempdir()?;
+    let pixels = [
+        4, 5, 200, 255, 220, 210, 0, 64, 180, 0, 10, 128, 2, 201, 5, 255,
+    ];
+    let raw = unity_texture_fixture::pack(
+        true,
+        Texture {
+            width: 2,
+            height: 2,
+            format: 4,
+            mips: 1,
+            pixels: &pixels,
+            stream: None,
+        },
+    );
+    let stream = unity_texture_fixture::pack(
+        true,
+        Texture {
+            width: 2,
+            height: 2,
+            format: 4,
+            mips: 1,
+            pixels: &[],
+            stream: Some(("archive:/CAB-Test/colors.resS", 11, pixels.len() as u32)),
+        },
+    );
+    let loose = unity_texture_fixture::pack(
+        false,
+        Texture {
+            width: 2,
+            height: 2,
+            format: 4,
+            mips: 1,
+            pixels: &[],
+            stream: Some(("colors.resS", 11, pixels.len() as u32)),
+        },
+    );
+    let serialized = serialized_fixture::pack(22, false, false, &[(28, 1, &raw), (28, 2, &stream)]);
+    let loose =
+        serialized_fixture::pack_with_revision(22, "2021.3.45f1", false, false, &[(28, 3, &loose)]);
+    let mut resource = vec![123; 11];
+    resource.extend(pixels);
+    let archive = temp.path().join("texture.bundle");
+    fs::write(
+        &archive,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x283,
+            &[("CAB-Test", &serialized, 4), ("colors.resS", &resource, 0)],
+        ),
+    )?;
+    let loose_path = temp.path().join("loose.assets");
+    fs::write(&loose_path, loose)?;
+    fs::write(temp.path().join("colors.resS"), &resource)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, summary) = scan(vec![archive, loose_path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let textures = assets
+        .into_iter()
+        .filter(|a| a.format == "UNITY TEXTURE2D")
+        .collect::<Vec<_>>();
+    assert_eq!(textures.len(), 3);
+    let want = [&pixels[8..], &pixels[..8]].concat();
+    for a in &textures {
+        let image = game_asset_studio::media::decode(a)?;
+        assert_eq!(image.dimensions(), (2, 2));
+        assert_eq!(image.into_raw(), want);
+    }
+    let inline = textures
+        .iter()
+        .find(|a| a.name == "Texture2D-1.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(inline, 4096)?, raw);
+    let target = jobs::output_dir(temp.path())?;
+    let summary = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: textures,
+            format: Format::Png,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(summary.progress.warnings, 0);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let entries = manifest["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for entry in entries {
+        let image = image::open(target.join(entry["path"].as_str().unwrap()))?.into_rgba8();
+        assert_eq!(image.into_raw(), want);
+    }
+    Ok(())
+}
+
+#[test]
+fn unity_texture_supports_bc_blocks_and_rejects_bad_data_without_losing_original() -> Result<()> {
+    use unity_texture_fixture::Texture;
+    let temp = tempfile::tempdir()?;
+    let dxt1 = [0x00, 0xf8, 0, 0, 0, 0, 0, 0];
+    let dxt5 = [128, 0, 0, 0, 0, 0, 0, 0, 0x00, 0xf8, 0, 0, 0, 0, 0, 0];
+    let pack = |format, mips, pixels, stream| {
+        unity_texture_fixture::pack(
+            true,
+            Texture {
+                width: 3,
+                height: 2,
+                format,
+                mips,
+                pixels,
+                stream,
+            },
+        )
+    };
+    let bc1 = pack(10, 1, &dxt1, None);
+    let bc3 = pack(12, 1, &dxt5, None);
+    let invalid_mip = pack(10, 2, &dxt1, None);
+    let unknown = pack(47, 1, &dxt1, None);
+    let unsafe_path = pack(10, 1, &[], Some(("../other.resS", 0, 8)));
+    let bad_range = pack(10, 1, &[], Some(("blocks.resS", 4, 8)));
+    let path = temp.path().join("cases.assets");
+    fs::write(
+        &path,
+        serialized_fixture::pack(
+            22,
+            false,
+            false,
+            &[
+                (28, 1, &bc1),
+                (28, 2, &bc3),
+                (28, 3, &invalid_mip),
+                (28, 4, &unknown),
+                (28, 5, &unsafe_path),
+                (28, 6, &bad_range),
+            ],
+        ),
+    )?;
+    fs::write(temp.path().join("blocks.resS"), dxt1)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, result) = scan(vec![path], &db)?;
+    assert_eq!(result.progress.warnings, 0);
+    for (id, expected) in [(1, [255, 0, 0, 255]), (2, [255, 0, 0, 128])] {
+        let asset = assets
+            .iter()
+            .find(|a| a.name == format!("Texture2D-{id}.unityobj"))
+            .unwrap();
+        let image = game_asset_studio::media::decode(asset)?;
+        assert_eq!(image.dimensions(), (3, 2));
+        assert!(image.pixels().all(|pixel| pixel.0 == expected));
+    }
+    for (id, want, error) in [
+        (3, &invalid_mip, "mipmap Texture2D bị cắt ngắn"),
+        (4, &unknown, "TextureFormat Unity #47"),
+        (5, &unsafe_path, "không an toàn"),
+        (6, &bad_range, "vượt phạm vi"),
+    ] {
+        let asset = assets
+            .iter()
+            .find(|a| a.name == format!("Texture2D-{id}.unityobj"))
+            .unwrap();
+        assert!(
+            format!("{:#}", game_asset_studio::media::decode(asset).unwrap_err()).contains(error)
+        );
+        assert_eq!(source::bytes(asset, 1024)?, *want);
+    }
     Ok(())
 }

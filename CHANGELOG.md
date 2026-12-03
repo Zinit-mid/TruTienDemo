@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.8.0
+
+- Xem và xuất PNG từ Texture2D cho bản build Windows Unity 2020.3–2022.3.
+- Đọc pixel nhúng và dữ liệu từ tệp .resS hoặc .resource. Hỗ trợ định dạng thô phổ biến cùng DXT1/DXT5 và BC4/BC5/BC7.
+- Bổ sung gói mẫu để đối chiếu chiều ảnh và alpha.
+
 ## 0.7.0
 
 - Đọc danh mục Unity SerializedFile format 17–22 từ tệp rời hoặc UnityFS.

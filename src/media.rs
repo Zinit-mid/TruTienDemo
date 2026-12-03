@@ -1,15 +1,36 @@
-use crate::{catalog::Asset, source};
+use crate::{
+    catalog::{Asset, Group, Origin},
+    source,
+};
 use anyhow::{bail, ensure, Context, Result};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::io::{BufWriter, Cursor, Seek, Write};
 
+mod bc;
 mod ctex;
+mod unity_texture;
 
 const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
+pub fn is_previewable_image(asset: &Asset) -> bool {
+    asset.group == Group::Image
+        && match &asset.origin {
+            Origin::UnityObject(object) => object.class_id == 28,
+            _ => true,
+        }
+}
+
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
     let data = source::bytes(asset, READ_LIMIT)?;
+    if let Origin::UnityObject(object) = &asset.origin {
+        ensure!(
+            object.class_id == 28,
+            "Chưa hỗ trợ xem ảnh từ loại đối tượng Unity này"
+        );
+        return unity_texture::decode(asset, &data)
+            .context("Không giải mã được Texture2D Unity. Có thể xuất nguyên bản");
+    }
     if asset.format == "CTEX" || data.starts_with(b"GST2") {
         ctex::decode(&data)
     } else {

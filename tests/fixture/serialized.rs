@@ -1,5 +1,16 @@
 pub fn pack(version: u32, big: bool, tree: bool, objects: &[(i32, i64, &[u8])]) -> Vec<u8> {
-    let mut metadata = b"2022.3.20f1\0".to_vec();
+    pack_with_revision(version, "2022.3.20f1", big, tree, objects)
+}
+
+pub fn pack_with_revision(
+    version: u32,
+    revision: &str,
+    big: bool,
+    tree: bool,
+    objects: &[(i32, i64, &[u8])],
+) -> Vec<u8> {
+    let mut metadata = revision.as_bytes().to_vec();
+    metadata.push(0);
     field(&mut metadata, 19i32.to_le_bytes(), big);
     metadata.push(u8::from(tree));
     field(&mut metadata, (objects.len() as i32).to_le_bytes(), big);

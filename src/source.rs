@@ -742,6 +742,107 @@ fn open_unity_entry(entry: &UnityOrigin, size: u64, stamp: Option<u64>) -> Resul
     Ok(bundle)
 }
 
+pub(crate) fn unity_texture_revision(asset: &Asset) -> Result<String> {
+    let Origin::UnityObject(object) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải đối tượng Unity"));
+    };
+    match &object.source {
+        SerializedSource::File { path, size } => {
+            let file = open_stamped(path, *size, asset.modified_ns)?;
+            serialized::texture_revision(file, *size)
+        }
+        SerializedSource::Bundle { entry, size } => {
+            let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
+            serialized::texture_revision(bundle.reader(entry.index)?, *size)
+        }
+    }
+}
+
+pub(crate) fn unity_texture_stream(
+    asset: &Asset,
+    name: &str,
+    offset: u64,
+    size: u64,
+    limit: u64,
+) -> Result<Vec<u8>> {
+    let Origin::UnityObject(object) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải đối tượng Unity"));
+    };
+    ensure!(size <= limit, "Dữ liệu texture Unity vượt giới hạn đọc");
+    let archived = name.strip_prefix("archive:/");
+    let path = archived.unwrap_or(name);
+    ensure!(
+        unity::safe_path(path),
+        "Đường dẫn dữ liệu texture Unity không an toàn"
+    );
+    ensure!(
+        suffix(path) == "ress" || suffix(path) == "resource",
+        "Texture Unity chỉ đọc tệp dữ liệu .resS hoặc .resource"
+    );
+    let mut data = Vec::new();
+    match &object.source {
+        SerializedSource::File {
+            path: source,
+            size: source_size,
+        } => {
+            open_stamped(source, *source_size, asset.modified_ns)?;
+            ensure!(archived.is_none(), "Tệp rời Unity không có gói chứa {name}");
+            let parent = source
+                .parent()
+                .context("Không tìm thấy thư mục nguồn Unity")?
+                .canonicalize()?;
+            let target = parent
+                .join(path)
+                .canonicalize()
+                .with_context(|| format!("Thiếu tệp dữ liệu texture {name}"))?;
+            ensure!(
+                target.starts_with(parent),
+                "Tệp dữ liệu texture nằm ngoài thư mục nguồn"
+            );
+            let mut file = open_file(&target)?;
+            let length = file.metadata()?.len();
+            ensure!(
+                offset <= length && size <= length - offset,
+                "Dữ liệu texture vượt phạm vi tệp"
+            );
+            file.seek(SeekFrom::Start(offset))?;
+            file.take(size).read_to_end(&mut data)?;
+        }
+        SerializedSource::Bundle {
+            entry,
+            size: entry_size,
+        } => {
+            let mut bundle = open_unity_entry(entry, *entry_size, asset.modified_ns)?;
+            let sibling = entry
+                .path
+                .rsplit_once('/')
+                .map(|(parent, _)| format!("{parent}/{path}"));
+            let basename = path.rsplit('/').next().unwrap_or(path);
+            let mut matches = bundle.entries.iter().enumerate().filter(|(_, item)| {
+                item.path == path
+                    || sibling.as_ref() == Some(&item.path)
+                    || (archived.is_some() && item.path == basename)
+            });
+            let index = matches
+                .next()
+                .with_context(|| format!("Thiếu dữ liệu texture {name} trong UnityFS"))?
+                .0;
+            ensure!(
+                matches.next().is_none(),
+                "Tệp dữ liệu texture trùng đường dẫn trong UnityFS"
+            );
+            bundle
+                .reader_range(index, offset, size)?
+                .read_to_end(&mut data)?;
+        }
+    }
+    ensure!(
+        data.len() as u64 == size,
+        "Dữ liệu texture Unity bị cắt ngắn"
+    );
+    Ok(data)
+}
+
 pub fn bytes(asset: &Asset, limit: u64) -> Result<Vec<u8>> {
     ensure!(
         asset.size <= limit,

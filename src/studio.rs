@@ -1240,7 +1240,7 @@ fn section(ui: &mut egui::Ui, label: &str) {
 
 fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
     match (asset.group, asset.format.as_str()) {
-        (Group::Image, _) if !matches!(asset.origin, catalog::Origin::UnityObject(_)) => {
+        (Group::Image, _) if media::is_previewable_image(asset) => {
             let original = media::decode(asset)?;
             let size = [original.width(), original.height()];
             let gpu_downscaled = size[0] > 2048 || size[1] > 2048;

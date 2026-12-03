@@ -8,6 +8,9 @@
 | src/catalog.rs | Asset, Group, Origin, database, preferences, backup |
 | src/jobs.rs | Job, Control, execute, export, sprites |
 | src/media.rs | decode, Format, Grid, Frame |
+| src/media/unity_texture.rs | Giải mã ảnh Texture2D nhúng hoặc lưu ở tệp dữ liệu đi kèm |
+| src/media/bc.rs | Giải mã BC dùng chung cho CTEX và Texture2D |
+| examples/unity_texture_sample.rs | Gói mẫu Texture2D nhúng và .resS |
 | src/media/ctex.rs | Header GST2, mipmap và giải mã texture Godot CTEX |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
