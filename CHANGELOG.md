@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.9.0
+
+- Xem và xuất GLB từ Mesh tĩnh của bản build Windows Unity 2020.3–2022.3.
+- Chuyển vị trí, pháp tuyến, UV0 và chỉ mục 16/32 bit, giữ ranh giới submesh.
+- Thêm gói Unity Mesh mẫu có hai submesh.
+
 ## 0.8.0
 
 - Xem và xuất PNG từ Texture2D cho bản build Windows Unity 2020.3–2022.3.

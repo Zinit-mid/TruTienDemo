@@ -86,7 +86,7 @@ impl Pixels {
 }
 
 pub(super) fn decode(asset: &Asset, bytes: &[u8]) -> Result<RgbaImage> {
-    let revision = source::unity_texture_revision(asset)?;
+    let revision = source::unity_desktop_revision(asset)?;
     let mut parts = revision.split('.');
     let year = parts.next().and_then(|field| field.parse::<u32>().ok());
     let minor = parts.next().and_then(|field| field.parse::<u32>().ok());

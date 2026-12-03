@@ -22,13 +22,19 @@ Chọn **Tệp / Gói** và mở **Mau-Unity.bundle** đính kèm. Chọn **Bang
 
 Mở **Mau-Unity-Doi-Tuong.bundle** để xem ba mục **Mesh-105**, **Texture2D-206** và **AnimationClip-307**. Chọn một mục để xem Class ID, Path ID, kích thước và nguồn. Đánh dấu các mục cần lưu, chọn **Nguyên bản** rồi bấm **Xuất tài nguyên**. Có thể mở tệp SerializedFile rời hoặc quét tệp được đánh dấu là SerializedFile trong UnityFS.
 
-App xuất từng đối tượng thành tệp nhị phân **.unityobj** và vẫn cho lưu toàn bộ SerializedFile. Dữ liệu có thể tham chiếu tới tệp khác trong gói. Bản này chưa dựng Mesh hay phát AnimationClip Unity. Gói mẫu dùng dữ liệu đối tượng giả lập để kiểm tra danh mục và xuất tệp.
+App xuất từng đối tượng thành tệp nhị phân **.unityobj** và vẫn cho lưu toàn bộ SerializedFile. Dữ liệu có thể tham chiếu tới tệp khác trong gói. Chưa phát AnimationClip Unity. Gói mẫu dùng dữ liệu đối tượng giả lập để kiểm tra danh mục và xuất tệp.
 
 ### Xem trước và xuất texture Unity
 
 Mở **Mau-Unity-Texture.bundle**. Chọn **Texture2D-206** để xem ảnh nhúng hoặc **Texture2D-207** để xem ảnh lấy từ tệp .resS trong gói. Đánh dấu ảnh cần lưu, chọn **PNG** và bấm **Xuất tài nguyên** để giữ độ trong suốt. **Nguyên bản** xuất các byte của đối tượng dưới dạng .unityobj. Nếu ảnh lưu ở tệp phụ, giữ cả tệp phụ để dùng lại dữ liệu gốc.
 
 Hỗ trợ kết cấu 2D một ảnh từ bản build Windows Unity 2020.3–2022.3. Xem [phạm vi hỗ trợ](FEATURES.md) để biết các kiểu nén và giới hạn.
+
+### Xem và xuất mô hình Unity Mesh
+
+Mở **Mau-Unity-Mesh.bundle** và chọn **Mesh-105**. Kéo chuột trên khung xem để xoay mô hình. Đánh dấu mesh, chọn **GLB** rồi bấm **Xuất tài nguyên**. Mẫu có hai submesh và có thể mở trong Godot hoặc Blender sau khi xuất. Chọn **Nguyên bản** để lưu dữ liệu .unityobj.
+
+Bản này hỗ trợ mesh tĩnh dạng tam giác từ bản build Windows Unity 2020.3–2022.3 với dữ liệu đỉnh nhúng. GLB giữ vị trí, pháp tuyến, UV0 và các submesh. Material, texture, skin, animation, blend shape, mesh nén và dữ liệu đỉnh lưu ở tệp ngoài chưa được chuyển đổi.
 
 ### Mở gói Godot PCK
 

@@ -1165,6 +1165,7 @@ impl Studio {
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
                         ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Liệt kê Mesh, Texture2D, AnimationClip và lưu dữ liệu gốc của từng đối tượng SerializedFile."),
+                        ("Unity Mesh", "Xem mô hình tĩnh và xuất GLB từ Mesh Unity Windows 2020.3–2022.3 có dữ liệu đỉnh nhúng. Chọn Nguyên bản để lưu .unityobj."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
@@ -1259,7 +1260,9 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
                 gpu_downscaled,
             }))
         }
-        (Group::Model, "GLB" | "GLTF") => Ok(Some(Loaded::Model(model::preview(asset)?))),
+        (Group::Model, "GLB" | "GLTF" | "UNITY MESH") => {
+            Ok(Some(Loaded::Model(model::preview(asset)?)))
+        }
         (Group::Data, "JSON") => {
             let bytes = source::bytes(asset, 512 * 1024)?;
             let value = serde_json::from_slice(&bytes)?;

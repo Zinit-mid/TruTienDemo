@@ -1254,3 +1254,148 @@ fn unity_texture_supports_bc_blocks_and_rejects_bad_data_without_losing_original
     }
     Ok(())
 }
+
+#[path = "fixture/unity_mesh.rs"]
+mod unity_mesh_fixture;
+
+#[test]
+fn unity_mesh_previews_and_exports_glb_with_submeshes_and_coordinate_conversion() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let raw16 = unity_mesh_fixture::pack(false, 0, 3);
+    let raw32 = unity_mesh_fixture::pack(true, 0, 3);
+    let cabinet = serialized_fixture::pack(22, false, false, &[(43, 1, &raw16), (43, 2, &raw32)]);
+    let path = temp.path().join("mesh.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Mesh", &cabinet, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let meshes = assets
+        .into_iter()
+        .filter(model::is_unity_mesh)
+        .collect::<Vec<_>>();
+    assert_eq!(meshes.len(), 2);
+    for mesh in &meshes {
+        let preview = model::preview(mesh)?;
+        assert_eq!(preview.notice, None);
+        let pose = preview.surface_pose(None, 0.0, false);
+        assert_eq!(
+            pose.surfaces
+                .iter()
+                .map(|surface| surface.vertices.len())
+                .sum::<usize>(),
+            6
+        );
+    }
+    let out = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: out.clone(),
+            assets: meshes.clone(),
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let manifest = read_json(&out.join("manifest.json"))?;
+    let entries = manifest["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for item in entries {
+        assert_eq!(item["format"], "GLB");
+        let path = out.join(item["path"].as_str().unwrap());
+        assert_eq!(path.extension().unwrap(), "glb");
+        let gltf = gltf::Gltf::open(path)?;
+        let primitives = gltf
+            .meshes()
+            .next()
+            .unwrap()
+            .primitives()
+            .collect::<Vec<_>>();
+        assert_eq!(primitives.len(), 2);
+        for (i, primitive) in primitives.iter().enumerate() {
+            let reader = primitive.reader(|_| gltf.blob.as_deref());
+            let indices = reader
+                .read_indices()
+                .unwrap()
+                .into_u32()
+                .collect::<Vec<_>>();
+            assert_eq!(indices, if i == 0 { [0, 2, 1] } else { [3, 5, 4] });
+            let positions = reader.read_positions().unwrap().collect::<Vec<_>>();
+            assert_eq!(
+                positions,
+                unity_mesh_fixture::POSITIONS.map(|[x, y, z]| [-x, y, z])
+            );
+            assert_eq!(reader.read_normals().unwrap().next(), Some([0., 0., 1.]));
+            let uv = reader
+                .read_tex_coords(0)
+                .unwrap()
+                .into_f32()
+                .collect::<Vec<_>>();
+            assert_eq!(&uv[..3], &[[0., 1.], [0.5, 0.], [1., 1.]]);
+        }
+    }
+    let raw = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: raw.clone(),
+            assets: meshes,
+            format: Format::Original,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    for item in read_json(&raw.join("manifest.json"))?["assets"]
+        .as_array()
+        .unwrap()
+    {
+        let path = raw.join(item["path"].as_str().unwrap());
+        let expected = if item["name"] == "Mesh-1.unityobj" {
+            &raw16
+        } else {
+            &raw32
+        };
+        assert_eq!(&fs::read(path)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn unity_mesh_rejects_unsupported_or_out_of_bounds_geometry() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let wrong_topology = unity_mesh_fixture::pack(false, 3, 3);
+    let wrong_index = unity_mesh_fixture::pack(true, 0, 50);
+    let truncated = &wrong_index[..110];
+    let cabinet = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 1, &wrong_topology),
+            (43, 2, &wrong_index),
+            (43, 3, truncated),
+        ],
+    );
+    let path = temp.path().join("mesh.assets");
+    fs::write(&path, cabinet)?;
+    let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    for (i, expected, notice) in [
+        (1, wrong_topology.as_slice(), "dạng tam giác"),
+        (2, wrong_index.as_slice(), "vượt số đỉnh"),
+        (3, truncated, "bị cắt ngắn"),
+    ] {
+        let mesh = assets
+            .iter()
+            .find(|asset| asset.name == format!("Mesh-{i}.unityobj"))
+            .unwrap();
+        assert!(format!("{:#}", model::unity_mesh_glb(mesh).unwrap_err()).contains(notice));
+        assert_eq!(source::bytes(mesh, 4096)?, expected);
+    }
+    Ok(())
+}

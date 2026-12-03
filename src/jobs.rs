@@ -408,7 +408,10 @@ fn export(
                 )),
             }
         }
-        let convert = media::is_previewable_image(asset) && format != Format::Original;
+        let convert_mesh = format == Format::Glb && crate::model::is_unity_mesh(asset);
+        let convert_image =
+            media::is_previewable_image(asset) && !matches!(format, Format::Original | Format::Glb);
+        let convert = convert_mesh || convert_image;
         let base = if let Some(extension) = format.extension().filter(|_| convert) {
             entry.format = format.label().to_owned();
             let stem = asset
@@ -424,7 +427,9 @@ fn export(
         let operation = (|| -> Result<(String, u64)> {
             let directory = prepare_folder(target, folder)?;
             atomic(&directory.join(&name), run.control, |staged| {
-                if convert {
+                if convert_mesh {
+                    staged.write_all(&crate::model::unity_mesh_glb(asset)?)?;
+                } else if convert_image {
                     format.encode(media::decode(asset)?, staged)?;
                 } else {
                     source::copy_and_hash(asset, staged, || run.control.check())?;

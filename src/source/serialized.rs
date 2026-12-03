@@ -90,9 +90,12 @@ fn read_header(mut input: impl Read, length: u64) -> Result<Header> {
     Ok(header)
 }
 
-pub(super) fn texture_revision(mut input: impl Read, length: u64) -> Result<String> {
+pub(super) fn desktop_revision(mut input: impl Read, length: u64) -> Result<String> {
     let header = read_header(&mut input, length)?;
-    ensure!(!header.big_endian, "Texture Unity big-endian chưa hỗ trợ");
+    ensure!(
+        !header.big_endian,
+        "Tài nguyên Unity big-endian chưa hỗ trợ"
+    );
     let mut data = vec![0; header.metadata_size.min(132) as usize];
     input.read_exact(&mut data)?;
     let mut metadata = Metadata {
@@ -103,7 +106,7 @@ pub(super) fn texture_revision(mut input: impl Read, length: u64) -> Result<Stri
     let platform = metadata.i32()?;
     ensure!(
         matches!(platform, 5 | 19),
-        "Texture Unity cho nền tảng {platform} chưa hỗ trợ"
+        "Tài nguyên Unity cho nền tảng {platform} chưa hỗ trợ"
     );
     Ok(revision)
 }

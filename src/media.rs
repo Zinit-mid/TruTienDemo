@@ -80,10 +80,18 @@ pub enum Format {
     Webp,
     Jpeg,
     Tga,
+    Glb,
 }
 
 impl Format {
-    pub const ALL: [Self; 5] = [Self::Original, Self::Png, Self::Webp, Self::Jpeg, Self::Tga];
+    pub const ALL: [Self; 6] = [
+        Self::Original,
+        Self::Png,
+        Self::Webp,
+        Self::Jpeg,
+        Self::Tga,
+        Self::Glb,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -92,6 +100,7 @@ impl Format {
             Self::Webp => "WEBP",
             Self::Jpeg => "JPEG",
             Self::Tga => "TGA",
+            Self::Glb => "GLB",
         }
     }
 
@@ -102,12 +111,13 @@ impl Format {
             Self::Webp => Some("webp"),
             Self::Jpeg => Some("jpg"),
             Self::Tga => Some("tga"),
+            Self::Glb => Some("glb"),
         }
     }
 
     pub fn encode(self, pixels: RgbaImage, output: impl Write + Seek) -> Result<()> {
         let format = match self {
-            Self::Original => bail!("Cần chọn định dạng ảnh đầu ra"),
+            Self::Original | Self::Glb => bail!("Cần chọn định dạng ảnh đầu ra"),
             Self::Png => ImageFormat::Png,
             Self::Webp => ImageFormat::WebP,
             Self::Jpeg => ImageFormat::Jpeg,

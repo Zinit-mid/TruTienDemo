@@ -16,6 +16,7 @@ const ASSET_LIMIT: u64 = 128 * 1024 * 1024;
 const BUFFER_LIMIT: u64 = 192 * 1024 * 1024;
 mod appearance;
 mod motion;
+mod unity_mesh;
 pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
 pub use motion::{Clip, Pose, Surface, SurfaceVertex};
 
@@ -27,8 +28,22 @@ pub struct Model {
     scene: Option<Box<motion::Scene>>,
 }
 
+pub fn is_unity_mesh(asset: &Asset) -> bool {
+    matches!(&asset.origin, Origin::UnityObject(object) if object.class_id == 43)
+}
+
+pub fn unity_mesh_glb(asset: &Asset) -> Result<Vec<u8>> {
+    ensure!(is_unity_mesh(asset), "Nguồn không phải Mesh Unity");
+    let bytes = source::bytes(asset, ASSET_LIMIT)?;
+    unity_mesh::convert(asset, &bytes).context("Không dựng được Mesh Unity. Có thể xuất nguyên bản")
+}
+
 pub fn preview(asset: &Asset) -> Result<Model> {
-    let input = source::bytes(asset, ASSET_LIMIT)?;
+    let input = if is_unity_mesh(asset) {
+        unity_mesh_glb(asset)?
+    } else {
+        source::bytes(asset, ASSET_LIMIT)?
+    };
     let gltf = gltf::Gltf::from_slice(&input).context("glTF không hợp lệ")?;
     let info = information(&gltf.document);
     let result = (|| -> Result<_> {

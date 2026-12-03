@@ -1,4 +1,12 @@
-# Kiểm thử v0.8.0
+# Kiểm thử v0.9.0
+
+- Linux x86_64. Format, Clippy và 21 bài kiểm thử tích hợp đã qua.
+- Mesh Unity trong UnityFS nén LZ4. Kiểm tra index 16/32 bit, hai submesh với baseVertex, phản chiếu trục X, đảo thứ tự đỉnh của mặt và đổi gốc UV. Kiểm tra pháp tuyến Float32, UV Float16 qua stream riêng, xem trước 3D và xuất .unityobj nguyên bản.
+- Từ chối topology chưa hỗ trợ, chỉ mục vượt số đỉnh và dữ liệu bị cắt ngắn. Đọc được dữ liệu nguyên bản của các đối tượng đó.
+- UnityPy 1.25.4 đọc sáu đỉnh, UV và hai submesh từ gói mẫu. Godot 4.7.2 mở được GLB xuất ra, có hai bề mặt với một tam giác ở mỗi bề mặt.
+- Build chéo Windows x64 tạo EXE GUI PE32+. Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.8.0
 
 - Linux x86_64. Format, Clippy và 19 bài kiểm thử tích hợp đã qua.
 - Texture2D RGBA32 trong tài nguyên Windows Unity 2021.3 và 2022.3. Đọc dữ liệu nhúng, dữ liệu .resS rời và dữ liệu .resS trong UnityFS LZ4. Xuất PNG giữ đúng màu, alpha và chiều ảnh. Xuất nguyên bản giữ byte của đối tượng.

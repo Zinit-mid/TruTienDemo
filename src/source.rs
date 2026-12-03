@@ -742,18 +742,18 @@ fn open_unity_entry(entry: &UnityOrigin, size: u64, stamp: Option<u64>) -> Resul
     Ok(bundle)
 }
 
-pub(crate) fn unity_texture_revision(asset: &Asset) -> Result<String> {
+pub(crate) fn unity_desktop_revision(asset: &Asset) -> Result<String> {
     let Origin::UnityObject(object) = &asset.origin else {
         return Err(anyhow!("Nguồn không phải đối tượng Unity"));
     };
     match &object.source {
         SerializedSource::File { path, size } => {
             let file = open_stamped(path, *size, asset.modified_ns)?;
-            serialized::texture_revision(file, *size)
+            serialized::desktop_revision(file, *size)
         }
         SerializedSource::Bundle { entry, size } => {
             let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
-            serialized::texture_revision(bundle.reader(entry.index)?, *size)
+            serialized::desktop_revision(bundle.reader(entry.index)?, *size)
         }
     }
 }
