@@ -3,6 +3,7 @@
 - Linux x86_64. Format, Clippy và 25 bài kiểm thử tích hợp đã qua.
 - Kiểm tra bind matrix theo hàng của Unity, phản chiếu trục X, trọng số Float32 và UNorm8, gộp ảnh hưởng trùng, hai điểm xương tại bind pose và xuất GLB từ đỉnh nhúng hoặc .resS. Từ chối bind matrix suy biến và chỉ mục xương vượt phạm vi.
 - UnityPy 1.25.4 đọc đúng hai bind matrix, chỉ mục và trọng số của Mesh-107. Godot 4.7.2 với OpenGL nhập hai xương. Khi dịch xương mẫu 0,6 đơn vị, đỉnh có trọng số 0,25 dịch khoảng 0,15 đơn vị và các đỉnh có trọng số toàn phần dịch 0,6 đơn vị.
+- GitHub Actions Windows x64 đã qua 25 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47044437115).
 - Giao diện Linux/Xvfb hiển thị mô hình và hai điểm xương. Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.10.0
