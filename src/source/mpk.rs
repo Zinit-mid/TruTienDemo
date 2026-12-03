@@ -49,7 +49,7 @@ fn read_index(
         anyhow::bail!("Bố cục hoặc kích thước MPKINFO v3 chưa hỗ trợ");
     };
     let mut packs = HashMap::<u32, Vec<Entry>>::new();
-    for (index, record) in records.chunks_exact(RECORD_SIZE).enumerate() {
+    for (index, record) in records.as_chunks::<RECORD_SIZE>().0.iter().enumerate() {
         if index.is_multiple_of(4096) {
             check()?;
         }
