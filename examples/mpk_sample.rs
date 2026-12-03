@@ -1,3 +1,5 @@
+#[path = "../tests/fixture/messiah_texture.rs"]
+mod messiah_texture;
 #[path = "../tests/fixture/mpk.rs"]
 mod mpk;
 
@@ -9,7 +11,20 @@ fn main() -> anyhow::Result<()> {
     let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([32, 128, 210, 255]));
     game_asset_studio::media::Format::Png.encode(image, &mut png)?;
     let png = mpk::zzz4(&png.into_inner());
-    std::fs::write(folder.join("Mau-Messiah.mpk"), &png)?;
+    let texture = messiah_texture::pack(
+        18,
+        5,
+        3,
+        &[messiah_texture::Mip {
+            width: 5,
+            height: 3,
+            pixels: &messiah_texture::BC1_BLOCKS,
+            encrypted: false,
+        }],
+    );
+    let mut archive = png.clone();
+    archive.extend(&texture);
+    std::fs::write(folder.join("Mau-Messiah.mpk"), archive)?;
     let data = b"Mau du lieu tu tao";
     std::fs::write(folder.join("Mau-Messiah1.mpk"), data)?;
     std::fs::write(
@@ -18,6 +33,7 @@ fn main() -> anyhow::Result<()> {
             &[
                 (0x8091aabb00112233, 0, png.len() as u32, 0),
                 (0x123456, 0, data.len() as u32, 2),
+                (0x887766, png.len() as u32, texture.len() as u32, 0),
             ],
             false,
         ),

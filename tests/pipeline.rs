@@ -3195,3 +3195,126 @@ fn messiah_zzz4_previews_and_exports_inner_data_or_keeps_bad_blocks() -> Result<
     assert_eq!(game_asset_studio::source::bytes(upgraded, 1024)?, png);
     Ok(())
 }
+
+#[path = "fixture/messiah_texture.rs"]
+mod messiah_texture_fixture;
+
+#[test]
+fn messiah_textures_preview_and_export_largest_available_zstd_mip() -> Result<()> {
+    use game_asset_studio::media;
+    use messiah_texture_fixture::{pack, Mip, BC1_BLOCKS};
+    let temp = tempfile::tempdir()?;
+    let mut mip = Mip {
+        width: 5,
+        height: 3,
+        pixels: &BC1_BLOCKS,
+        encrypted: false,
+    };
+    let bc1 = pack(18, 5, 3, &[mip]);
+    let compressed = mpk_fixture::zzz4(&bc1);
+    let archive = temp.path().join("Texture.mpk");
+    fs::write(&archive, &compressed)?;
+    fs::write(
+        temp.path().join("Texture.mpkinfo"),
+        mpk_fixture::index(&[(3, 0, compressed.len() as u32, 0)], false),
+    )?;
+    let rgba = pack(
+        3,
+        4,
+        2,
+        &[
+            Mip {
+                width: 1,
+                height: 1,
+                pixels: &[1, 2, 3, 4],
+                encrypted: false,
+            },
+            Mip {
+                width: 2,
+                height: 1,
+                pixels: &[5, 6, 7, 8, 9, 10, 11, 12],
+                encrypted: false,
+            },
+            Mip {
+                width: 4,
+                height: 2,
+                pixels: &[0; 32],
+                encrypted: true,
+            },
+        ],
+    );
+    let available = temp.path().join("Available.texture");
+    fs::write(&available, rgba)?;
+    mip = Mip {
+        width: 5,
+        height: 3,
+        pixels: &BC1_BLOCKS,
+        encrypted: true,
+    };
+    let encrypted = temp.path().join("Encrypted.texture");
+    let payload = pack(18, 5, 3, &[mip]);
+    fs::write(&encrypted, &payload)?;
+    let corrupt = temp.path().join("Corrupt.texture");
+    let mut oversized_window = bc1.clone();
+    oversized_window[68] = 0;
+    oversized_window[69] = 0xf8;
+    fs::write(&corrupt, oversized_window)?;
+    let db = catalog::database(&temp.path().join("texture.sqlite3"))?;
+    let (assets, _) = scan(vec![archive, available, encrypted, corrupt], &db)?;
+    let asset = assets
+        .iter()
+        .find(|a| matches!(a.origin, Origin::Mpk(_)))
+        .unwrap();
+    assert_eq!(asset.format, "MESSIAH TEXTURE");
+    assert_eq!(asset.name, "0000000000000003.texture");
+    let preview = media::decode(asset)?;
+    assert_eq!(preview.dimensions(), (5, 3));
+    assert_eq!(preview.get_pixel(0, 2).0, [255, 0, 0, 255]);
+    assert_eq!(preview.get_pixel(4, 0).0, [0, 255, 0, 255]);
+
+    let available = assets
+        .iter()
+        .find(|a| a.name == "Available.texture")
+        .unwrap();
+    let preview = media::decode(available)?;
+    assert_eq!(preview.dimensions(), (2, 1));
+    assert_eq!(preview.as_raw(), &[5, 6, 7, 8, 9, 10, 11, 12]);
+    let encrypted = assets
+        .iter()
+        .find(|a| a.name == "Encrypted.texture")
+        .unwrap();
+    assert!(media::decode(encrypted)
+        .unwrap_err()
+        .to_string()
+        .contains("EZST"));
+    let corrupt = assets.iter().find(|a| a.name == "Corrupt.texture").unwrap();
+    assert!(media::decode(corrupt)
+        .unwrap_err()
+        .to_string()
+        .contains("64 MiB"));
+
+    let target = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![asset.clone(), encrypted.clone()],
+            format: media::Format::Auto,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.done, 2);
+    let png = target
+        .join("Images")
+        .join(format!("{}-0000000000000003.png", &asset.id[..20]));
+    assert_eq!(
+        image::open(png)?.to_rgba8().get_pixel(4, 2).0,
+        [0, 255, 0, 255]
+    );
+    let original = target
+        .join("Images")
+        .join(format!("{}-Encrypted.texture", &encrypted.id[..20]));
+    assert_eq!(fs::read(original)?, payload);
+    Ok(())
+}

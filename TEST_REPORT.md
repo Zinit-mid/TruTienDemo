@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.9
+# Kiểm thử v0.18.10
+
+- Linux x86_64. Format, Clippy và 39 bài kiểm thử tích hợp đã qua.
+- Fixture xác nhận texture Messiah bên trong mục MPK bọc ZZZ4 được nhận diện, ảnh BC1 5×3 giữ màu ở cạnh block và xuất PNG thành công.
+- Fixture RGBA8 giữ alpha và dùng mipmap ZSTD lớn nhất có pixel đọc được. Cửa sổ Zstandard vượt 64 MiB bị từ chối. Texture chỉ có EZST được lưu nguyên bản khi xuất Tự động.
+- Chưa chạy giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
+
+## Kết quả v0.18.9
 
 - Linux x86_64. Format, Clippy và 38 bài kiểm thử tích hợp đã qua.
 - Gói MPK mẫu có ảnh PNG bọc ZZZ4. Kiểm thử xác nhận xem ảnh, xuất PNG đúng byte, đọc tệp nhị phân đã giải nén và giữ nguyên khối sai hoặc vượt giới hạn.

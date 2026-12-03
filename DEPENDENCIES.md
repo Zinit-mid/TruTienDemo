@@ -16,7 +16,11 @@
 
 Ứng dụng dùng phông hệ điều hành khi khả dụng. Biểu tượng được tạo cho dự án. Bản đầu chưa kèm Blender, FFmpeg, AssetRipper, FModel, CUE4Parse hoặc công cụ ngoài. Lựa chọn adapter sau khi có bundle hợp lệ và kiểm tra CLI, giấy phép và dữ liệu cần trao đổi.
 
-## Tài liệu tham khảo MPK
+## Tài liệu tham khảo MPK và texture Messiah
+
+- [Bố cục texture và mã kiểu pixel của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/tree/main/texture/src).
+- [ruzstd 0.8.2](https://crates.io/crates/ruzstd) (MIT) giải nén khung Zstandard và dùng twox-hash 2.1.5 (MIT) để đối chiếu checksum.
+- [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html) mô tả đầu khung Zstandard và kích thước cửa sổ.
 
 - [Cấu trúc khối ZZZ4 trong tài liệu rustydemon-mpk](https://docs.rs/rustydemon-mpk/latest/rustydemon_mpk/).
 

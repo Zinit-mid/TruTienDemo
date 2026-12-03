@@ -9,6 +9,7 @@ use std::io::{BufWriter, Cursor, Seek, Write};
 
 mod bc;
 mod ctex;
+mod messiah_texture;
 mod unity_texture;
 
 const READ_LIMIT: u64 = 128 * 1024 * 1024;
@@ -21,6 +22,10 @@ pub fn is_previewable_image(asset: &Asset) -> bool {
         }
 }
 
+pub(crate) fn is_messiah_texture(head: &[u8]) -> bool {
+    head.len() >= 40 && head.starts_with(b"\x02\x02\x02\x01")
+}
+
 pub fn decode(asset: &Asset) -> Result<RgbaImage> {
     if matches!(&asset.origin, Origin::UnityObject(_)) {
         return decode_unity_texture(asset).map(|(pixels, _)| pixels);
@@ -28,6 +33,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
     let data = source::bytes(asset, READ_LIMIT)?;
     if asset.format == "CTEX" || data.starts_with(b"GST2") {
         ctex::decode(&data)
+    } else if is_messiah_texture(&data) {
+        messiah_texture::decode(&data)
     } else {
         decode_raster(&data, (asset.format == "TGA").then_some(ImageFormat::Tga))
     }

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 const RECORD_SIZE: usize = 20;
 const MAX_RECORDS: usize = 5_000_000;
-const HEAD_SIZE: usize = 32;
+const HEAD_SIZE: usize = 40;
 const MAX_SCAN_ENTRIES: usize = 100_000;
 const MAX_ZZZ4_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ZZZ4_SCAN_BYTES: u64 = 512 * 1024 * 1024;
@@ -287,10 +287,10 @@ fn scan_pack(
             unknown += 1;
             continue;
         }
-        let extension = if ext.is_empty() {
-            "bin".to_owned()
-        } else {
-            ext.to_ascii_lowercase()
+        let extension = match ext {
+            "" => "bin".to_owned(),
+            "MESSIAH TEXTURE" => "texture".to_owned(),
+            _ => ext.to_ascii_lowercase(),
         };
         let name = format!("{:016x}.{extension}", entry.id);
         let origin = Origin::Mpk(Box::new(MpkOrigin {

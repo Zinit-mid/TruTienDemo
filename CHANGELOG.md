@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.10
+
+- Nhận diện texture 2D Messiah trong MPK hoặc ở dạng tệp rời. Xem trước và xuất PNG từ mipmap ZSTD không mã hóa, hỗ trợ RGBA8, L8, A8, BC1–BC5 và BC7.
+- Mở rộng gói mẫu MPK với texture BC1.
+
 ## 0.18.9
 
 - Giải nén ZZZ4 dạng một khối LZ4 trong MPK, tự nhận diện ảnh hoặc dữ liệu bên trong. Giữ byte lưu trữ nếu khối lỗi hoặc vượt giới hạn.
