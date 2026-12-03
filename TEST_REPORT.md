@@ -4,6 +4,7 @@
 - Kiểm tra tên xương có dấu, quan hệ qua Transform trung gian, giữ nguyên thứ tự skin và biến đổi ở bind pose. Cùng fixture chạy từ .assets rời và UnityFS.
 - Tham chiếu ngoài SerializedFile, nhiều renderer có thứ tự xương khác nhau và Transform có chu trình đều dùng chế độ xuất skin từ bind pose với tên tự động.
 - UnityPy 1.25.4 đọc đúng SkinnedMeshRenderer, tên và chuỗi Transform gốc của Mesh-107. Godot 4.7.2 với OpenGL xác nhận Hips là xương cha của Forearm. Khi dịch Hips, Forearm và các đỉnh có trọng số cùng di chuyển.
+- GitHub Actions Windows x64 đã qua 27 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47046710878).
 - Build chéo Windows x64 tạo EXE PE32+ (GUI). Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.11.0
