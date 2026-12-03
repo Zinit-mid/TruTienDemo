@@ -2,7 +2,7 @@
 
 | Loại | Nhận diện / liệt kê | Xem trước | Xuất |
 |---|---|---|---|
-| Tệp rời, thư mục | Tự tìm vùng dữ liệu Unity trong một hoặc nhiều thư mục cài, tìm thêm gói UnityFS, SerializedFile, PCK và ZIP bên ngoài vùng dữ liệu, chọn nhiều tệp, kéo thả, hủy/tạm dừng, lưu tác vụ | Theo định dạng | Nguyên bản hoặc chuyển định dạng ảnh |
+| Tệp rời, thư mục | Tự tìm vùng dữ liệu Unity trong một hoặc nhiều thư mục cài, tìm thêm gói UnityFS, SerializedFile, PCK và ZIP bên ngoài vùng dữ liệu, lọc theo thư mục nguồn, chọn nhiều tệp, kéo thả, hủy/tạm dừng, lưu tác vụ | Theo định dạng | Nguyên bản hoặc chuyển định dạng ảnh |
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
 | Godot CTEX | Chữ ký GST2 | PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Dùng mipmap lớn nhất | PNG, WebP, TGA, JPEG hoặc nguyên tệp CTEX |

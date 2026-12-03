@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.2
+# Kiểm thử v0.18.3
+
+- Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
+- Fixture quét chung xác nhận danh sách thư mục Unity và Godot được lưu sau khi mở lại SQLite. Bộ lọc dùng đường dẫn của gói vật lý, phân biệt hai thư mục có tên chung tiền tố và xuất đúng một ảnh PNG từ thư mục Godot.
+- Chưa thử trên game thực tế của người dùng.
+
+## Kết quả v0.18.2
 
 - Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
 - Fixture thư mục cha chứa Unity và Godot xác nhận app tìm Unity ở sâu hơn một cấp, mở cả UnityFS đổi đuôi nằm ngoài thư mục dữ liệu và giữ PCK từ game khác trong cùng thư mục cha.

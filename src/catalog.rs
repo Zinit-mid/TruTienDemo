@@ -2,6 +2,7 @@ use anyhow::{bail, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -173,9 +174,30 @@ pub struct Asset {
 }
 
 impl Asset {
+    pub fn in_source_folder(&self, folder: Option<&Path>) -> bool {
+        folder.is_none_or(|folder| self.origin.source_path().starts_with(folder))
+    }
+
     pub fn group(&self) -> Group {
         self.custom_group.unwrap_or(self.group)
     }
+}
+
+const SOURCE_FOLDERS: &str = "source_folders";
+
+pub fn source_folders(db: &Connection) -> Result<BTreeSet<PathBuf>> {
+    Ok(get_state(db, SOURCE_FOLDERS)?.unwrap_or_default())
+}
+
+pub(crate) fn add_source_folders(db: &Connection, discovered: BTreeSet<PathBuf>) -> Result<()> {
+    if !discovered.is_empty() {
+        let transaction = db.unchecked_transaction()?;
+        let mut folders = source_folders(&transaction)?;
+        folders.extend(discovered);
+        set_state(&transaction, SOURCE_FOLDERS, &folders)?;
+        transaction.commit()?;
+    }
+    Ok(())
 }
 
 pub fn database(path: &Path) -> Result<Connection> {

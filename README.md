@@ -18,7 +18,7 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
 
-Sau khi quét, chọn tệp cần xem hoặc xuất. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
+Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn thư mục game để xem các tài nguyên thuộc đường dẫn đó. Có thể chọn thư mục thủ công cho dữ liệu đã quét ở bản trước. **Chọn mục đang hiện** chọn các mục khớp cả thư mục, nhóm và từ khóa. Khi đổi thư mục, app bỏ chọn các mục cũ. Chọn **Tất cả thư mục** để xem lại cả thư viện. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
 
 ### Mở AssetBundle UnityFS
 

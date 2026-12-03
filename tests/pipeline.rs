@@ -2647,6 +2647,7 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
     let data = unity.join("Hành trình_Data");
     let streaming = data.join("StreamingAssets").join("aa").join("Windows");
     let godot = library.join("Trò chơi Godot");
+    let neighbor = library.join("Trò chơi Godot 2");
     let dlc = unity.join("DLC");
     let unrelated = unity.join("Launcher");
     let runtime = data.join("Managed");
@@ -2657,6 +2658,7 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
         &unrelated,
         &runtime,
         &previous_export,
+        &neighbor,
         &empty,
         &dlc,
     ] {
@@ -2687,13 +2689,14 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
         godot.join("game.pck"),
         pck_fixture::pack(4, 2, &[("art/icon.png", &pixels, 0)]),
     )?;
+    png(&neighbor.join("neighbor.png"))?;
     fs::write(empty.join("data.bin"), b"unknown")?;
 
     let db = catalog::database(&temp.path().join("auto.sqlite3"))?;
     let summary = jobs::execute(
         &db,
         &Job::ScanGame {
-            roots: vec![library, empty],
+            roots: vec![library.clone(), empty],
         },
         &Control::default(),
         |_| {},
@@ -2718,15 +2721,70 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
         .iter()
         .filter(|asset| asset.format == "PNG")
         .collect();
-    assert_eq!(images.len(), 4);
+    assert_eq!(images.len(), 5);
     for asset in images {
         assert_eq!(source::bytes(asset, 1024)?, pixels);
         assert!(matches!(
             asset.name.as_str(),
-            "texture.png" | "image.png" | "extra.png" | "art/icon.png" | "icon.png"
+            "texture.png"
+                | "image.png"
+                | "extra.png"
+                | "art/icon.png"
+                | "icon.png"
+                | "neighbor.png"
         ));
     }
     assert!(!assets.iter().any(|asset| asset.group == Group::Unknown));
+
+    // Persist the folders across restarts and use the physical archive path
+    // for entries stored inside either UnityFS or Godot PCK.
+    drop(db);
+    let db = catalog::database(&temp.path().join("auto.sqlite3"))?;
+    let unity_path = unity.canonicalize()?;
+    let godot_path = godot.canonicalize()?;
+    let folders = catalog::source_folders(&db)?;
+    assert_eq!(
+        folders,
+        [
+            library.canonicalize()?,
+            unity_path.clone(),
+            godot_path.clone()
+        ]
+        .into_iter()
+        .collect()
+    );
+    let unity_images = assets
+        .iter()
+        .filter(|asset| asset.format == "PNG" && asset.in_source_folder(Some(&unity_path)))
+        .map(|asset| asset.name.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        unity_images,
+        ["extra.png", "image.png", "texture.png"]
+            .into_iter()
+            .collect()
+    );
+    let selected = assets
+        .into_iter()
+        .filter(|asset| asset.format == "PNG" && asset.in_source_folder(Some(&godot_path)))
+        .collect::<Vec<_>>();
+    assert_eq!(selected.len(), 1);
+    assert!(matches!(selected[0].origin, Origin::Pck(_)));
+    let target = jobs::output_dir(temp.path())?;
+    let export = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: selected,
+            format: Format::Png,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(export.progress.done, 1);
+    assert_eq!(export.progress.warnings, 0);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["assets"].as_array().unwrap().len(), 1);
 
     let manual = catalog::database(&temp.path().join("manual.sqlite3"))?;
     let (assets, _) = scan(vec![unity], &manual)?;

@@ -8,7 +8,7 @@ use game_asset_studio::{
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
@@ -57,6 +57,8 @@ struct Settings {
     format: Format,
     #[serde(default)]
     scan_all_files: bool,
+    #[serde(default)]
+    source_folder: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -66,6 +68,7 @@ impl Default for Settings {
             scale: 1.0,
             format: Format::Original,
             scan_all_files: false,
+            source_folder: None,
         }
     }
 }
@@ -114,6 +117,7 @@ pub struct Studio {
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
+    source_folders: BTreeSet<PathBuf>,
     view: View,
     visible: Vec<usize>,
     rebuild: bool,
@@ -165,12 +169,14 @@ impl Studio {
         };
         let mut message = String::new();
         let mut assets = Vec::new();
+        let mut source_folders = BTreeSet::new();
         let mut settings = Settings::default();
         let mut summary = None;
         let mut suspended = None;
         if let Some(connection) = &db {
             let loaded = (|| -> anyhow::Result<()> {
                 assets = catalog::assets(connection)?;
+                source_folders = catalog::source_folders(connection)?;
                 settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
                 summary = catalog::get_state(connection, jobs::LAST_RUN)?;
                 suspended = catalog::get_state(connection, jobs::PENDING)?;
@@ -188,6 +194,7 @@ impl Studio {
             _instance: instance,
             startup_error,
             assets,
+            source_folders,
             view: View::All,
             visible: Vec::new(),
             rebuild: true,
@@ -234,7 +241,19 @@ impl Studio {
 
     fn select_roots(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
         if !roots.is_empty() && self.ready() {
+            self.set_source_folder(None, ctx);
             self.start(Job::Scan { roots }, ctx);
+        }
+    }
+
+    fn set_source_folder(&mut self, folder: Option<PathBuf>, ctx: &egui::Context) {
+        if self.settings.source_folder != folder {
+            self.settings.source_folder = folder;
+            self.selected.clear();
+            self.focused = None;
+            self.request_preview();
+            self.rebuild = true;
+            self.save_settings(ctx);
         }
     }
 
@@ -316,6 +335,10 @@ impl Studio {
             }
             if let Some(db) = &self.db {
                 let focused_id = self.focused.map(|i| self.assets[i].id.clone());
+                match catalog::source_folders(db) {
+                    Ok(folders) => self.source_folders = folders,
+                    Err(error) => self.message = format!("Không tải được thư mục nguồn: {error:#}"),
+                }
                 match catalog::assets(db) {
                     Ok(assets) => {
                         self.assets = assets;
@@ -396,9 +419,14 @@ impl Studio {
         }
         let query = self.filter.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
+        let folder = self.settings.source_folder.as_deref();
         let mut hashes = HashMap::new();
         if self.view == View::Duplicates {
-            for asset in &self.assets {
+            for asset in self
+                .assets
+                .iter()
+                .filter(|asset| asset.in_source_folder(folder))
+            {
                 if let Some(hash) = &asset.sha256 {
                     *hashes.entry(hash.as_str()).or_insert(0) += 1;
                 }
@@ -409,6 +437,9 @@ impl Studio {
             .iter()
             .enumerate()
             .filter_map(|(index, asset)| {
+                if !asset.in_source_folder(folder) {
+                    return None;
+                }
                 let in_view = match self.view {
                     View::Favorites => asset.favorite,
                     View::Duplicates => asset
@@ -450,14 +481,17 @@ impl Studio {
     }
 
     fn highlighted(&self) -> Vec<Asset> {
+        let folder = self.settings.source_folder.as_deref();
         if self.selected.is_empty() {
             self.focused
-                .map(|index| vec![self.assets[index].clone()])
+                .map(|index| &self.assets[index])
+                .filter(|asset| asset.in_source_folder(folder))
+                .map(|asset| vec![asset.clone()])
                 .unwrap_or_default()
         } else {
             self.assets
                 .iter()
-                .filter(|asset| self.selected.contains(&asset.id))
+                .filter(|asset| self.selected.contains(&asset.id) && asset.in_source_folder(folder))
                 .cloned()
                 .collect()
         }
@@ -537,6 +571,7 @@ impl Studio {
                             self.select_roots(vec![folder], ctx);
                         } else {
                             self.set_view(View::All);
+                            self.set_source_folder(folder.canonicalize().ok(), ctx);
                             self.filter.clear();
                             self.rebuild = true;
                             self.start(
@@ -736,9 +771,61 @@ impl Studio {
         });
     }
 
+    fn source_folder_picker(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let current = self.settings.source_folder.as_deref();
+        let mut next = self.settings.source_folder.clone();
+        let mut browse = false;
+        ui.horizontal(|ui| {
+            ui.label("Thư mục nguồn");
+            let label = current.map_or_else(
+                || "Tất cả thư mục".into(),
+                |path| {
+                    path.file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                },
+            );
+            let response = egui::ComboBox::from_id_salt("source-folder")
+                .selected_text(label)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut next, None, "Tất cả thư mục");
+                    for folder in &self.source_folders {
+                        let path = folder.display().to_string();
+                        if ui
+                            .selectable_label(current == Some(folder.as_path()), &path)
+                            .clicked()
+                        {
+                            next = Some(folder.clone());
+                        }
+                    }
+                    if ui.button("Chọn thư mục khác…").clicked() {
+                        browse = true;
+                        ui.close_menu();
+                    }
+                });
+            if let Some(path) = current {
+                response.response.on_hover_text(path.display().to_string());
+            }
+        });
+        if browse {
+            if let Some(folder) = rfd::FileDialog::new()
+                .set_title("Chọn thư mục để lọc tài nguyên")
+                .pick_folder()
+            {
+                match folder.canonicalize() {
+                    Ok(path) => next = Some(path),
+                    Err(error) => self.message = format!("Không mở được thư mục: {error}"),
+                }
+            }
+        }
+        self.set_source_folder(next, ctx);
+    }
+
     fn catalog_view(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         ui.heading(self.view.title());
         ui.add_space(5.0);
+        self.source_folder_picker(ctx, ui);
         ui.horizontal(|ui| {
             let search =
                 egui::TextEdit::singleline(&mut self.filter).hint_text("Tên, định dạng hoặc nguồn");
@@ -799,7 +886,7 @@ impl Studio {
                 } else if self.view == View::Duplicates {
                     "Tính SHA-256 cho các tệp để so sánh nội dung."
                 } else {
-                    "Thử đổi nhóm hoặc xóa từ khóa tìm kiếm."
+                    "Thử đổi thư mục nguồn, nhóm hoặc từ khóa tìm kiếm."
                 });
             });
             return;

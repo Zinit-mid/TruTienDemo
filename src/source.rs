@@ -244,6 +244,7 @@ pub enum ScanItem {
     Asset(Asset),
     Warning(String),
     Info(String),
+    SourceFolder(PathBuf),
 }
 
 fn scan_archive(
@@ -683,6 +684,8 @@ fn scan_inputs(
                 "Không tìm thấy dữ liệu nhận diện được trong {}. Có thể tắt Tự tìm dữ liệu game trong Cài đặt để xem mọi tệp.",
                 path.display()
             )))?;
+        } else {
+            emit(ScanItem::SourceFolder(path))?;
         }
     }
     Ok(())
@@ -712,6 +715,12 @@ struct GameFolders {
 }
 
 impl GameFolders {
+    fn unity_install<'a>(&self, file: &'a Path) -> Option<&'a Path> {
+        file.ancestors()
+            .skip(1)
+            .find(|parent| self.installs.contains(*parent))
+    }
+
     fn packs_only(&self, file: &Path) -> bool {
         for parent in file.ancestors().skip(1) {
             if self.data.contains(parent) {
@@ -743,6 +752,7 @@ fn scan_path(
 ) -> Result<usize> {
     let entries = WalkDir::new(path).follow_links(false).into_iter();
     let mut count = 0;
+    let mut reported_folders = HashSet::new();
     for item in entries.filter_entry(|entry| game.is_none() || include_game_entry(entry)) {
         check()?;
         let item = match item {
@@ -779,6 +789,19 @@ fn scan_path(
             if asset.group == Group::Unknown || (folders.packs_only(item.path()) && !readable_pack)
             {
                 continue;
+            }
+            let folder = folders.unity_install(item.path()).or_else(|| {
+                if asset.format == "PCK" {
+                    item.path().parent()
+                } else {
+                    None
+                }
+            });
+            if let Some(folder) = folder {
+                if !reported_folders.contains(folder) {
+                    reported_folders.insert(folder.to_owned());
+                    emit(ScanItem::SourceFolder(folder.to_owned()))?;
+                }
             }
         }
         count += 1;

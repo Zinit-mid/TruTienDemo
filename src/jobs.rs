@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -233,6 +234,7 @@ fn scan(
 ) -> Result<()> {
     let control = run.control;
     let mut batch = Vec::with_capacity(64);
+    let mut folders = BTreeSet::new();
     let scan_inputs = if game {
         source::scan_game
     } else {
@@ -255,6 +257,9 @@ fn scan(
                 }
                 ScanItem::Warning(warning) => run.warn(warning),
                 ScanItem::Info(message) => run.record(message),
+                ScanItem::SourceFolder(folder) => {
+                    folders.insert(folder);
+                }
             }
             Ok(())
         },
@@ -262,6 +267,7 @@ fn scan(
     );
     if result.is_ok() || control.mode() == Mode::Cancelled {
         flush(db, &mut batch)?;
+        catalog::add_source_folders(db, folders)?;
     }
     result
 }

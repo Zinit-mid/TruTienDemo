@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.3
+
+- Thêm bộ lọc Thư mục nguồn để xem và xuất tài nguyên của từng thư mục sau khi quét chung nhiều game.
+- Lưu thư mục Unity và Godot tìm được vào thư viện. Hỗ trợ chọn thư mục thủ công và lưu bộ lọc khi mở lại app.
+
 ## 0.18.2
 
 - Tự tìm các thư mục Unity khi chọn thư mục cha chứa nhiều game.
