@@ -2,6 +2,7 @@
 
 - Bộ mẫu MPK do dự án tạo bao gồm hai phần, một ảnh PNG và một mục dữ liệu nhị phân.
 - Bài kiểm thử tích hợp bao phủ hai bố cục chỉ mục v3, quét thư mục, mở riêng phần MPK, đọc ảnh, xuất byte đúng phạm vi, gói thiếu và dữ liệu vượt giới hạn.
+- GitHub Actions Windows x64 đã qua format, Clippy và 37 bài kiểm thử. Bản release và bộ MPK mẫu đã được đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47223696855).
 - Bản cài thương mại Where Winds Meet chưa được thử.
 
 ## Kết quả v0.18.7
