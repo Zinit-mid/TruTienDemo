@@ -3,6 +3,8 @@
 - Linux x86_64. Format, Clippy và 38 bài kiểm thử tích hợp đã qua.
 - Gói MPK mẫu có ảnh PNG bọc ZZZ4. Kiểm thử xác nhận xem ảnh, xuất PNG đúng byte, đọc tệp nhị phân đã giải nén và giữ nguyên khối sai hoặc vượt giới hạn.
 - Quét lại nâng cấp mục ZZZ4 đã lưu từ bản cũ, giữ mục yêu thích và xóa hash của byte nén để tránh dùng sai hash.
+- Giao diện Linux/Xvfb hiển thị đúng màu pixel từ ảnh ZZZ4 trong gói MPK mẫu được phân phối.
+- GitHub Actions Windows x64 đã qua format, Clippy, 38 bài kiểm thử tích hợp, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47225679022).
 - Chưa thử với bản cài thương mại Where Winds Meet.
 
 ## Kết quả v0.18.8
