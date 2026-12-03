@@ -2,7 +2,9 @@
 
 - Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
 - Fixture quét chung xác nhận danh sách thư mục Unity và Godot được lưu sau khi mở lại SQLite. Bộ lọc dùng đường dẫn của gói vật lý, phân biệt hai thư mục có tên chung tiền tố và xuất đúng một ảnh PNG từ thư mục Godot.
-- Chưa thử trên game thực tế của người dùng.
+- Giao diện Linux/Xvfb hiển thị đúng bốn mục Godot và năm mục Unity khi đổi thư mục, bỏ chọn mục của thư mục trước và lưu lựa chọn trong SQLite.
+- GitHub Actions Windows x64 đã qua format, Clippy, 34 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47139091722).
+- Chưa thử giao diện trực tiếp trên Windows hoặc quét game thực tế của người dùng.
 
 ## Kết quả v0.18.2
 
