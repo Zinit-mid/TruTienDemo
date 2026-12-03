@@ -469,6 +469,7 @@ fn export(
         }
         let mut actual = output_format(asset, format);
         let folder = entry.group.folder();
+        let mut notes = Vec::new();
         let operation = (|| -> Result<(String, String, u64)> {
             let directory = prepare_folder(target, folder)?;
             if actual != Format::Original {
@@ -500,7 +501,10 @@ fn export(
             let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
             let (sha256, bytes) = atomic(&directory.join(&name), run.control, |staged| {
                 match data {
-                    ExportData::Mesh(glb) => staged.write_all(&glb)?,
+                    ExportData::Mesh(glb) => {
+                        notes = crate::model::unity_notes(&glb);
+                        staged.write_all(&glb)?;
+                    }
                     ExportData::Image(pixels) => actual.encode(pixels, staged)?,
                     ExportData::Original => {
                         source::copy_and_hash(asset, staged, || run.control.check())?;
@@ -522,6 +526,9 @@ fn export(
                 entry.sha256 = Some(sha256);
                 entry.bytes = Some(bytes);
                 run.progress.bytes = run.progress.bytes.saturating_add(bytes);
+                for note in notes {
+                    run.warn(format!("{}: {note}", asset.name));
+                }
             }
             Err(error) if run.control.mode() != Mode::Cancelled => {
                 entry.error = Some(format!("{error:#}"));

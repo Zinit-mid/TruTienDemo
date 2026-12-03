@@ -80,6 +80,14 @@ impl Property {
     }
 }
 
+/// Reads only the clip name, so a clip that cannot be decoded can still be named.
+pub(super) fn name(bytes: &[u8]) -> Option<String> {
+    Reader { bytes, offset: 0 }
+        .string()
+        .ok()
+        .filter(|name| !name.is_empty())
+}
+
 pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     let mut r = Reader { bytes, offset: 0 };
     let name = r.string()?;
