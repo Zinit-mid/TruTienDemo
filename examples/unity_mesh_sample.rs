@@ -48,6 +48,7 @@ fn main() -> anyhow::Result<()> {
     let euler_step = generic_euler("EulerStep", forearm, GenericEuler::Step);
     let euler_dense = generic_euler("EulerDense", forearm, GenericEuler::Dense);
     let euler_constant = generic_euler("EulerConstant", forearm, GenericEuler::Constant);
+    let packed = unity_animation::packed_clip("ReachPacked", forearm, [12, 25, 38, 50]);
     let owner = unity_rig::game_object("Renderer", 604);
     let owner_transform = unity_rig::transform(500, 0, &[]);
     let cab = serialized::pack(
@@ -67,6 +68,7 @@ fn main() -> anyhow::Result<()> {
             (74, 806, &euler_step),
             (74, 807, &euler_dense),
             (74, 808, &euler_constant),
+            (74, 809, &packed),
             (4, 601, &root),
             (4, 602, &intermediate),
             (4, 603, &child),

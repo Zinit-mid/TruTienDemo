@@ -19,6 +19,7 @@
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
 | src/source/unity_animation.rs | Curve Legacy, binding Generic, DenseClip và ConstantClip của AnimationClip Unity |
 | src/source/unity_animation/euler.rs | Đọc Euler Legacy và chuyển Euler Legacy/Generic thành khóa quaternion |
+| src/source/unity_animation/packed_rotation.rs | Giải mã mốc thời gian và khóa quaternion nén trong clip Unity Legacy |
 | src/source/unity_animation/streamed.rs | Đọc khóa thưa và dựng nội suy cubic hoặc step cho StreamedClip |
 | src/source/unity_rig.rs | Tìm renderer của Mesh và khôi phục tên, quan hệ xương |
 | src/source/serialized.rs | Danh mục đối tượng Unity SerializedFile |

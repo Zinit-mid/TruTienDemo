@@ -38,6 +38,67 @@ pub fn euler_clip(name: &str, child: &str, order: u32, end: [f32; 3]) -> Vec<u8>
     bytes
 }
 
+pub fn packed_clip(name: &str, child: &str, deltas: [u8; 4]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    string(&mut bytes, name);
+    bytes.extend([1, 1, 1, 0]); // Legacy, compressed, high quality
+    word(&mut bytes, 0);
+    word(&mut bytes, 1);
+    string(&mut bytes, child);
+
+    word(&mut bytes, 4);
+    let ticks = u32::from(deltas[0])
+        | (u32::from(deltas[1]) << 6)
+        | (u32::from(deltas[2]) << 12)
+        | (u32::from(deltas[3]) << 18);
+    word(&mut bytes, 3);
+    bytes.extend(&ticks.to_le_bytes()[..3]);
+    bytes.extend([0, 6, 0, 0, 0]); // Alignment and time bit width
+
+    word(&mut bytes, 4);
+    word(&mut bytes, 16);
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    for (flags, values) in [
+        (3, [0., 0., 0., 1.]),
+        (2, [0., 0., h, h]),
+        (4, [-h, 0., 0., -h]),
+        (1, [0., 1., 0., 0.]),
+    ] {
+        word(&mut bytes, pack_rotation(flags, values));
+    }
+
+    word(&mut bytes, 16); // Packed slopes with nonempty aligned data
+    bytes.extend(2f32.to_le_bytes());
+    bytes.extend((-1f32).to_le_bytes());
+    word(&mut bytes, 4);
+    bytes.extend([0x39, 0x93, 0xA5, 0x5A]);
+    bytes.extend([2, 0, 0, 0]);
+    word(&mut bytes, 2); // Pre-infinity
+    word(&mut bytes, 2); // Post-infinity
+
+    word(&mut bytes, 0); // No Euler curve
+    word(&mut bytes, 1);
+    curve(&mut bytes, "Hips", [[0.; 3], [0.8, 0., 0.]], false, 4);
+    word(&mut bytes, 0); // No scale curve
+    legacy_end(&mut bytes);
+    bytes
+}
+
+fn pack_rotation(flags: u32, values: [f32; 4]) -> u32 {
+    let mut word = flags;
+    let mut offset = 3;
+    let omitted = (flags & 3) as usize;
+    for (index, value) in values.into_iter().enumerate() {
+        if index != omitted {
+            let width = if index == (omitted + 1) % 4 { 9 } else { 10 };
+            let code = ((value + 1.) * (0.5 * ((1 << width) - 1) as f32)).round() as u32;
+            word |= code << offset;
+            offset += width;
+        }
+    }
+    word
+}
+
 fn legacy_end(bytes: &mut Vec<u8>) {
     bytes.extend([0; 8]); // Float and PPtr curves
     bytes.extend(30.0f32.to_le_bytes());

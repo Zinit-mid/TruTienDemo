@@ -15,7 +15,7 @@
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |
 | Unity Texture2D Windows 2020.3–2022.3 | Đối tượng Class ID 28 trong SerializedFile, dữ liệu nhúng hoặc tệp .resS/.resource | Xem ảnh 2D và alpha | PNG, WebP, JPEG, TGA hoặc đối tượng gốc |
 | Unity Mesh Windows 2020.3–2022.3 | Class ID 43, mesh dạng tam giác có đỉnh nhúng hoặc lưu ở .resS/.resource | Mô hình 3D và các điểm xương ở bind pose | GLB giữ vị trí, pháp tuyến, UV0, submesh và skin được hỗ trợ, hoặc .unityobj nguyên bản |
-| Unity AnimationClip Legacy không nén | Vị trí, xoay quaternion hoặc Euler và tỷ lệ từ cùng SerializedFile, ghép theo đường dẫn xương | Phát trên mesh có skin | GLB kèm curve CUBICSPLINE hoặc mẫu quaternion LINEAR từ Euler, hoặc .unityobj nguyên bản |
+| Unity AnimationClip Legacy | Vị trí, xoay quaternion thường hoặc nén, Euler và tỷ lệ từ cùng SerializedFile, ghép theo đường dẫn xương | Phát trên mesh có skin | GLB kèm curve CUBICSPLINE hoặc quaternion LINEAR từ khóa nén hay Euler, hoặc .unityobj nguyên bản |
 | Unity Generic StreamedClip, DenseClip và ConstantClip | Vị trí, xoay quaternion hoặc Euler ZXY, và tỷ lệ có binding Transform trùng CRC32 đường dẫn trong cùng SerializedFile | Phát trên mesh có skin | GLB giữ đoạn cubic, bước nhảy, mốc lấy mẫu và kênh cố định, hoặc .unityobj nguyên bản |
 | Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |

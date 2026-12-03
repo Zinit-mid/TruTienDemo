@@ -2,6 +2,7 @@ use anyhow::{bail, ensure, Context, Result};
 use glam::Quat;
 
 mod euler;
+mod packed_rotation;
 mod streamed;
 
 pub(crate) struct Clip {
@@ -85,7 +86,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     ensure!(!name.is_empty(), "AnimationClip thiếu tên");
     let flags = r.take(4)?;
     ensure!(
-        flags[0] <= 1 && flags[1] == 0,
+        flags[0] <= 1 && flags[1] <= 1 && (flags[0] == 1 || flags[1] == 0),
         "AnimationClip có cờ không hỗ trợ"
     );
     if flags[0] == 0 {
@@ -97,7 +98,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     let mut tracks = Vec::new();
     let mut budget = 65_536;
     r.curves(Property::Rotation, &mut tracks, &mut budget)?;
-    ensure!(r.u32()? == 0, "Curve rotation nén chưa hỗ trợ");
+    packed_rotation::read(&mut r, &mut tracks, &mut budget, flags[1] == 1)?;
     euler::read(&mut r, &mut tracks, &mut budget)?;
     r.curves(Property::Translation, &mut tracks, &mut budget)?;
     r.curves(Property::Scale, &mut tracks, &mut budget)?;

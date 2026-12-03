@@ -1,4 +1,11 @@
-# Kiểm thử v0.17.0
+# Kiểm thử v0.18.0
+
+- Linux x86_64. Format, Clippy và 33 bài kiểm thử tích hợp đã qua.
+- Kiểm tra cả bốn chỉ số thành phần quaternion bỏ đi, dấu âm, mốc thời gian 6 bit bắc qua byte và đồng tồn tại đường cong vị trí CUBICSPLINE. Clip có mốc trùng hoặc dữ liệu bị cắt được bỏ qua. Xuất Nguyên bản vẫn giữ byte nguồn.
+- UnityPy 1.25.4 đọc bốn khóa quaternion và 16 giá trị tiếp tuyến đóng gói. Godot 4.7.2 nhập GLB với tốc độ lấy mẫu 120 Hz, xác nhận tư thế ReachPacked tại 0, 0,25, 0,75 và 1,25 giây.
+- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.17.0
 
 - Linux x86_64. Format, Clippy và 32 bài kiểm thử tích hợp đã qua.
 - Kiểm tra Euler ZXY từ StreamedClip có khóa lệch nhau giữa các trục, bước nhảy STEP, DenseClip xoay đủ 360° khi có kênh StreamedClip đứng trước và ConstantClip đứng riêng. Dữ liệu bị cắt vẫn đọc được ở chế độ Nguyên bản.

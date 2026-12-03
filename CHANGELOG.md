@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.0
+
+- Phát và xuất GLB từ đường cong quaternion nén của Unity Legacy.
+- Khôi phục mốc thời gian dạng delta và xuất nội suy LINEAR qua các khóa giải mã. Thêm clip mẫu ReachPacked.
+
 ## 0.17.0
 
 - Phát và xuất GLB cho binding xoay Euler trong Unity Generic StreamedClip, DenseClip và ConstantClip.

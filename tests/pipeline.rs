@@ -2520,3 +2520,121 @@ fn unity_generic_euler_preserves_sparse_dense_and_constant_rotations() -> Result
     assert_eq!(source::bytes(original, 8192)?, truncated);
     Ok(())
 }
+
+#[test]
+fn unity_legacy_packed_rotation_decodes_all_component_selectors_and_delta_times() -> Result<()> {
+    use glam::{Quat, Vec3};
+    use gltf::animation::{util::ReadOutputs, Interpolation, Property};
+    use unity_animation_fixture::packed_clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    let forearm = positioned(503, 601, &[], [1., 1.5, 0.]);
+    let hips_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let clip = packed_clip("ReachPacked", "Hips/Forearm", [12, 25, 38, 50]);
+    let duplicate = packed_clip("DuplicateTime", "Hips/Forearm", [12, 25, 0, 50]);
+    let truncated = &clip[..50];
+    let assets = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &forearm),
+            (1, 501, &hips_name),
+            (1, 503, &forearm_name),
+            (74, 801, &clip),
+            (74, 802, &duplicate),
+            (74, 803, truncated),
+        ],
+    );
+    let path = temp.path().join("packed-rotation.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x203,
+            &[("CAB-PackedRotation", &assets, 4)],
+        ),
+    )?;
+    let db = catalog::database(&temp.path().join("packed.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let target = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![mesh.clone()],
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+    assert_eq!(gltf.animations().len(), 1);
+    let animation = gltf.animations().next().unwrap();
+    assert_eq!(animation.name(), Some("ReachPacked"));
+    assert_eq!(animation.channels().count(), 2);
+    for channel in animation.channels() {
+        let reader = channel.reader(|_| gltf.blob.as_deref());
+        let times = reader.read_inputs().unwrap().collect::<Vec<_>>();
+        if channel.target().property() == Property::Translation {
+            assert_eq!(
+                channel.sampler().interpolation(),
+                Interpolation::CubicSpline
+            );
+            assert_eq!(times, [0., 1.]);
+            continue;
+        }
+        assert_eq!(channel.target().node().name(), Some("Forearm"));
+        assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
+        assert_eq!(times, [0.12, 0.37, 0.75, 1.25]);
+        let ReadOutputs::Rotations(values) = reader.read_outputs().unwrap() else {
+            panic!("Thiếu khóa quaternion nén");
+        };
+        let values = values.into_f32().map(Quat::from_array).collect::<Vec<_>>();
+        let expected = [
+            Quat::IDENTITY,
+            Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2),
+            Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            Quat::from_rotation_y(std::f32::consts::PI),
+        ];
+        assert_eq!(values.len(), expected.len());
+        assert!(values.windows(2).all(|pair| pair[0].dot(pair[1]) >= 0.));
+        for (actual, expected) in values.into_iter().zip(expected) {
+            assert!((actual.length_squared() - 1.).abs() < 1e-5);
+            assert!((actual * Vec3::X).distance(expected * Vec3::X) < 0.008);
+            assert!((actual * Vec3::Y).distance(expected * Vec3::Y) < 0.008);
+        }
+    }
+    let preview = model::preview(mesh)?;
+    assert_eq!(preview.clips().len(), 1);
+    assert!(preview.clips()[0].playable);
+    let original = assets
+        .iter()
+        .find(|asset| asset.name == "AnimationClip-803.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(original, 8192)?, truncated);
+    Ok(())
+}
