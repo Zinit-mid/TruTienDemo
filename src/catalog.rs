@@ -91,6 +91,7 @@ pub enum Origin {
         crc: u32,
     },
     Pck(Box<PckOrigin>),
+    Mpk(Box<MpkOrigin>),
     Unity(Box<UnityOrigin>),
     UnityObject(Box<UnityObjectOrigin>),
 }
@@ -102,6 +103,14 @@ pub struct PckOrigin {
     pub offset: u64,
     pub archive_size: u64,
     pub checksum: [u8; 16],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MpkOrigin {
+    pub archive: PathBuf,
+    pub archive_size: u64,
+    pub offset: u64,
+    pub file_id: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -141,6 +150,7 @@ impl Origin {
                 format!("{path} → Path ID {}", object.path_id)
             }
             Self::Unity(entry) => format!("{} → {}", entry.archive.display(), entry.path),
+            Self::Mpk(entry) => format!("{} → {:016x}", entry.archive.display(), entry.file_id),
             Self::Pck(entry) => format!("{} → res://{}", entry.archive.display(), entry.path),
         }
     }
@@ -148,6 +158,7 @@ impl Origin {
         match self {
             Self::File(path) | Self::Zip { archive: path, .. } => path,
             Self::Pck(entry) => &entry.archive,
+            Self::Mpk(entry) => &entry.archive,
             Self::Unity(entry) => &entry.archive,
             Self::UnityObject(object) => match &object.source {
                 SerializedSource::File { path, .. } => path,

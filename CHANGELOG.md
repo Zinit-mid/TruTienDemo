@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.8
+
+- Đọc chỉ mục Messiah MPKINFO v3 khi quét thư mục hoặc chọn một phần MPK. Kiểm tra phạm vi từng mục, xem tệp rời đã hỗ trợ và xuất byte lưu trữ.
+- Thêm bộ gói mẫu MPK do dự án tạo để thử ảnh và xuất dữ liệu.
+
 ## 0.18.7
 
 - Giữ chế độ lấy mẫu Repeat, Clamp và Mirror của Texture2D theo từng trục U/V khi xem trước và xuất GLB của Unity Mesh. Gói mẫu Mesh-107 dùng Mirror trên U và Clamp trên V.

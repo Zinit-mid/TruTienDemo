@@ -3008,3 +3008,97 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
     }
     Ok(())
 }
+
+#[path = "fixture/mpk.rs"]
+mod mpk_fixture;
+
+#[test]
+fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
+    use game_asset_studio::media;
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path().join("GameMau");
+    fs::create_dir_all(&folder)?;
+    let path = folder.join("Resources.mpkinfo");
+    let first = folder.join("Resources.mpk");
+    let second = folder.join("Resources123.MPK");
+    let mut png = std::io::Cursor::new(Vec::new());
+    media::Format::Png.encode(
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])),
+        &mut png,
+    )?;
+    let png = png.into_inner();
+    let data = [b"unlisted".as_slice(), png.as_slice(), b"tail"].concat();
+    fs::write(&first, data)?;
+    fs::write(&second, b"EZSTopaque")?;
+    let records = [
+        (4, 0, 10, 123 << 1),
+        (0x1122334401020304, 8, png.len() as u32, 0),
+        (6, 10, u32::MAX, 0),
+        (7, 0, 1, 18 << 1),
+        (8, 0, 0, 1),
+    ];
+    let db = catalog::database(&temp.path().join("mpk.sqlite3"))?;
+    for padded in [false, true] {
+        fs::write(&path, mpk_fixture::index(&records, padded))?;
+        let summary = jobs::execute(
+            &db,
+            &Job::ScanGame {
+                roots: vec![folder.clone()],
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        let assets = catalog::assets(&db)?;
+        assert_eq!(
+            assets
+                .iter()
+                .filter(|asset| matches!(asset.origin, Origin::Mpk(_)))
+                .count(),
+            2
+        );
+        assert!(summary.log.iter().any(|line| line.contains("vượt phạm vi")));
+        assert!(summary.log.iter().any(|line| line.contains("thiếu 1 phần")));
+        let image = assets
+            .iter()
+            .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "PNG")
+            .unwrap();
+        assert_eq!(media::decode(image)?.get_pixel(0, 0).0, [1, 2, 3, 255]);
+        let target = jobs::output_dir(temp.path())?;
+        let export = jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![image.clone()],
+                format: media::Format::Original,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        assert_eq!(export.progress.warnings, 0);
+        assert_eq!(export.progress.done, 1);
+        let filename = format!("{}-{}", &image.id[..20], image.name);
+        assert_eq!(fs::read(target.join("Images").join(filename))?, png);
+        let shard = catalog::database(&temp.path().join(format!("shard-{padded}.sqlite3")))?;
+        let (entries, second_scan) = scan(vec![second.clone()], &shard)?;
+        assert_eq!(second_scan.progress.done, 2);
+        let packed = entries
+            .iter()
+            .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "EZST")
+            .unwrap();
+        assert_eq!(game_asset_studio::source::bytes(packed, 10)?, b"EZSTopaque");
+    }
+    let bare = folder.join("Unknown.mpk");
+    fs::write(&bare, b"data")?;
+    let (_, missing) = scan(vec![bare], &db)?;
+    assert!(missing
+        .log
+        .iter()
+        .any(|line| line.contains("Thiếu tệp .mpkinfo")));
+    fs::write(&second, b"short")?;
+    let packed = catalog::assets(&db)?
+        .into_iter()
+        .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "EZST")
+        .unwrap();
+    assert!(game_asset_studio::source::bytes(&packed, 10).is_err());
+    Ok(())
+}

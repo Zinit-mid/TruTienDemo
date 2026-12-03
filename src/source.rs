@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zip::{read::ZipFile, ZipArchive};
 
+mod mpk;
 mod pck;
 mod serialized;
 mod unity;
@@ -190,6 +191,12 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
         },
         Origin::Unity(entry) => format!("unity:{}:{}", entry.archive.display(), entry.path),
         Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
+        Origin::Mpk(entry) => format!(
+            "mpk:{}:{:016x}:{}",
+            entry.archive.display(),
+            entry.file_id,
+            entry.offset
+        ),
     };
     let id = format!("{:x}", Sha256::digest(key.as_bytes()));
     Asset {
@@ -594,6 +601,15 @@ fn inspect(path: &Path) -> Result<Asset> {
         asset.group = Group::Data;
         asset.format = "UNITY SERIALIZED".to_owned();
     }
+    if let Some(format) = match suffix(&name).as_str() {
+        "mpk" => Some("MPK"),
+        "mpkinfo" => Some("MPKINFO"),
+        _ => None,
+    } {
+        asset.group = Group::Archive;
+        asset.format = format.to_owned();
+        asset.detail = Some("Gói Messiah. Cần MPKINFO v3 và phần .mpk cùng thư mục.".into());
+    }
     asset.modified_ns = modified_ns(&metadata);
     Ok(asset)
 }
@@ -785,14 +801,14 @@ fn scan_path(
         if let Some(folders) = game {
             let readable_pack = matches!(
                 asset.format.as_str(),
-                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP"
+                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP" | "MPK" | "MPKINFO"
             );
             if asset.group == Group::Unknown || (folders.packs_only(item.path()) && !readable_pack)
             {
                 continue;
             }
             let folder = folders.unity_install(item.path()).or_else(|| {
-                if asset.format == "PCK" {
+                if matches!(asset.format.as_str(), "PCK" | "MPK" | "MPKINFO") {
                     item.path().parent()
                 } else {
                     None
@@ -807,6 +823,25 @@ fn scan_path(
         }
         count += 1;
         match asset {
+            asset if asset.format == "MPKINFO" => {
+                emit(ScanItem::Asset(asset))?;
+                mpk::scan(item.path(), None, emit, check)?;
+            }
+            asset if asset.format == "MPK" => {
+                emit(ScanItem::Asset(asset))?;
+                // The directory walk opens the matching index once for the whole set.
+                if item.depth() == 0 {
+                    match mpk::matching_index(item.path()) {
+                        Ok((index, number)) => {
+                            mpk::scan(&index, Some((number, item.path())), emit, check)?
+                        }
+                        Err(error) => emit(ScanItem::Warning(format!(
+                            "{}: {error:#}",
+                            item.path().display()
+                        )))?,
+                    }
+                }
+            }
             asset if asset.group == Group::Archive && asset.format == "PCK" => {
                 scan_pck(item.path(), asset, emit, check)?;
             }
@@ -855,6 +890,15 @@ fn open_stamped(path: &Path, size: u64, stamp: Option<u64>) -> Result<File> {
 pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
     match &asset.origin {
         Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
+        Origin::Mpk(entry) => {
+            ensure!(
+                entry.offset <= entry.archive_size && asset.size <= entry.archive_size - entry.offset,
+                "Mục MPK vượt phạm vi gói"
+            );
+            let mut file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
+            file.seek(SeekFrom::Start(entry.offset))?;
+            run(&mut file.take(asset.size))
+        }
         Origin::Pck(entry) => {
             let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
             pck::read_entry(

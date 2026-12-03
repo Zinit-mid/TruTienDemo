@@ -10,6 +10,7 @@
 | GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |
+| Messiah MPKINFO v3 và MPK | Tìm chỉ mục cùng bộ, tách phần theo số và đặt tên bằng mã tệp | Xem tệp rời đã hỗ trợ khi có dữ liệu đọc trực tiếp | Xuất byte lưu trữ của mục nằm trong phần MPK |
 | Godot PCK độc lập format 2–4 | Chữ ký, phiên bản Godot, số mục và tên nguồn res:// | Xem ảnh và GLB/glTF theo khả năng định dạng | Từng tệp nguyên bản hoặc chuyển định dạng ảnh đã hỗ trợ |
 | UnityFS format 6–8 | Phiên bản Unity, phiên bản gói, số mục và đường dẫn | Xem ảnh và GLB/glTF khi gói chứa trực tiếp các tệp đó | Tệp nguyên bản, gồm SerializedFile, hoặc PNG/WebP nếu định dạng ảnh được hỗ trợ |
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |

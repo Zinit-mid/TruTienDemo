@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.7
+# Kiểm thử v0.18.8
+
+- Bộ mẫu MPK do dự án tạo bao gồm hai phần, một ảnh PNG và một mục dữ liệu nhị phân.
+- Bài kiểm thử tích hợp bao phủ hai bố cục chỉ mục v3, quét thư mục, mở riêng phần MPK, đọc ảnh, xuất byte đúng phạm vi, gói thiếu và dữ liệu vượt giới hạn.
+- Bản cài thương mại Where Winds Meet chưa được thử.
+
+## Kết quả v0.18.7
 
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận Repeat, Clamp và Mirror theo từng trục trong cả GLB và dữ liệu xem trước. MirrorOnce dùng Repeat. Hai vật liệu tham chiếu cùng Texture2D dùng chung PNG và sampler.

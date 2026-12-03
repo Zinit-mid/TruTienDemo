@@ -15,3 +15,8 @@
 | Các crate khác | Hash, JSON, I/O, build resource | Xác định từ Cargo.lock và metadata package |
 
 Ứng dụng dùng phông hệ điều hành khi khả dụng. Biểu tượng được tạo cho dự án. Bản đầu chưa kèm Blender, FFmpeg, AssetRipper, FModel, CUE4Parse hoặc công cụ ngoài. Lựa chọn adapter sau khi có bundle hợp lệ và kiểm tra CLI, giấy phép và dữ liệu cần trao đổi.
+
+## Tài liệu tham khảo MPK
+
+- [Mô tả trường và bộ đọc MPKINFO v3 của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/blob/main/mpk/src/v3_parser.rs).
+- [Mô tả bố cục MPKINFO v3 của wwm-mesh-tools](https://github.com/claytoncasey01/wwm-mesh-tools#appendix-resourcesmpkinfo-format).

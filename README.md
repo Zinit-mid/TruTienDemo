@@ -21,6 +21,12 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn thư mục game để xem các tài nguyên thuộc đường dẫn đó. Có thể chọn thư mục thủ công cho dữ liệu đã quét ở bản trước. **Chọn mục đang hiện** chọn các mục khớp cả thư mục, nhóm và từ khóa. Khi đổi thư mục, app bỏ chọn các mục cũ. Chọn **Tất cả thư mục** để xem lại cả thư viện. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
 
+### Đọc gói MPK của Messiah
+
+Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu đúng byte của mục được chọn.
+
+Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. Phiên bản này hỗ trợ phạm vi byte vật lý. Giải mã các khối EZST/ZZZ4, bảng vá MPKDB, vị trí ảo và định dạng mô hình Messiah chưa được hỗ trợ.
+
 ### Mở AssetBundle UnityFS
 
 Chọn **Tệp / Gói** và mở **Mau-Unity.bundle** đính kèm. Chọn **Bang-Mau.png** để xem ảnh hoặc **Mau-Chuyen-Dong.glb** để xem mô hình và bốn clip. Chọn **Nguyên bản** khi xuất để giữ nguyên dữ liệu của từng tệp. App mở UnityFS format 6–8 không nén hoặc nén LZ4/LZ4HC.

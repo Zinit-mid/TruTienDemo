@@ -1,0 +1,26 @@
+#[path = "../tests/fixture/mpk.rs"]
+mod mpk;
+
+fn main() -> anyhow::Result<()> {
+    let folder = std::env::args_os().nth(1).unwrap_or_else(|| ".".into());
+    let folder = std::path::Path::new(&folder);
+    std::fs::create_dir_all(folder)?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([32, 128, 210, 255]));
+    game_asset_studio::media::Format::Png.encode(image, &mut png)?;
+    let png = png.into_inner();
+    std::fs::write(folder.join("Mau-Messiah.mpk"), &png)?;
+    let data = b"Mau du lieu tu tao";
+    std::fs::write(folder.join("Mau-Messiah1.mpk"), data)?;
+    std::fs::write(
+        folder.join("Mau-Messiah.mpkinfo"),
+        mpk::index(
+            &[
+                (0x8091aabb00112233, 0, png.len() as u32, 0),
+                (0x123456, 0, data.len() as u32, 2),
+            ],
+            false,
+        ),
+    )?;
+    Ok(())
+}
