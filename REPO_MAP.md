@@ -17,6 +17,7 @@
 | examples/unity_mesh_sample.rs | Gói UnityFS mẫu chứa mesh có đỉnh nhúng và lưu ngoài |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
+| src/source/unity_rig.rs | Tìm renderer của Mesh và khôi phục tên, quan hệ xương |
 | src/source/serialized.rs | Danh mục đối tượng Unity SerializedFile |
 | examples/serialized_sample.rs | Gói UnityFS mẫu với danh mục Mesh, Texture2D và AnimationClip |
 | src/source/unity.rs | Danh mục UnityFS và đọc tệp qua các khối dữ liệu |

@@ -1,0 +1,52 @@
+pub fn renderer(mesh: i64, bones: &[(i32, i64)]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    pointer(&mut bytes, 0, 500); // GameObject
+    bytes.extend([0; 56]); // Renderer prefix through lightmap offsets
+    word(&mut bytes, 1);
+    pointer(&mut bytes, 0, 0); // Material slot
+    bytes.extend([0; 56]); // Batching, probes, sorting and skin flags
+    pointer(&mut bytes, 0, mesh);
+    word(&mut bytes, bones.len() as u32);
+    for &(file, id) in bones {
+        pointer(&mut bytes, file, id);
+    }
+    word(&mut bytes, 0); // Blend shape weights
+    pointer(&mut bytes, 0, 601); // Root Bone
+    bytes.extend([0; 28]); // AABB and dirty flag
+    bytes
+}
+
+pub fn transform(object: i64, parent: i64, children: &[i64]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    pointer(&mut bytes, 0, object);
+    for value in [0f32, 0., 0., 1., 0., 0., 0., 1., 1., 1.] {
+        bytes.extend(value.to_le_bytes());
+    }
+    word(&mut bytes, children.len() as u32);
+    for &child in children {
+        pointer(&mut bytes, 0, child);
+    }
+    pointer(&mut bytes, 0, parent);
+    bytes
+}
+
+pub fn game_object(name: &str, transform: i64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    word(&mut bytes, 1);
+    pointer(&mut bytes, 0, transform);
+    word(&mut bytes, 0); // Layer
+    word(&mut bytes, name.len() as u32);
+    bytes.extend(name.as_bytes());
+    bytes.resize(bytes.len().next_multiple_of(4), 0);
+    bytes.extend([0, 0, 1]); // Tag and active
+    bytes
+}
+
+fn word(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend(value.to_le_bytes());
+}
+
+fn pointer(bytes: &mut Vec<u8>, file: i32, id: i64) {
+    bytes.extend(file.to_le_bytes());
+    bytes.extend(id.to_le_bytes());
+}

@@ -4,6 +4,8 @@ mod serialized;
 mod unity;
 #[path = "../tests/fixture/unity_mesh.rs"]
 mod unity_mesh;
+#[path = "../tests/fixture/unity_rig.rs"]
+mod unity_rig;
 
 fn main() -> anyhow::Result<()> {
     let output = std::env::args_os()
@@ -27,11 +29,33 @@ fn main() -> anyhow::Result<()> {
         },
         None,
     );
+    let renderer = unity_rig::renderer(107, &[(0, 601), (0, 603)]);
+    let root = unity_rig::transform(501, 0, &[602]);
+    let intermediate = unity_rig::transform(502, 601, &[603]);
+    let child = unity_rig::transform(503, 602, &[]);
+    let root_name = unity_rig::game_object("Hips", 601);
+    let intermediate_name = unity_rig::game_object("Helper", 602);
+    let child_name = unity_rig::game_object("Forearm", 603);
+    let owner = unity_rig::game_object("Renderer", 604);
+    let owner_transform = unity_rig::transform(500, 0, &[]);
     let cab = serialized::pack(
         22,
         false,
         false,
-        &[(43, 105, &mesh), (43, 106, &streamed), (43, 107, &skin)],
+        &[
+            (43, 105, &mesh),
+            (43, 106, &streamed),
+            (43, 107, &skin),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 602, &intermediate),
+            (4, 603, &child),
+            (4, 604, &owner_transform),
+            (1, 500, &owner),
+            (1, 501, &root_name),
+            (1, 502, &intermediate_name),
+            (1, 503, &child_name),
+        ],
     );
     std::fs::write(
         output,

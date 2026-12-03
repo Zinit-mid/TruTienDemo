@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.12.0
+
+- Giữ tên xương và quan hệ xương cha gần nhất trong skin khi đọc đủ dữ liệu cảnh từ cùng SerializedFile.
+- Tính lại biến đổi cục bộ từ bind pose. Tiếp tục xuất skin với tên tự động nếu thiếu cây xương phù hợp.
+- Gói Mesh-107 mẫu có các xương Hips và Forearm.
+
 ## 0.11.0
 
 - Xuất GLB giữ inverse bind matrix, chỉ mục xương và trọng số cho Unity Mesh với tối đa bốn ảnh hưởng mỗi đỉnh.

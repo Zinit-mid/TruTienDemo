@@ -1721,3 +1721,151 @@ fn unity_mesh_skin_rejects_bad_bind_matrix_and_out_of_range_joint() -> Result<()
     }
     Ok(())
 }
+
+#[path = "fixture/unity_rig.rs"]
+mod unity_rig_fixture;
+
+#[test]
+fn unity_rig_exports_names_and_nearest_joint_parent_from_scene_references() -> Result<()> {
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, renderer, transform};
+    let temp = tempfile::tempdir()?;
+    let skin = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[602]);
+    let gap = transform(502, 601, &[603]);
+    let child = transform(503, 602, &[]);
+    let root_name = game_object("Hông", 601);
+    let child_name = game_object("Cẳng tay", 603);
+    let cab = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &skin),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 602, &gap),
+            (4, 603, &child),
+            (1, 501, &root_name),
+            (1, 503, &child_name),
+        ],
+    );
+    let loose = temp.path().join("rig.assets");
+    let bundle = temp.path().join("rig.bundle");
+    fs::write(&loose, &cab)?;
+    fs::write(
+        &bundle,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-rig", &cab, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("rig.sqlite3"))?;
+    let (assets, result) = scan(vec![loose, bundle], &db)?;
+    assert_eq!(result.progress.warnings, 0);
+    let meshes = assets
+        .iter()
+        .filter(|mesh| model::is_unity_mesh(mesh))
+        .collect::<Vec<_>>();
+    assert_eq!(meshes.len(), 2);
+    for mesh in meshes {
+        let preview = model::preview(mesh)?;
+        assert_eq!(preview.notice, None);
+        assert_eq!(preview.surface_pose(None, 0.0, true).bones.len(), 1);
+        let output = model::unity_mesh_glb(mesh)?;
+        let gltf = gltf::Gltf::from_slice(&output)?;
+        let skin = gltf.skins().next().unwrap();
+        assert_eq!(skin.name(), Some("Unity Scene Rig"));
+        let joints = skin.joints().collect::<Vec<_>>();
+        assert_eq!(joints.len(), 2);
+        assert_eq!(joints[0].name(), Some("Hông"));
+        assert_eq!(joints[1].name(), Some("Cẳng tay"));
+        assert_eq!(
+            joints[0].children().next().unwrap().index(),
+            joints[1].index()
+        );
+        let global = glam::Mat4::from_cols_array_2d(&joints[0].transform().matrix())
+            * glam::Mat4::from_cols_array_2d(&joints[1].transform().matrix());
+        let inverse = skin
+            .reader(|_| gltf.blob.as_deref())
+            .read_inverse_bind_matrices()
+            .unwrap()
+            .nth(1)
+            .unwrap();
+        assert_eq!(
+            global * glam::Mat4::from_cols_array_2d(&inverse),
+            glam::Mat4::IDENTITY
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Result<()> {
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, renderer, transform};
+    let temp = tempfile::tempdir()?;
+    let skin = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let valid = renderer(107, &[(0, 601), (0, 602)]);
+    let ambiguous = renderer(107, &[(0, 602), (0, 601)]);
+    let external = renderer(107, &[(0, 601), (1, 602)]);
+    let root = transform(501, 0, &[602]);
+    let child = transform(502, 601, &[]);
+    let cyclic = transform(501, 602, &[602]);
+    let root_name = game_object("Hips", 601);
+    let child_name = game_object("Forearm", 602);
+    for (tag, root, renderers) in [
+        (
+            "ambiguous",
+            &root,
+            vec![(137, 701, &valid), (137, 702, &ambiguous)],
+        ),
+        ("external", &root, vec![(137, 701, &external)]),
+        ("cycle", &cyclic, vec![(137, 701, &valid)]),
+    ] {
+        let mut objects: Vec<(i32, i64, &[u8])> = vec![
+            (43, 107, &skin),
+            (4, 601, root),
+            (4, 602, &child),
+            (1, 501, &root_name),
+            (1, 502, &child_name),
+        ];
+        objects.extend(
+            renderers
+                .into_iter()
+                .map(|(class, id, bytes)| (class, id, bytes.as_slice())),
+        );
+        let file = temp.path().join(format!("{tag}.assets"));
+        fs::write(&file, serialized_fixture::pack(22, false, false, &objects))?;
+        let db = catalog::database(&temp.path().join(format!("{tag}.sqlite3")))?;
+        let (assets, result) = scan(vec![file], &db)?;
+        assert_eq!(result.progress.warnings, 0);
+        let mesh = assets
+            .iter()
+            .find(|mesh| model::is_unity_mesh(mesh))
+            .unwrap();
+        let glb = model::unity_mesh_glb(mesh)?;
+        let gltf = gltf::Gltf::from_slice(&glb)?;
+        let skin = gltf.skins().next().unwrap();
+        assert_eq!(skin.name(), Some("Unity Bind Pose"));
+        assert_eq!(skin.joints().count(), 2);
+        assert!(model::preview(mesh)?
+            .notice
+            .as_deref()
+            .unwrap()
+            .contains("bind pose"));
+    }
+    Ok(())
+}

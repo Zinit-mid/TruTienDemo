@@ -13,6 +13,8 @@ use zip::{read::ZipFile, ZipArchive};
 mod pck;
 mod serialized;
 mod unity;
+mod unity_rig;
+pub(crate) use unity_rig::Joint as UnityJoint;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ZIP_RATIO: u64 = 1000;
@@ -754,6 +756,37 @@ pub(crate) fn unity_desktop_revision(asset: &Asset) -> Result<String> {
         SerializedSource::Bundle { entry, size } => {
             let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
             serialized::desktop_revision(bundle.reader(entry.index)?, *size)
+        }
+    }
+}
+
+pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option<Vec<UnityJoint>>> {
+    let Origin::UnityObject(object) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải đối tượng Unity"));
+    };
+    let id = object.path_id;
+    match &object.source {
+        SerializedSource::File { path, size } => {
+            let mut file = open_stamped(path, *size, asset.modified_ns)?;
+            let directory = serialized::Directory::open(&mut file, *size, &|| Ok(()))?;
+            unity_rig::find(directory, id, joint_count, |offset, size| {
+                file.seek(SeekFrom::Start(offset))?;
+                let mut data = vec![0; size as usize];
+                file.read_exact(&mut data)?;
+                Ok(data)
+            })
+        }
+        SerializedSource::Bundle { entry, size } => {
+            let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
+            let directory =
+                serialized::Directory::open(bundle.reader(entry.index)?, *size, &|| Ok(()))?;
+            unity_rig::find(directory, id, joint_count, |offset, size| {
+                let mut data = vec![0; size as usize];
+                bundle
+                    .reader_range(entry.index, offset, size)?
+                    .read_exact(&mut data)?;
+                Ok(data)
+            })
         }
     }
 }

@@ -36,7 +36,7 @@ Mở **Mau-Unity-Mesh.bundle**. Chọn **Mesh-105** để thử đỉnh nhúng h
 
 Bản này hỗ trợ mesh dạng tam giác từ bản build Windows Unity 2020.3–2022.3. Đỉnh có thể nằm trong đối tượng, trong .resS/.resource của cùng gói UnityFS hoặc cạnh tệp .assets rời theo đường dẫn tương đối. GLB giữ vị trí, pháp tuyến, UV0 và các submesh. Khi xuất .unityobj, giữ cả tệp đi kèm nếu muốn dùng lại dữ liệu gốc.
 
-Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin. GLB giữ chỉ số và trọng số xương (tối đa bốn ảnh hưởng mỗi đỉnh), cùng inverse bind matrix. App dựng các điểm xương ở tư thế gắn mesh với tên tự động. Tên và quan hệ cha–con gốc cần thêm dữ liệu cảnh Unity. Mesh nén, skin có số ảnh hưởng biến thiên, animation, blend shape, material và texture gắn trên mesh chưa được chuyển đổi.
+Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin. GLB giữ chỉ số và trọng số xương (tối đa bốn ảnh hưởng mỗi đỉnh), cùng inverse bind matrix. Khi SkinnedMeshRenderer, Transform và GameObject nằm trong cùng SerializedFile, app giữ tên xương và nối từng xương với xương cha gần nhất có trọng số. Các Transform trung gian không thuộc skin được gộp vào biến đổi cục bộ khi xuất GLB. Nếu thiếu dữ liệu cảnh hợp lệ hoặc có nhiều cây xương khác nhau cùng dùng mesh, app dựng xương từ bind pose với tên tự động. Mesh nén, skin có số ảnh hưởng biến thiên, animation, blend shape, material và texture gắn trên mesh chưa được chuyển đổi.
 
 ### Mở gói Godot PCK
 

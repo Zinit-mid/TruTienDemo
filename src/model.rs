@@ -52,7 +52,11 @@ pub fn preview(asset: &Asset) -> Result<Model> {
         let (appearance, warnings) =
             Appearance::read(asset, &gltf.document, &buffers, &scene.material_indices());
         scene.add_warnings(warnings);
-        if is_unity_mesh(asset) && gltf.skins().next().is_some() {
+        if is_unity_mesh(asset)
+            && gltf
+                .skins()
+                .any(|skin| skin.name() == Some("Unity Bind Pose"))
+        {
             scene.add_warnings(vec![
                 "Xương được dựng từ bind pose. Tên và cây xương gốc cần dữ liệu cảnh Unity."
                     .to_owned(),

@@ -1,4 +1,5 @@
 use super::{half, Channel, MeshGlb, Reader, Stream};
+use crate::{catalog::Asset, source};
 use anyhow::{bail, ensure, Result};
 use glam::{Mat4, Vec3};
 use serde_json::{json, Map, Value};
@@ -38,13 +39,8 @@ impl Skin {
             let pose = bind.inverse();
             ensure!(pose.is_finite(), "Không đảo được bind matrix Unity");
             // A glTF node matrix must be decomposable into rotation, scale and translation.
-            let axes =
-                [pose.x_axis, pose.y_axis, pose.z_axis].map(|axis| axis.truncate().try_normalize());
-            let [Some(x), Some(y), Some(z)] = axes else {
-                bail!("Tư thế xương Unity có trục không hợp lệ");
-            };
             ensure!(
-                x.dot(y).abs().max(x.dot(z).abs()).max(y.dot(z).abs()) <= 1e-4,
+                decomposable(&pose),
                 "Tư thế xương Unity có shear, cần cây xương gốc để xuất GLB"
             );
             inverse.push(bind);
@@ -184,24 +180,60 @@ impl Skin {
         Ok(())
     }
 
-    pub(super) fn add_to_document(self, glb: &mut MeshGlb, document: &mut Value) {
+    pub(super) fn add_to_document(self, asset: &Asset, glb: &mut MeshGlb, document: &mut Value) {
         if self.inverse.is_empty() {
             return;
         }
         let first_joint = 2;
         let joints: Vec<_> = (first_joint..first_joint + self.rest.len()).collect();
-        let mut nodes = vec![
-            document["nodes"][0].clone(),
-            json!({"name":"Unity Bind Pose","children":joints}),
-        ];
+        let rig = source::unity_mesh_rig(asset, self.rest.len())
+            .ok()
+            .flatten();
+        let localized = rig.as_ref().and_then(|rig| {
+            let matrices = rig
+                .iter()
+                .enumerate()
+                .map(|(i, joint)| {
+                    joint
+                        .parent
+                        .map_or(self.rest[i], |parent| self.inverse[parent] * self.rest[i])
+                })
+                .collect::<Vec<_>>();
+            matrices.iter().all(decomposable).then_some(matrices)
+        });
+        let resolved = localized.is_some();
+        let skin_name = if resolved {
+            "Unity Scene Rig"
+        } else {
+            "Unity Bind Pose"
+        };
+        let mut nodes = vec![document["nodes"][0].clone(), json!({"name":skin_name})];
         nodes[0]["skin"] = json!(0);
-        nodes.extend(self.rest.into_iter().enumerate().map(|(i, matrix)| {
-            let name = self.hashes.get(i).map_or_else(
-                || format!("Joint_{i}"),
-                |hash| format!("Joint_{i}_{hash:08X}"),
-            );
-            json!({"name":name,"matrix":matrix.to_cols_array()})
-        }));
+        let mut children = vec![Vec::new(); joints.len() + first_joint];
+        for (i, matrix) in self.rest.into_iter().enumerate() {
+            let (name, matrix, parent) = if let (Some(rig), Some(matrices)) = (&rig, &localized) {
+                (
+                    rig[i].name.clone(),
+                    matrices[i],
+                    rig[i].parent.map_or(1, |index| first_joint + index),
+                )
+            } else {
+                let name = self.hashes.get(i).map_or_else(
+                    || format!("Joint_{i}"),
+                    |hash| format!("Joint_{i}_{hash:08X}"),
+                );
+                (name, matrix, 1)
+            };
+            children[parent].push(first_joint + i);
+            nodes.push(json!({"name":name,"matrix":matrix.to_cols_array()}));
+        }
+        for (node, children) in nodes
+            .iter_mut()
+            .zip(children)
+            .filter(|(_, children)| !children.is_empty())
+        {
+            node["children"] = json!(children);
+        }
         let count = self.inverse.len();
         let start = glb.bin.len();
         for value in self
@@ -218,6 +250,16 @@ impl Skin {
         );
         document["nodes"] = json!(nodes);
         document["scenes"][0]["nodes"] = json!([0, 1]);
-        document["skins"] = json!([{"name":"Unity Bind Pose","skeleton":1,"joints":joints,"inverseBindMatrices":inverse}]);
+        document["skins"] =
+            json!([{"name":skin_name,"skeleton":1,"joints":joints,"inverseBindMatrices":inverse}]);
     }
+}
+
+fn decomposable(matrix: &Mat4) -> bool {
+    let axes =
+        [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|axis| axis.truncate().try_normalize());
+    let [Some(x), Some(y), Some(z)] = axes else {
+        return false;
+    };
+    matrix.is_finite() && x.dot(y).abs().max(x.dot(z).abs()).max(y.dot(z).abs()) <= 1e-4
 }

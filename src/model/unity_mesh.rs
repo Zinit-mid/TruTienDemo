@@ -235,6 +235,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         primitives.push(json!({"attributes":attributes,"indices":indices,"mode":4}));
     }
     glb.finish(
+        asset,
         if name.is_empty() { &asset.name } else { name },
         primitives,
         skin,
@@ -295,13 +296,19 @@ impl MeshGlb {
         index
     }
 
-    fn finish(mut self, name: &str, primitives: Vec<Value>, skin: skin::Skin) -> Result<Vec<u8>> {
+    fn finish(
+        mut self,
+        asset: &Asset,
+        name: &str,
+        primitives: Vec<Value>,
+        skin: skin::Skin,
+    ) -> Result<Vec<u8>> {
         let mut data = json!({
             "asset":{"version":"2.0","generator":"Game Asset Studio"},
             "meshes":[{"name":name,"primitives":primitives}],
             "nodes":[{"name":name,"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
         });
-        skin.add_to_document(&mut self, &mut data);
+        skin.add_to_document(asset, &mut self, &mut data);
         data["buffers"] = json!([{"byteLength":self.bin.len()}]);
         data["bufferViews"] = json!(self.views);
         data["accessors"] = json!(self.accessors);
