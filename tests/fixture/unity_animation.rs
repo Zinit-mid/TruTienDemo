@@ -42,7 +42,43 @@ fn word(bytes: &mut Vec<u8>, value: u32) {
     bytes.extend(value.to_le_bytes());
 }
 
-pub fn dense_clip(name: &str, mixed_stream: bool, child_path: &str) -> Vec<u8> {
+pub fn stream_clip(name: &str, child_path: &str, step: bool) -> Vec<u8> {
+    let mut stream = Vec::new();
+    stream_frame(&mut stream, f32::NEG_INFINITY, &[(0, [0., 0., 0., 9.])]);
+    let x = if step { [0.; 4] } else { [-2., 3., 0., 0.] };
+    stream_frame(
+        &mut stream,
+        0.,
+        &[(0, x), (1, [0., 0., 0., 0.25]), (2, [0.; 4])],
+    );
+    stream_frame(&mut stream, 0.5, &[(1, [0., 0., 0., 0.25])]);
+    stream_frame(&mut stream, 1., &[(0, [0., 0., 0., 1.])]);
+    stream_frame(&mut stream, f32::INFINITY, &[]);
+    generic_clip(name, child_path, Some(&stream), 3, !step)
+}
+
+fn stream_frame(bytes: &mut Vec<u8>, time: f32, keys: &[(u32, [f32; 4])]) {
+    bytes.extend(time.to_le_bytes());
+    word(bytes, keys.len() as u32);
+    for (index, coefficients) in keys {
+        word(bytes, *index);
+        for coefficient in coefficients {
+            bytes.extend(coefficient.to_le_bytes());
+        }
+    }
+}
+
+pub fn dense_clip(name: &str, malformed_stream: bool, child_path: &str) -> Vec<u8> {
+    generic_clip(name, child_path, None, u32::from(malformed_stream), true)
+}
+
+fn generic_clip(
+    name: &str,
+    child_path: &str,
+    stream: Option<&[u8]>,
+    stream_width: u32,
+    dense: bool,
+) -> Vec<u8> {
     let mut bytes = Vec::new();
     string(&mut bytes, name);
     bytes.extend([0, 0, 1, 0]); // Generic, uncompressed, high quality
@@ -50,22 +86,29 @@ pub fn dense_clip(name: &str, mixed_stream: bool, child_path: &str) -> Vec<u8> {
     bytes.extend(2.0f32.to_le_bytes());
     bytes.extend([0; 28]); // Wrap mode and bounds
     let mut muscle = vec![0; 372]; // Empty HumanPose arrays and root motion transforms
-    word(&mut muscle, 0);
-    word(&mut muscle, u32::from(mixed_stream)); // Streamed curve counts
-    word(&mut muscle, 3); // Frames
-    word(&mut muscle, 7); // Position and quaternion
-    muscle.extend(2.0f32.to_le_bytes());
-    muscle.extend(0.25f32.to_le_bytes());
-    word(&mut muscle, 21);
-    let h = std::f32::consts::FRAC_1_SQRT_2;
-    for frame in [
-        [0., 0., 0., 0., 0., 0., 1.],
-        [0.3, 0., 0., 0., 0., h, h],
-        [1., 0., 0., 0., 0., -1., 0.],
-    ] {
-        for sample in frame {
-            muscle.extend(sample.to_le_bytes());
+    let stream_data = stream.unwrap_or_default();
+    word(&mut muscle, (stream_data.len() / 4) as u32);
+    muscle.extend(stream_data);
+    word(&mut muscle, stream_width);
+    if dense {
+        word(&mut muscle, 3); // Frames
+        let stride = if stream.is_some() { 4 } else { 7 };
+        word(&mut muscle, stride);
+        muscle.extend(2.0f32.to_le_bytes());
+        muscle.extend(0.25f32.to_le_bytes());
+        word(&mut muscle, 3 * stride);
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        for frame in [
+            [0., 0., 0., 0., 0., 0., 1.],
+            [0.3, 0., 0., 0., 0., h, h],
+            [1., 0., 0., 0., 0., -1., 0.],
+        ] {
+            for &sample in &frame[7 - stride as usize..] {
+                muscle.extend(sample.to_le_bytes());
+            }
         }
+    } else {
+        muscle.extend([0; 20]); // Empty DenseClip
     }
     word(&mut muscle, 3); // Constant scale
     for sample in [1.25f32, 1., 1.] {
@@ -76,8 +119,13 @@ pub fn dense_clip(name: &str, mixed_stream: bool, child_path: &str) -> Vec<u8> {
     muscle.extend([0; 40]); // Remaining timing, empty arrays and flags
     word(&mut bytes, muscle.len() as u32);
     bytes.extend(muscle);
-    word(&mut bytes, 3);
-    for (path, attribute) in [("Hips", 1), (child_path, 2), (child_path, 3)] {
+    let mut bindings = vec![("Hips", 1)];
+    if dense {
+        bindings.push((child_path, 2));
+    }
+    bindings.push((child_path, 3));
+    word(&mut bytes, bindings.len() as u32);
+    for (path, attribute) in bindings {
         word(&mut bytes, crc32fast::hash(path.as_bytes()));
         word(&mut bytes, attribute);
         bytes.extend([0; 12]); // Script pointer

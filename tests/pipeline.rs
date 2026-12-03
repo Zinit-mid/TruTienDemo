@@ -2032,7 +2032,7 @@ fn unity_dense_animation_exports_linear_samples_and_constant_tracks() -> Result<
     let hip_name = game_object("Hips", 601);
     let forearm_name = game_object("Forearm", 603);
     let good = dense_clip("ReachDense", false, "Hips/Forearm");
-    let mixed = dense_clip("Unsupported stream", true, "Hips/Forearm");
+    let mixed = dense_clip("Missing stream data", true, "Hips/Forearm");
     let missing = dense_clip("Unknown bone", false, "Hips/Hidden");
     let wrong_records = &good[..good.len() - 50];
     let file = serialized_fixture::pack(
@@ -2117,5 +2117,134 @@ fn unity_dense_animation_exports_linear_samples_and_constant_tracks() -> Result<
         .find(|a| a.name == "AnimationClip-802.unityobj")
         .unwrap();
     assert_eq!(source::bytes(unsupported, 8192)?, mixed);
+    Ok(())
+}
+
+#[test]
+fn unity_streamed_animation_preserves_cubic_and_step_across_generic_clips() -> Result<()> {
+    use gltf::animation::{util::ReadOutputs, Interpolation};
+    use unity_animation_fixture::stream_clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    let child = positioned(503, 601, &[], [1., 1.5, 0.]);
+    let hip_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let cubic = stream_clip("ReachStream", "Hips/Forearm", false);
+    let step = stream_clip("StepStream", "Hips/Forearm", true);
+    let mut corrupt = cubic.clone();
+    let sentinel = corrupt
+        .windows(4)
+        .position(|word| word == f32::NEG_INFINITY.to_le_bytes())
+        .unwrap();
+    // Replace a scalar index in the first real frame with an out-of-range index.
+    corrupt[sentinel + 36..sentinel + 40].copy_from_slice(&7u32.to_le_bytes());
+    let file = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &child),
+            (1, 501, &hip_name),
+            (1, 503, &forearm_name),
+            (74, 801, &cubic),
+            (74, 802, &step),
+            (74, 803, &corrupt),
+        ],
+    );
+    let path = temp.path().join("stream.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Stream", &file, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("stream.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let output = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: output.clone(),
+            assets: vec![mesh.clone()],
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let manifest = read_json(&output.join("manifest.json"))?;
+    let gltf = gltf::Gltf::open(output.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+    assert_eq!(gltf.animations().len(), 2);
+    for animation in gltf.animations() {
+        let cubic = animation.name() == Some("ReachStream");
+        assert_eq!(animation.channels().count(), if cubic { 3 } else { 2 });
+        for channel in animation.channels() {
+            let reader = channel.reader(|_| gltf.blob.as_deref());
+            let times = reader.read_inputs().unwrap().collect::<Vec<_>>();
+            match reader.read_outputs().unwrap() {
+                ReadOutputs::Translations(values) => {
+                    assert_eq!(times, [0., 0.5, 1.]);
+                    if cubic {
+                        assert_eq!(
+                            channel.sampler().interpolation(),
+                            Interpolation::CubicSpline
+                        );
+                        let values = values.collect::<Vec<_>>();
+                        assert_eq!(
+                            values[3..6],
+                            [[-1.5, 0., 0.], [-0.5, 0.25, 0.], [-1.5, 0., 0.]]
+                        );
+                    } else {
+                        assert_eq!(channel.sampler().interpolation(), Interpolation::Step);
+                        assert_eq!(
+                            values.collect::<Vec<_>>(),
+                            [[0., 0.25, 0.], [0., 0.25, 0.], [-1., 0.25, 0.]]
+                        );
+                    }
+                }
+                ReadOutputs::Rotations(_) => {
+                    assert!(cubic);
+                    assert_eq!(times, [0.25, 0.75, 1.25]);
+                    assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
+                }
+                ReadOutputs::Scales(values) => {
+                    assert_eq!(times, [0., if cubic { 1.25 } else { 1. }]);
+                    assert_eq!(values.collect::<Vec<_>>(), [[1.25, 1., 1.]; 2]);
+                }
+                _ => panic!("Kênh StreamedClip không hợp lệ"),
+            }
+        }
+    }
+    let preview = model::preview(mesh)?;
+    let sample = |clip, time| preview.pose(Some(clip), time, true).bones[0][0][0];
+    assert!(preview.clips().iter().all(|clip| clip.playable));
+    assert!(
+        ((sample(0, 0.25) - sample(0, 0.)) / (sample(0, 1.) - sample(0, 0.)) - 0.15625).abs()
+            < 1e-5
+    );
+    assert_eq!(sample(1, 0.99), sample(1, 0.));
+    assert_ne!(sample(1, 1.), sample(1, 0.));
+    let original = assets
+        .iter()
+        .find(|asset| asset.name == "AnimationClip-803.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(original, 8192)?, corrupt);
     Ok(())
 }

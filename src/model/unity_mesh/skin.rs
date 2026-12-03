@@ -316,6 +316,10 @@ fn add_animations(
                     samples.into_iter().flatten().for_each(&mut write);
                     ("CUBICSPLINE", 3 * count)
                 }
+                source::UnitySamples::Step(samples) => {
+                    samples.into_iter().for_each(&mut write);
+                    ("STEP", count)
+                }
                 source::UnitySamples::Linear(samples) => {
                     samples.into_iter().for_each(&mut write);
                     ("LINEAR", count)

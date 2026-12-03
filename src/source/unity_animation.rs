@@ -1,6 +1,8 @@
 use anyhow::{bail, ensure, Context, Result};
 use glam::Quat;
 
+mod streamed;
+
 pub(crate) struct Clip {
     pub name: String,
     pub tracks: Vec<Track>,
@@ -21,6 +23,7 @@ pub(crate) enum Target {
 pub(crate) enum Samples {
     Cubic(Vec<[[f32; 4]; 3]>),
     Linear(Vec<[f32; 4]>),
+    Step(Vec<[f32; 4]>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,7 +75,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     if flags[0] == 0 {
         return Ok(Clip {
             name,
-            tracks: r.dense()?,
+            tracks: r.generic()?,
         });
     }
     let mut tracks = Vec::new();
@@ -100,7 +103,7 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn dense(&mut self) -> Result<Vec<Track>> {
+    fn generic(&mut self) -> Result<Vec<Track>> {
         // The seven explicit curve arrays must be empty in this sampled layout.
         for _ in 0..7 {
             ensure!(
@@ -122,17 +125,20 @@ impl<'a> Reader<'a> {
         self.skip_array(4)?;
         self.skip_array(12)?;
         self.take(172)?;
-        ensure!(
-            self.u32()? == 0 && self.u32()? == 0,
-            "StreamedClip chưa hỗ trợ"
-        );
+        let words = self.count(self.bytes.len() / 4)?;
+        let stream_bytes = self.take(words * 4)?;
+        // Unity 2022 stores the continuous and discrete counts as adjacent u16.
+        let stream_width = self
+            .count(4096)
+            .context("Số kênh StreamedClip không hợp lệ hoặc có kênh discrete")?;
+        let stream = streamed::Curves::read(stream_bytes, stream_width)?;
 
         let frames = self.count(65_536)?;
         let stride = self.count(4096)?;
         let rate = self.float()?;
         let begin = self.float()?;
         ensure!(
-            frames >= 2 && stride > 0 && rate > 0.0 && begin >= 0.0,
+            stride == 0 || (frames >= 2 && rate > 0.0 && begin >= 0.0),
             "Thông số DenseClip không hợp lệ"
         );
         let elements = self.count(262_144)?;
@@ -149,13 +155,19 @@ impl<'a> Reader<'a> {
         ensure!(flags[0] == 0, "AnimationClip có mirror chưa hỗ trợ");
         let mut tracks = Vec::new();
         let bindings = self.count(1024)?;
-        let times = (0..frames)
+        let times = (0..if stride == 0 { 0 } else { frames })
             .map(|i| begin + i as f32 / rate)
             .collect::<Vec<_>>();
         ensure!(
-            times.last().is_some_and(|v| v.is_finite()) && times.windows(2).all(|t| t[0] < t[1]),
+            times.last().is_none_or(|v| v.is_finite()) && times.windows(2).all(|t| t[0] < t[1]),
             "Mốc thời gian DenseClip không hợp lệ"
         );
+        let mut span = stream.span();
+        if let (Some(&first), Some(&last)) = (times.first(), times.last()) {
+            span = Some(span.map_or([first, last], |[a, b]| [a.min(first), b.max(last)]));
+        }
+        let [first, last] = span.context("AnimationClip Generic thiếu mốc thời gian")?;
+        let dense_end = stream_width + stride;
         let mut channel = 0;
         let mut key_budget: usize = 65_536;
         for _ in 0..bindings {
@@ -164,54 +176,60 @@ impl<'a> Reader<'a> {
                 1 => Property::Translation,
                 2 => Property::Rotation,
                 3 => Property::Scale,
-                _ => bail!("DenseClip có binding ngoài vị trí, quaternion, tỷ lệ"),
+                _ => bail!("AnimationClip Generic có binding ngoài vị trí, quaternion, tỷ lệ"),
             };
             let script = self.take(12)?;
             let class = self.u32()?;
             let flags = self.take(4)?;
             ensure!(
                 hash != 0 && class == 4 && script == [0; 12] && flags[..2] == [0; 2],
-                "DenseClip có binding ngoài Transform"
+                "AnimationClip Generic có binding ngoài Transform"
             );
             let width = property.dimensions();
             let end = channel + width;
-            let (timestamps, values) = if end <= stride {
+            let (timestamps, samples) = if end <= stream_width {
+                stream.track(channel, end, property, key_budget)?
+            } else if channel >= stream_width && end <= dense_end {
                 let mut previous: Option<Quat> = None;
                 let values = (0..frames)
                     .map(|frame| {
-                        let start = (frame * stride + channel) * 4;
+                        let start = (frame * stride + channel - stream_width) * 4;
                         dense_value(property, &dense[start..start + width * 4], &mut previous)
                     })
                     .collect::<Result<Vec<_>>>()?;
-                (times.clone(), values)
+                (times.clone(), Samples::Linear(values))
             } else {
                 ensure!(
-                    channel >= stride && end <= stride + constant_size,
-                    "Ranh giới DenseClip và ConstantClip không hợp lệ"
+                    channel >= dense_end && end <= dense_end + constant_size,
+                    "Ranh giới StreamedClip, DenseClip và ConstantClip không hợp lệ"
                 );
-                let start = (channel - stride) * 4;
+                let start = (channel - dense_end) * 4;
                 let value = dense_value(property, &constants[start..start + width * 4], &mut None)?;
-                (vec![times[0], times[frames - 1]], vec![value; 2])
+                if first == last {
+                    (vec![first], Samples::Linear(vec![value]))
+                } else {
+                    (vec![first, last], Samples::Linear(vec![value; 2]))
+                }
             };
             key_budget = key_budget
                 .checked_sub(timestamps.len())
-                .context("DenseClip vượt giới hạn keyframe")?;
+                .context("AnimationClip Generic vượt giới hạn keyframe")?;
             tracks.push(Track {
                 path: Target::Hash(hash),
                 property,
                 times: timestamps,
-                samples: Samples::Linear(values),
+                samples,
             });
             channel = end;
         }
         ensure!(
-            channel == stride + constant_size && self.u32()? == 0,
-            "Số binding DenseClip không khớp hoặc có tham chiếu đối tượng"
+            channel == dense_end + constant_size && self.u32()? == 0,
+            "Số binding Generic không khớp hoặc có tham chiếu đối tượng"
         );
         let flags = self.take(4)?;
         ensure!(
             flags[..2] == [0; 2],
-            "DenseClip có root motion riêng hoặc curve thuộc tính"
+            "AnimationClip Generic có root motion riêng hoặc curve thuộc tính"
         );
         Ok(tracks)
     }

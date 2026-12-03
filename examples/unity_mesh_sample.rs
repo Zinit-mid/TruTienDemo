@@ -40,6 +40,7 @@ fn main() -> anyhow::Result<()> {
     let intermediate_name = unity_rig::game_object("Helper", 602);
     let child_name = unity_rig::game_object("Forearm", 603);
     let dense = unity_animation::dense_clip("ReachDense", false, "Hips/Helper/Forearm");
+    let stream = unity_animation::stream_clip("ReachStream", "Hips/Helper/Forearm", false);
     let owner = unity_rig::game_object("Renderer", 604);
     let owner_transform = unity_rig::transform(500, 0, &[]);
     let cab = serialized::pack(
@@ -53,6 +54,7 @@ fn main() -> anyhow::Result<()> {
             (137, 701, &renderer),
             (74, 801, &clip),
             (74, 802, &dense),
+            (74, 803, &stream),
             (4, 601, &root),
             (4, 602, &intermediate),
             (4, 603, &child),

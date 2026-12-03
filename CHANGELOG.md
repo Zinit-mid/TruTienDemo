@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.15.0
+
+- Phát và xuất GLB cho Unity Generic StreamedClip có khóa thưa, nội suy cubic hoặc STEP.
+- Đọc clip chứa đồng thời kênh StreamedClip, DenseClip và ConstantClip. Gói Mesh-107 mẫu có clip ReachStream.
+
 ## 0.14.0
 
 - Thêm phát và xuất GLB cho clip Unity Generic có DenseClip và kênh ConstantClip.
