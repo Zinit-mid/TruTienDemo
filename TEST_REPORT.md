@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 35 bài kiểm thử tích hợp đã qua.
 - Fixture xuất hỗn hợp xác nhận CTEX chuyển sang PNG giữ RGBA, Unity Mesh chuyển sang GLB mở được, PNG và JSON gốc giữ nguyên byte.
 - CTEX lỗi giữ byte nguồn và ghi lý do trong manifest cùng nhật ký. Xuất lại cùng tác vụ thành công. Mã SHA-256 của tệp chuyển đổi không được ghi thay mã của nguồn.
-- Chưa thử với game thực tế của người dùng.
+- Giao diện Linux/Xvfb hiển thị và lưu lựa chọn Tự động. Luồng ghi tệp được kiểm tra bằng tác vụ xuất tích hợp.
+- GitHub Actions Windows x64 đã qua format, Clippy, 35 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47141825745).
+- Chưa thử giao diện trực tiếp trên Windows hoặc với game thực tế của người dùng.
 
 ## Kết quả v0.18.3
 
