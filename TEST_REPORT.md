@@ -3,7 +3,8 @@
 - Linux x86_64. Format, Clippy và 30 bài kiểm thử tích hợp đã qua.
 - Kiểm tra StreamedClip có mốc khác nhau giữa các thành phần, bỏ frame mốc đầu/cuối, giữ tiếp tuyến cubic và bước nhảy STEP. DenseClip dùng đúng chỉ số kênh sau StreamedClip. ConstantClip có mặt trong suốt khoảng thời gian của clip. Khi chỉ số kênh sai, app bỏ clip và vẫn đọc được byte nguồn.
 - UnityPy 1.25.4 đọc ba kênh Streamed, bốn kênh Dense và ba kênh Constant từ gói mẫu. Godot 4.7.2 nhập cả ba clip trong GLB. Tại 0,5 giây, ReachStream dịch Hips đến (−0,5, 0,25, 0), xoay Forearm −45° theo Z và giữ tỷ lệ X 1,25. Tại 0,25 giây, dịch −0,15625 theo X.
-- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+- Build chéo Windows x64 thành công. GitHub Actions trên Windows x64 đã qua format, Clippy, 30 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47087557755).
+- Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.14.0
 
