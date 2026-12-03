@@ -1164,7 +1164,7 @@ impl Studio {
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
-                        ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Tệp SerializedFile được lưu nguyên bản."),
+                        ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Liệt kê Mesh, Texture2D, AnimationClip và lưu dữ liệu gốc của từng đối tượng SerializedFile."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
@@ -1240,7 +1240,7 @@ fn section(ui: &mut egui::Ui, label: &str) {
 
 fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
     match (asset.group, asset.format.as_str()) {
-        (Group::Image, _) => {
+        (Group::Image, _) if !matches!(asset.origin, catalog::Origin::UnityObject(_)) => {
             let original = media::decode(asset)?;
             let size = [original.width(), original.height()];
             let gpu_downscaled = size[0] > 2048 || size[1] > 2048;

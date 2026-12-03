@@ -1,4 +1,13 @@
-# Kiểm thử v0.6.0
+# Kiểm thử v0.7.0
+
+- Linux x86_64. Format, Clippy và 17 bài kiểm thử tích hợp đã qua.
+- Fixture SerializedFile format 17–22 kiểm tra big/little endian, TypeTree bật/tắt, Path ID âm và 64 bit, Class ID không quen thuộc, đối tượng rỗng và bảng MonoBehaviour. Đọc từ tệp rời và UnityFS LZ4, xuất từng đối tượng qua nhiều khối, mở lại thư viện và phát hiện nguồn đã thay đổi.
+- Với Path ID trùng, chỉ mục kiểu sai hoặc offset vượt tệp, app giữ được tệp cha nguyên bản và tiếp tục quét mục hợp lệ của gói.
+- UnityPy 1.25.4 đọc đúng ba loại đối tượng và Path ID từ gói mẫu. App đọc gói được UnityPy đóng gói lại bằng LZ4 và xuất cả ba đối tượng giống từng byte.
+- Giao diện Linux/Xvfb hiển thị UnityFS, tệp SerializedFile và cả ba đối tượng trong danh sách.
+- Build chéo Windows x64 tạo EXE PE32+ (GUI). Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.6.0
 
 - Linux x86_64. Format, Clippy và 15 bài kiểm thử tích hợp đã qua.
 - Mẫu tự tạo xác minh UnityFS format 6, 7 và 8, danh mục đầu/cuối gói, căn lề, khối nén LZ4 xen khối thô, tệp bắc qua nhiều khối, tên tiếng Việt, tệp rỗng và SerializedFile nguyên bản. PNG giữ alpha. GLB có bốn clip và glTF đọc buffer cùng texture rời trong gói.

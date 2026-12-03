@@ -3,5 +3,5 @@
 - Repo bắt đầu từ nhánh main đã dọn bản demo Python, dùng cùng địa chỉ GitHub cho Game Asset Studio.
 - Giai đoạn 0 hoàn tất cho phạm vi ZIP, ảnh và glTF. Dùng SQLite nhúng, eframe desktop, bộ kiểm thử tạo fixture trong thư mục tạm và Cargo.lock.
 - Giai đoạn 1 triển khai giao diện, quét / xem / xuất thực tế, sprites, tác vụ nền, nhật ký, SHA-256, phân loại và sao lưu.
-- Giai đoạn 2 đã phát clip xương glTF/GLB trên khung lưới và bề mặt có texture màu gốc. GLB gốc giữ đầy đủ dữ liệu khi xuất. Adapter engine đầu tiên đọc Godot PCK. Đã xem và xuất ảnh từ CTEX với các kiểu phổ biến. Đã đọc danh mục và xuất tệp bên trong UnityFS không nén hoặc nén LZ4. Tiếp theo khảo sát metadata Unity SerializedFile.
+- Giai đoạn 2 đã phát clip xương glTF/GLB trên khung lưới và bề mặt có texture màu gốc. GLB gốc giữ đầy đủ dữ liệu khi xuất. Adapter engine đầu tiên đọc Godot PCK. Đã xem và xuất ảnh từ CTEX với các kiểu phổ biến. Đã đọc danh mục và xuất tệp bên trong UnityFS không nén hoặc nén LZ4. Đã lập chỉ mục và xuất byte từng đối tượng Unity SerializedFile. Tiếp theo khảo sát giải mã Texture2D.
 - Giai đoạn 3–5 còn nằm trong [phạm vi tiếp theo](FEATURES.md). Trạng thái nghiệm thu nằm ở [TEST_REPORT.md](TEST_REPORT.md).

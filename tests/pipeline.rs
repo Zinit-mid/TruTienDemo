@@ -818,6 +818,7 @@ fn unityfs_lists_previews_and_exports_original_virtual_files() -> Result<()> {
         let image = fs::read(image_path)?;
         let rig = rig_fixture::glb(true);
         let bundle = temp.path().join("Mẫu");
+        let serialized_data = serialized_fixture::pack(22, false, false, &[]);
         let original = unity_fixture::pack(
             version,
             engine,
@@ -825,7 +826,7 @@ fn unityfs_lists_previews_and_exports_original_virtual_files() -> Result<()> {
             &[
                 ("ảnh/màu.png", &image, 0),
                 ("model/rig.glb", &rig, 0),
-                ("CAB-test", b"serialized fixture", 4),
+                ("CAB-test", &serialized_data, 4),
                 ("empty.dat", b"", 0),
             ],
         );
@@ -850,7 +851,7 @@ fn unityfs_lists_previews_and_exports_original_virtual_files() -> Result<()> {
             .iter()
             .find(|a| a.format == "UNITY SERIALIZED")
             .unwrap();
-        assert_eq!(source::bytes(serialized, 100)?, b"serialized fixture");
+        assert_eq!(source::bytes(serialized, 1024)?, serialized_data);
         let empty = assets.iter().find(|a| a.name == "empty.dat").unwrap();
         assert!(source::bytes(empty, 1)?.is_empty());
         let target = jobs::output_dir(temp.path())?;
@@ -931,5 +932,150 @@ fn unityfs_reports_unsupported_and_unsafe_data_without_stopping_scan() -> Result
     assert!(assets
         .iter()
         .any(|a| a.name == "lzma.bundle" && a.detail.as_deref().unwrap().contains("LZMA")));
+    Ok(())
+}
+
+#[path = "fixture/serialized.rs"]
+mod serialized_fixture;
+
+#[test]
+fn serialized_unity_objects_are_indexed_and_exported_without_decoding() -> Result<()> {
+    for (version, big, tree) in [
+        (17, false, false),
+        (18, true, true),
+        (19, false, true),
+        (20, true, false),
+        (21, false, true),
+        (22, true, false),
+        (22, false, true),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let mesh = vec![71_u8; 510];
+        let texture = vec![33_u8; 251];
+        let clip = b"animation fixture";
+        let objects: &[(i32, i64, &[u8])] = &[
+            (43, -15, &mesh),
+            (28, 8_000_000_012, &texture),
+            (74, 19, clip),
+            (1999, 20, b""),
+            (114, 21, b"mono"),
+        ];
+        let container = serialized_fixture::pack(version, big, tree, objects);
+        let loose = temp.path().join("CAB-no-extension");
+        fs::write(&loose, &container)?;
+        let bundle = temp.path().join("object.bundle");
+        fs::write(
+            &bundle,
+            unity_fixture::pack(7, "2022.3.20f1", 0x283, &[("dir/CAB-inner", &container, 4)]),
+        )?;
+        let db_path = temp.path().join("test.sqlite3");
+        let db = catalog::database(&db_path)?;
+        let (_, summary) = scan(vec![loose.clone(), bundle.clone()], &db)?;
+        assert_eq!(summary.progress.warnings, 0);
+        drop(db);
+        let db = catalog::database(&db_path)?;
+        let assets = catalog::assets(&db)?;
+        assert_eq!(assets.len(), 13);
+        let mut ids = std::collections::HashSet::new();
+        for asset in &assets {
+            let Origin::UnityObject(object) = &asset.origin else {
+                continue;
+            };
+            let &(class, _, want) = objects
+                .iter()
+                .find(|(_, id, _)| *id == object.path_id)
+                .unwrap();
+            assert_eq!(object.class_id, class);
+            assert_eq!(source::bytes(asset, 1024)?, want);
+            assert!(ids.insert(&asset.id));
+            assert!(asset
+                .origin
+                .display()
+                .ends_with(&format!("Path ID {}", object.path_id)));
+        }
+        assert_eq!(ids.len(), 10);
+        let texture = assets
+            .iter()
+            .find(|a| {
+                a.format == "UNITY TEXTURE2D"
+                    && a.origin.source_path() == bundle.canonicalize().unwrap()
+            })
+            .unwrap();
+        assert_eq!(texture.group, Group::Image);
+        assert!(assets
+            .iter()
+            .any(|a| a.format == "UNITY ANIMATIONCLIP" && a.group == Group::Animation));
+        let target = jobs::output_dir(temp.path())?;
+        jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![texture.clone()],
+                format: Format::Png,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        let report = read_json(&target.join("manifest.json"))?;
+        let item = &report["assets"][0];
+        assert_eq!(item["format"], "UNITY TEXTURE2D");
+        let output = item["path"].as_str().unwrap();
+        assert!(output.ends_with(".unityobj"));
+        assert_eq!(fs::read(target.join(output))?, objects[1].2);
+        assert_eq!(fs::read(&loose)?, container);
+        fs::write(&bundle, b"changed")?;
+        assert!(source::bytes(texture, 1024).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_serialized_objects_leave_parent_and_unrelated_entries_readable() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let broken = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[(43, 12, b"first"), (74, 12, b"duplicate")],
+    );
+    let mut out_of_bounds = serialized_fixture::pack(22, false, false, &[(43, 13, b"payload")]);
+    let offset_field = 48 + 56;
+    out_of_bounds[offset_field..offset_field + 8].copy_from_slice(&i64::MAX.to_le_bytes());
+    let mut invalid_type = serialized_fixture::pack(22, false, false, &[(43, 14, b"payload")]);
+    invalid_type[offset_field + 12..offset_field + 16].copy_from_slice(&4i32.to_le_bytes());
+    let bundle = temp.path().join("bad.bundle");
+    fs::write(
+        &bundle,
+        unity_fixture::pack(
+            7,
+            "2022.3.20f1",
+            0x203,
+            &[
+                ("CAB-dup", &broken, 4),
+                ("CAB-range", &out_of_bounds, 4),
+                ("CAB-type", &invalid_type, 4),
+                ("notes.txt", b"safe", 0),
+            ],
+        ),
+    )?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, result) = scan(vec![bundle], &db)?;
+    assert_eq!(result.progress.warnings, 3);
+    assert_eq!(assets.len(), 5);
+    for (name, notice, original) in [
+        ("CAB-dup", "Path ID Unity trùng", broken),
+        ("CAB-range", "vượt vùng dữ liệu", out_of_bounds),
+        ("CAB-type", "kiểu Unity vượt danh mục", invalid_type),
+    ] {
+        let asset = assets.iter().find(|a| a.name == name).unwrap();
+        assert!(
+            asset.detail.as_deref().unwrap().contains(notice),
+            "{:?}",
+            asset.detail
+        );
+        assert_eq!(source::bytes(asset, 1024)?, original);
+    }
+    let notes = assets.iter().find(|a| a.name == "notes.txt").unwrap();
+    assert_eq!(source::bytes(notes, 10)?, b"safe");
     Ok(())
 }

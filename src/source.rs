@@ -1,4 +1,6 @@
-use crate::catalog::{Asset, Group, Origin, PckOrigin, UnityOrigin};
+use crate::catalog::{
+    Asset, Group, Origin, PckOrigin, SerializedSource, UnityObjectOrigin, UnityOrigin,
+};
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -9,6 +11,7 @@ use walkdir::WalkDir;
 use zip::{read::ZipFile, ZipArchive};
 
 mod pck;
+mod serialized;
 mod unity;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
@@ -169,6 +172,17 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
             name,
             ..
         } => format!("zip:{}:{index}:{name}", archive.display()),
+        Origin::UnityObject(object) => match &object.source {
+            SerializedSource::File { path, .. } => {
+                format!("unity-object:file:{}:{}", path.display(), object.path_id)
+            }
+            SerializedSource::Bundle { entry, .. } => format!(
+                "unity-object:bundle:{}:{}:{}",
+                entry.archive.display(),
+                entry.path,
+                object.path_id
+            ),
+        },
         Origin::Unity(entry) => format!("unity:{}:{}", entry.archive.display(), entry.path),
         Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
     };
@@ -415,7 +429,7 @@ fn scan_unity(
     let mut seen = HashSet::new();
     for index in 0..bundle.entries.len() {
         check()?;
-        let result = (|| -> Result<Asset> {
+        let result = (|| -> Result<(Asset, bool)> {
             let entry = &bundle.entries[index];
             ensure!(
                 unity::safe_path(&entry.path),
@@ -442,24 +456,97 @@ fn scan_unity(
             };
             let mut asset = identified(origin, &name, size, &head);
             asset.modified_ns = stamp;
-            if serialized {
-                asset.group = Group::Data;
-                asset.format = "UNITY SERIALIZED".to_owned();
-                asset.detail = Some(
-                    "Tệp Unity SerializedFile. Xuất nguyên tệp. Chưa đọc đối tượng bên trong."
-                        .to_owned(),
-                );
-            }
-            Ok(asset)
+            Ok((asset, serialized))
         })();
         match result {
-            Ok(asset) => emit(ScanItem::Asset(asset))?,
+            Ok((asset, true)) => {
+                let Origin::Unity(entry) = &asset.origin else {
+                    unreachable!()
+                };
+                let origin = SerializedSource::Bundle {
+                    entry: (**entry).clone(),
+                    size: asset.size,
+                };
+                let directory =
+                    serialized::Directory::open(bundle.reader(index)?, asset.size, check);
+                emit_serialized(asset, origin, directory, emit, check)?;
+            }
+            Ok((asset, false)) => emit(ScanItem::Asset(asset))?,
             Err(error) => emit(ScanItem::Warning(format!(
                 "{} · mục {}: {error:#}",
                 path.display(),
                 index + 1
             )))?,
         }
+    }
+    Ok(())
+}
+
+fn emit_serialized(
+    mut asset: Asset,
+    source: SerializedSource,
+    directory: Result<serialized::Directory>,
+    emit: &mut impl FnMut(ScanItem) -> Result<()>,
+    check: &impl Fn() -> Result<()>,
+) -> Result<()> {
+    asset.group = Group::Data;
+    asset.format = "UNITY SERIALIZED".to_owned();
+    let directory = match directory {
+        Ok(directory) => directory,
+        Err(error) => {
+            check()?;
+            let warning = format!("{}: {error:#}", asset.origin.display());
+            asset.detail = Some(format!(
+                "Không đọc được danh mục đối tượng Unity: {error:#}. Có thể lưu nguyên tệp."
+            ));
+            emit(ScanItem::Asset(asset))?;
+            return emit(ScanItem::Warning(warning));
+        }
+    };
+    asset.detail = Some(format!(
+        "Unity {} · SerializedFile format {} · nền tảng {} · {} đối tượng",
+        if directory.engine.is_empty() {
+            "không rõ phiên bản"
+        } else {
+            &directory.engine
+        },
+        directory.version,
+        directory.platform,
+        directory.objects.len()
+    ));
+    let stamp = asset.modified_ns;
+    emit(ScanItem::Asset(asset))?;
+    for object in directory.objects {
+        check()?;
+        let (kind, group) = match object.class_id {
+            1 => ("GameObject", Group::Data),
+            21 => ("Material", Group::Data),
+            28 => ("Texture2D", Group::Image),
+            43 => ("Mesh", Group::Model),
+            48 => ("Shader", Group::Data),
+            74 => ("AnimationClip", Group::Animation),
+            83 => ("AudioClip", Group::Audio),
+            95 => ("Animator", Group::Animation),
+            114 => ("MonoBehaviour", Group::Data),
+            213 => ("Sprite", Group::Image),
+            _ => ("Object", Group::Data),
+        };
+        let origin = Origin::UnityObject(Box::new(UnityObjectOrigin {
+            source: source.clone(),
+            path_id: object.path_id,
+            class_id: object.class_id,
+            offset: object.offset,
+        }));
+        let name = format!("{kind}-{}.unityobj", object.path_id);
+        let mut asset = identified(origin, &name, object.size, &[]);
+        asset.group = group;
+        asset.format = format!("UNITY {}", kind.to_ascii_uppercase());
+        asset.modified_ns = stamp;
+        asset.detail = Some(format!(
+            "{kind} · Class ID {} · Path ID {} · Xuất dữ liệu nhị phân gốc của đối tượng",
+            object.class_id, object.path_id
+        ));
+        emit(ScanItem::Asset(asset))?;
     }
     Ok(())
 }
@@ -494,6 +581,12 @@ fn inspect(path: &Path) -> Result<Asset> {
     let head = prefix(&mut file)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut asset = identified(Origin::File(path.to_owned()), &name, size, &head);
+    if serialized::recognizable(&head, size)
+        || (asset.group == Group::Unknown && suffix(&name) == "assets")
+    {
+        asset.group = Group::Data;
+        asset.format = "UNITY SERIALIZED".to_owned();
+    }
     asset.modified_ns = modified_ns(&metadata);
     Ok(asset)
 }
@@ -539,6 +632,15 @@ pub fn scan(
                 }
                 Ok(asset) if asset.group == Group::Archive && asset.format == "UNITYFS" => {
                     scan_unity(item.path(), asset, &mut emit, &check)?;
+                }
+                Ok(asset) if asset.format == "UNITY SERIALIZED" => {
+                    let origin = SerializedSource::File {
+                        path: item.path().to_owned(),
+                        size: asset.size,
+                    };
+                    let directory = open_stamped(item.path(), asset.size, asset.modified_ns)
+                        .and_then(|file| serialized::Directory::open(file, asset.size, &check));
+                    emit_serialized(asset, origin, directory, &mut emit, &check)?;
                 }
                 Ok(asset) => {
                     let archive = asset.group == Group::Archive && asset.format == "ZIP";
@@ -590,18 +692,24 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
             )
         }
         Origin::Unity(entry) => {
-            let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
-            let mut bundle = unity::Bundle::open(file, entry.archive_size)?;
-            ensure!(
-                unity::safe_path(&entry.path)
-                    && bundle
-                        .entries
-                        .get(entry.index)
-                        .is_some_and(|item| { item.path == entry.path && item.size == asset.size }),
-                "Mục UnityFS đã thay đổi. Hãy quét lại"
-            );
+            let mut bundle = open_unity_entry(entry, asset.size, asset.modified_ns)?;
             run(&mut bundle.reader(entry.index)?)
         }
+        Origin::UnityObject(object) => match &object.source {
+            SerializedSource::File { path, size } => {
+                ensure!(
+                    object.offset <= *size && asset.size <= size - object.offset,
+                    "Đối tượng Unity vượt phạm vi tệp"
+                );
+                let mut file = open_stamped(path, *size, asset.modified_ns)?;
+                file.seek(SeekFrom::Start(object.offset))?;
+                run(&mut file.take(asset.size))
+            }
+            SerializedSource::Bundle { entry, size } => {
+                let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
+                run(&mut bundle.reader_range(entry.index, object.offset, asset.size)?)
+            }
+        },
         Origin::Zip {
             archive,
             index,
@@ -618,6 +726,20 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
             run(&mut entry)
         }
     }
+}
+
+fn open_unity_entry(entry: &UnityOrigin, size: u64, stamp: Option<u64>) -> Result<unity::Bundle> {
+    let file = open_stamped(&entry.archive, entry.archive_size, stamp)?;
+    let bundle = unity::Bundle::open(file, entry.archive_size)?;
+    ensure!(
+        unity::safe_path(&entry.path)
+            && bundle
+                .entries
+                .get(entry.index)
+                .is_some_and(|item| item.path == entry.path && item.size == size),
+        "Mục UnityFS đã thay đổi. Hãy quét lại"
+    );
+    Ok(bundle)
 }
 
 pub fn bytes(asset: &Asset, limit: u64) -> Result<Vec<u8>> {

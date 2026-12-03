@@ -18,7 +18,11 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 Chọn **Tệp / Gói** và mở **Mau-Unity.bundle** đính kèm. Chọn **Bang-Mau.png** để xem ảnh hoặc **Mau-Chuyen-Dong.glb** để xem mô hình và bốn clip. Chọn **Nguyên bản** khi xuất để giữ nguyên dữ liệu của từng tệp. App mở UnityFS format 6–8 không nén hoặc nén LZ4/LZ4HC.
 
-Với AssetBundle của Unity, các đối tượng như Mesh, Texture2D và AnimationClip thường nằm trong tệp SerializedFile. App liệt kê và lưu được tệp đó nguyên bản. Việc mở và chuyển đổi các đối tượng bên trong cần hỗ trợ riêng.
+### Xem danh mục đối tượng Unity SerializedFile
+
+Mở **Mau-Unity-Doi-Tuong.bundle** để xem ba mục **Mesh-105**, **Texture2D-206** và **AnimationClip-307**. Chọn một mục để xem Class ID, Path ID, kích thước và nguồn. Đánh dấu các mục cần lưu, chọn **Nguyên bản** rồi bấm **Xuất tài nguyên**. Có thể mở tệp SerializedFile rời hoặc quét tệp được đánh dấu là SerializedFile trong UnityFS.
+
+App xuất từng đối tượng thành tệp nhị phân **.unityobj** và vẫn cho lưu toàn bộ SerializedFile. Dữ liệu có thể tham chiếu tới tệp khác trong gói. Bản này chưa dựng mesh, giải mã texture hay phát AnimationClip Unity. Gói mẫu dùng dữ liệu đối tượng giả lập để kiểm tra danh mục và xuất tệp.
 
 ### Mở gói Godot PCK
 

@@ -222,12 +222,30 @@ impl Bundle {
     }
 
     pub fn reader(&mut self, index: usize) -> Result<EntryReader<'_>> {
+        let size = self
+            .entries
+            .get(index)
+            .context("Mục UnityFS không tồn tại")?
+            .size;
+        self.reader_range(index, 0, size)
+    }
+
+    pub fn reader_range(
+        &mut self,
+        index: usize,
+        offset: u64,
+        size: u64,
+    ) -> Result<EntryReader<'_>> {
         let entry = self
             .entries
             .get(index)
             .context("Mục UnityFS không tồn tại")?;
-        let position = entry.offset;
-        let remaining = entry.size;
+        ensure!(
+            offset <= entry.size && size <= entry.size - offset,
+            "Vùng đọc vượt mục UnityFS"
+        );
+        let position = entry.offset + offset;
+        let remaining = size;
         let block = self.blocks.partition_point(|b| b.end <= position);
         Ok(EntryReader {
             bundle: self,

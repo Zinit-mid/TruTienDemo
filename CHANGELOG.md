@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.7.0
+
+- Đọc danh mục Unity SerializedFile format 17–22 từ tệp rời hoặc UnityFS.
+- Hiển thị loại đối tượng, Class ID, Path ID và kích thước. Xuất byte từng đối tượng dưới dạng .unityobj.
+- Bổ sung gói mẫu có danh mục Mesh, Texture2D và AnimationClip.
+
 ## 0.6.0
 
 - Đọc danh mục và xuất từng tệp trong UnityFS format 6–8 không nén hoặc nén LZ4/LZ4HC.

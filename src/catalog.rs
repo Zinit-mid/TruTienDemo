@@ -91,6 +91,7 @@ pub enum Origin {
     },
     Pck(Box<PckOrigin>),
     Unity(Box<UnityOrigin>),
+    UnityObject(Box<UnityObjectOrigin>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -110,11 +111,34 @@ pub struct UnityOrigin {
     pub path: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum SerializedSource {
+    File { path: PathBuf, size: u64 },
+    Bundle { entry: UnityOrigin, size: u64 },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UnityObjectOrigin {
+    pub source: SerializedSource,
+    pub path_id: i64,
+    pub class_id: i32,
+    pub offset: u64,
+}
+
 impl Origin {
     pub fn display(&self) -> String {
         match self {
             Self::File(path) => path.display().to_string(),
             Self::Zip { archive, name, .. } => format!("{} → {name}", archive.display()),
+            Self::UnityObject(object) => {
+                let path = match &object.source {
+                    SerializedSource::File { path, .. } => path.display().to_string(),
+                    SerializedSource::Bundle { entry, .. } => {
+                        format!("{} → {}", entry.archive.display(), entry.path)
+                    }
+                };
+                format!("{path} → Path ID {}", object.path_id)
+            }
             Self::Unity(entry) => format!("{} → {}", entry.archive.display(), entry.path),
             Self::Pck(entry) => format!("{} → res://{}", entry.archive.display(), entry.path),
         }
@@ -124,6 +148,10 @@ impl Origin {
             Self::File(path) | Self::Zip { archive: path, .. } => path,
             Self::Pck(entry) => &entry.archive,
             Self::Unity(entry) => &entry.archive,
+            Self::UnityObject(object) => match &object.source {
+                SerializedSource::File { path, .. } => path,
+                SerializedSource::Bundle { entry, .. } => &entry.archive,
+            },
         }
     }
 }

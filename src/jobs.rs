@@ -408,7 +408,9 @@ fn export(
                 )),
             }
         }
-        let convert = asset.group == Group::Image && format != Format::Original;
+        let convert = asset.group == Group::Image
+            && format != Format::Original
+            && !matches!(asset.origin, catalog::Origin::UnityObject(_));
         let base = if let Some(extension) = format.extension().filter(|_| convert) {
             entry.format = format.label().to_owned();
             let stem = asset
