@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.4
+# Kiểm thử v0.18.5
+
+- Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
+- Fixture Unity 2022.3 xác nhận hai submesh giữ đúng slot và tint, dùng chung một PNG nhúng có pixel và alpha trùng Texture2D nguồn. Renderer có slot mâu thuẫn vẫn xuất được hình học.
+- UnityPy 1.25.4 đọc đúng slot Material 201 và 202 của renderer và Texture2D 206 từ gói mẫu. Godot 4.7.2 nhập GLB của Mesh-107, thấy hai bề mặt, ảnh 2×2 ở bề mặt đầu, màu tint ở bề mặt thứ hai, skin và ReachPacked.
+- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows hoặc thử với game của người dùng.
+
+## Kết quả v0.18.4
 
 - Linux x86_64. Format, Clippy và 35 bài kiểm thử tích hợp đã qua.
 - Fixture xuất hỗn hợp xác nhận CTEX chuyển sang PNG giữ RGBA, Unity Mesh chuyển sang GLB mở được, PNG và JSON gốc giữ nguyên byte.

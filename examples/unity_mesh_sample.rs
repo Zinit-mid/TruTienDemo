@@ -8,6 +8,8 @@ mod unity_animation;
 mod unity_mesh;
 #[path = "../tests/fixture/unity_rig.rs"]
 mod unity_rig;
+#[path = "../tests/fixture/unity_texture.rs"]
+mod unity_texture;
 
 fn main() -> anyhow::Result<()> {
     let output = std::env::args_os()
@@ -31,7 +33,24 @@ fn main() -> anyhow::Result<()> {
         },
         None,
     );
-    let renderer = unity_rig::renderer(107, &[(0, 601), (0, 603)]);
+    let other_renderer = unity_rig::renderer(105, &[]);
+    let renderer =
+        unity_rig::renderer_with_materials(107, &[(0, 601), (0, 603)], &[(0, 201), (0, 202)]);
+    let primary = unity_rig::material("Hoa tiet", "_BaseMap", (0, 206), [1., 1., 1., 1.]);
+    let secondary = unity_rig::material("Mau xanh", "_MainTex", (0, 0), [0.2, 0.6, 1., 1.]);
+    let albedo = unity_texture::pack(
+        true,
+        unity_texture::Texture {
+            width: 2,
+            height: 2,
+            format: 4,
+            mips: 1,
+            stream: None,
+            pixels: &[
+                255, 65, 90, 255, 36, 178, 240, 255, 255, 187, 75, 255, 55, 209, 114, 255,
+            ],
+        },
+    );
     let root = unity_rig::transform(501, 0, &[602]);
     let intermediate = unity_rig::transform(502, 601, &[603]);
     let child = unity_rig::positioned(503, 602, &[], [1.0, 1.5, 0.0]);
@@ -60,6 +79,10 @@ fn main() -> anyhow::Result<()> {
             (43, 106, &streamed),
             (43, 107, &skin),
             (137, 701, &renderer),
+            (137, 702, &other_renderer),
+            (21, 201, &primary),
+            (21, 202, &secondary),
+            (28, 206, &albedo),
             (74, 801, &clip),
             (74, 802, &dense),
             (74, 803, &stream),

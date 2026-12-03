@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.5
+
+- Gắn vật liệu màu cơ bản và nhúng Texture2D dưới dạng PNG vào GLB của Unity 2022.3 khi SkinnedMeshRenderer, Material và texture ở cùng SerializedFile.
+- Mẫu Mesh-107 có một submesh dùng ảnh và một submesh dùng màu tint.
+
 ## 0.18.4
 
 - Thêm định dạng xuất Tự động cho danh sách gồm nhiều loại tài nguyên.

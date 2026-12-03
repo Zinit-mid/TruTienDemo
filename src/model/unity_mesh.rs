@@ -3,12 +3,14 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 
+mod materials;
 mod skin;
 
 const MAX_VERTICES: usize = 1_000_000;
 const MAX_INDICES: usize = 3_000_000;
 
 struct Part {
+    slot: usize,
     first_byte: usize,
     count: usize,
     base_vertex: u32,
@@ -46,7 +48,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         .next()
         .and_then(|s| s.parse::<u32>().ok())
         .zip(fields.next().and_then(|s| s.parse::<u32>().ok()));
-    let (year, _) = version
+    let (year, minor) = version
         .filter(|v| ((2020, 3)..=(2022, 3)).contains(v))
         .with_context(|| format!("Mesh Unity {revision} chưa hỗ trợ"))?;
 
@@ -57,7 +59,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
     ensure!(count > 0, "Mesh Unity không có submesh");
     let mut parts = Vec::with_capacity(count);
     let mut total_indices = 0;
-    for _ in 0..count {
+    for slot in 0..count {
         let first_byte = reader.u32()? as usize;
         let count = reader.count(MAX_INDICES - total_indices)?;
         let topology = reader.u32()?;
@@ -69,6 +71,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         );
         if count != 0 {
             parts.push(Part {
+                slot,
                 first_byte,
                 count,
                 base_vertex,
@@ -200,6 +203,16 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         vertices,
     )?;
 
+    let materials = if (year, minor) == (2022, 3) {
+        materials::SurfaceMaterials::collect(
+            asset,
+            count,
+            attributes.contains_key("TEXCOORD_0"),
+            &mut glb,
+        )
+    } else {
+        materials::SurfaceMaterials::default()
+    };
     let mut primitives = Vec::with_capacity(parts.len());
     for part in parts {
         let length = part.count * index_size;
@@ -232,13 +245,18 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
             Some(34963),
             json!({"componentType":5125,"count":part.count,"type":"SCALAR"}),
         );
-        primitives.push(json!({"attributes":attributes,"indices":indices,"mode":4}));
+        let mut primitive = json!({"attributes":attributes,"indices":indices,"mode":4});
+        if let Some(material) = materials.slot(part.slot) {
+            primitive["material"] = json!(material);
+        }
+        primitives.push(primitive);
     }
     glb.finish(
         asset,
         if name.is_empty() { &asset.name } else { name },
         primitives,
         skin,
+        materials,
     )
 }
 
@@ -302,6 +320,7 @@ impl MeshGlb {
         name: &str,
         primitives: Vec<Value>,
         skin: skin::Skin,
+        materials: materials::SurfaceMaterials,
     ) -> Result<Vec<u8>> {
         let mut data = json!({
             "asset":{"version":"2.0","generator":"Game Asset Studio"},
@@ -309,6 +328,7 @@ impl MeshGlb {
             "nodes":[{"name":name,"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
         });
         skin.add_to_document(asset, &mut self, &mut data);
+        materials.add_to_document(&mut data);
         data["buffers"] = json!([{"byteLength":self.bin.len()}]);
         data["bufferViews"] = json!(self.views);
         data["accessors"] = json!(self.accessors);

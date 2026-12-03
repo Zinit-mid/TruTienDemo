@@ -6,6 +6,10 @@ use anyhow::{anyhow, ensure, Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 
+mod materials;
+pub(super) use materials::find as find_materials;
+pub(crate) use materials::SurfaceMaterial;
+
 const MAX_JOINTS: usize = 4096;
 const MAX_DEPTH: usize = 128;
 const MAX_RENDERERS: usize = 512;
@@ -311,11 +315,19 @@ impl<'a> Reader<'a> {
         Ok((id != 0).then_some(id))
     }
 
-    fn renderer_mesh(&mut self) -> Result<(i32, i64)> {
+    fn renderer_material_slots(&mut self) -> Result<&'a [u8]> {
         // Windows player Renderer prefix through both lightmap offsets.
         self.take(68)?;
         let materials = self.count(MAX_JOINTS)?;
-        self.take(materials * 12)?;
+        self.take(materials * 12)
+    }
+
+    fn renderer_mesh(&mut self) -> Result<(i32, i64)> {
+        self.renderer_material_slots()?;
+        self.renderer_mesh_after_slots()
+    }
+
+    fn renderer_mesh_after_slots(&mut self) -> Result<(i32, i64)> {
         // Static batching, probes, sorting, skin quality and aligned flags.
         self.take(56)?;
         self.pointer()

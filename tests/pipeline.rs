@@ -2861,3 +2861,96 @@ fn automatic_export_converts_mixed_assets_and_keeps_undecodable_bytes() -> Resul
         .is_none());
     Ok(())
 }
+
+#[test]
+fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() -> Result<()> {
+    use gltf::image::Source;
+    let temp = tempfile::tempdir()?;
+    let mesh = unity_mesh_fixture::pack(false, 0, 3);
+    let renderer = unity_rig_fixture::renderer_with_materials(107, &[], &[(0, 801), (0, 802)]);
+    let conflict = unity_rig_fixture::renderer_with_materials(107, &[], &[(0, 802), (0, 801)]);
+    let warm = unity_rig_fixture::material("Màu nóng", "_BaseMap", (0, 901), [1., 0.5, 0.25, 1.]);
+    let cool = unity_rig_fixture::material("Màu lạnh", "_MainTex", (0, 901), [0.25, 0.5, 1., 1.]);
+    let texture = unity_texture_fixture::pack(
+        true,
+        unity_texture_fixture::Texture {
+            width: 2,
+            height: 2,
+            format: 4,
+            mips: 1,
+            stream: None,
+            pixels: &[
+                210, 35, 57, 192, 65, 82, 121, 255, 79, 61, 12, 255, 24, 196, 88, 255,
+            ],
+        },
+    );
+    for ambiguous in [false, true] {
+        let mut objects: Vec<(i32, i64, &[u8])> = vec![
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (21, 801, &warm),
+            (21, 802, &cool),
+            (28, 901, &texture),
+        ];
+        if ambiguous {
+            objects.push((137, 702, &conflict));
+        }
+        let serialized = serialized_fixture::pack(22, false, false, &objects);
+        let path = temp.path().join(format!("material-{ambiguous}.bundle"));
+        fs::write(
+            &path,
+            unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Mat", &serialized, 4)]),
+        )?;
+        let db = catalog::database(&temp.path().join(format!("material-{ambiguous}.sqlite3")))?;
+        let (assets, _) = scan(vec![path], &db)?;
+        let mesh = assets
+            .iter()
+            .find(|asset| model::is_unity_mesh(asset))
+            .unwrap();
+        let texture = assets
+            .iter()
+            .find(|asset| asset.name == "Texture2D-901.unityobj")
+            .unwrap();
+        let expected = game_asset_studio::media::decode(texture)?;
+        let bytes = model::unity_mesh_glb(mesh)?;
+        let glb = gltf::Gltf::from_slice(&bytes)?;
+        let primitives = glb
+            .meshes()
+            .next()
+            .unwrap()
+            .primitives()
+            .collect::<Vec<_>>();
+        assert_eq!(primitives.len(), 2);
+        if ambiguous {
+            assert_eq!(glb.materials().len(), 0);
+            assert_eq!(glb.images().len(), 0);
+            continue;
+        }
+        assert_eq!(glb.images().len(), 1);
+        let Source::View { view, mime_type } = glb.images().next().unwrap().source() else {
+            panic!("Texture phải được nhúng trong GLB");
+        };
+        assert_eq!(mime_type, "image/png");
+        assert_eq!(view.offset() % 4, 0);
+        let blob = glb.blob.as_ref().unwrap();
+        let decoded = image::load_from_memory(&blob[view.offset()..view.offset() + view.length()])?
+            .to_rgba8();
+        assert_eq!(decoded, expected);
+        for (i, primitive) in primitives.iter().enumerate() {
+            let material = primitive.material();
+            assert_eq!(material.name(), Some(["Màu nóng", "Màu lạnh"][i]));
+            let pbr = material.pbr_metallic_roughness();
+            assert_eq!(
+                pbr.base_color_factor(),
+                [[1., 0.5, 0.25, 1.], [0.25, 0.5, 1., 1.]][i]
+            );
+            assert_eq!(
+                pbr.base_color_texture().unwrap().texture().source().index(),
+                0
+            );
+        }
+        let preview = model::preview(mesh)?;
+        assert!(preview.appearance.material(Some(0)).texture.is_some());
+    }
+    Ok(())
+}

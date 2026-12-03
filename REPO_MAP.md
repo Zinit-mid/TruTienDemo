@@ -17,6 +17,8 @@
 | examples/unity_mesh_sample.rs | Gói UnityFS mẫu chứa mesh có đỉnh nhúng và lưu ngoài |
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
+| src/source/unity_rig/materials.rs | Tìm slot Material và Texture2D của SkinnedMeshRenderer Unity 2022.3 |
+| src/model/unity_mesh/materials.rs | Nhúng vật liệu màu cơ bản và PNG vào GLB |
 | src/source/unity_animation.rs | Curve Legacy, binding Generic, DenseClip và ConstantClip của AnimationClip Unity |
 | src/source/unity_animation/euler.rs | Đọc Euler Legacy và chuyển Euler Legacy/Generic thành khóa quaternion |
 | src/source/unity_animation/packed_rotation.rs | Giải mã mốc thời gian và khóa quaternion nén trong clip Unity Legacy |

@@ -17,6 +17,7 @@ mod unity_animation;
 mod unity_rig;
 pub(crate) use unity_animation::Samples as UnitySamples;
 pub(crate) use unity_rig::Rig as UnityRig;
+pub(crate) use unity_rig::SurfaceMaterial;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ZIP_RATIO: u64 = 1000;
@@ -933,6 +934,31 @@ pub(crate) fn unity_desktop_revision(asset: &Asset) -> Result<String> {
 }
 
 pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option<UnityRig>> {
+    with_unity_scene(asset, |directory, id, read| {
+        unity_rig::find(directory, id, joint_count, read)
+    })
+}
+
+pub(crate) fn unity_mesh_materials(
+    asset: &Asset,
+    slots: usize,
+) -> Result<Vec<Option<SurfaceMaterial>>> {
+    let Origin::UnityObject(mesh) = &asset.origin else {
+        return Err(anyhow!("Nguồn không phải Mesh Unity"));
+    };
+    with_unity_scene(asset, |directory, id, read| {
+        unity_rig::find_materials(directory, id, slots, mesh, asset.modified_ns, read)
+    })
+}
+
+fn with_unity_scene<T>(
+    asset: &Asset,
+    parse: impl FnOnce(
+        serialized::Directory,
+        i64,
+        &mut dyn FnMut(u64, u64) -> Result<Vec<u8>>,
+    ) -> Result<T>,
+) -> Result<T> {
     let Origin::UnityObject(object) = &asset.origin else {
         return Err(anyhow!("Nguồn không phải đối tượng Unity"));
     };
@@ -941,7 +967,7 @@ pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option
         SerializedSource::File { path, size } => {
             let mut file = open_stamped(path, *size, asset.modified_ns)?;
             let directory = serialized::Directory::open(&mut file, *size, &|| Ok(()))?;
-            unity_rig::find(directory, id, joint_count, |offset, size| {
+            parse(directory, id, &mut |offset, size| {
                 file.seek(SeekFrom::Start(offset))?;
                 let mut data = vec![0; size as usize];
                 file.read_exact(&mut data)?;
@@ -952,7 +978,7 @@ pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option
             let mut bundle = open_unity_entry(entry, *size, asset.modified_ns)?;
             let directory =
                 serialized::Directory::open(bundle.reader(entry.index)?, *size, &|| Ok(()))?;
-            unity_rig::find(directory, id, joint_count, |offset, size| {
+            parse(directory, id, &mut |offset, size| {
                 let mut data = vec![0; size as usize];
                 bundle
                     .reader_range(entry.index, offset, size)?
