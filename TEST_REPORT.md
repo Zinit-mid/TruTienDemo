@@ -5,6 +5,7 @@
 - Với Path ID trùng, chỉ mục kiểu sai hoặc offset vượt tệp, app giữ được tệp cha nguyên bản và tiếp tục quét mục hợp lệ của gói.
 - UnityPy 1.25.4 đọc đúng ba loại đối tượng và Path ID từ gói mẫu. App đọc gói được UnityPy đóng gói lại bằng LZ4 và xuất cả ba đối tượng giống từng byte.
 - Giao diện Linux/Xvfb hiển thị UnityFS, tệp SerializedFile và cả ba đối tượng trong danh sách.
+- GitHub Actions trên Windows x64 đã qua Format, Clippy, 17 bài kiểm thử và đóng gói bản tải. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47031687471).
 - Build chéo Windows x64 tạo EXE PE32+ (GUI). Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.6.0
