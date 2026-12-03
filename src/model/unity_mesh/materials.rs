@@ -37,6 +37,7 @@ impl SurfaceMaterials {
                 let index = result.materials.len();
                 result.materials.push(json!({
                     "name": surface.name,
+                    "doubleSided": true,
                     "pbrMetallicRoughness": pbr,
                 }));
                 index

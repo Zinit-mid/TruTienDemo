@@ -2939,6 +2939,7 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
         for (i, primitive) in primitives.iter().enumerate() {
             let material = primitive.material();
             assert_eq!(material.name(), Some(["Màu nóng", "Màu lạnh"][i]));
+            assert!(material.double_sided());
             let pbr = material.pbr_metallic_roughness();
             assert_eq!(
                 pbr.base_color_factor(),
