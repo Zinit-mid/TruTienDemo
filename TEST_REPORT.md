@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận Repeat, Clamp và Mirror theo từng trục trong cả GLB và dữ liệu xem trước. MirrorOnce dùng Repeat. Hai vật liệu tham chiếu cùng Texture2D dùng chung PNG và sampler.
 - UnityPy đọc được Mirror trên U và Clamp trên V trong gói mẫu. Quét thư mục game mẫu và xuất Tự động tạo PNG cùng GLB chứa đúng hai thiết lập.
-- Đã biên dịch chéo bản Windows PE32+ x64. Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
+- Giao diện OpenGL trên Linux/Xvfb đã được kiểm tra với hai gói mẫu giống nhau về hình học, ảnh và UV. Đổi Repeat thành Mirror trên U và Clamp trên V làm thay đổi pixel của bề mặt có ảnh.
+- Biên dịch chéo Windows PE32+ x64 thành công. GitHub Actions Windows đã qua format, Clippy, 36 bài kiểm thử, build và tải lên artifact. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47216674437).
+- Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
 
 ## Kết quả v0.18.6
 
