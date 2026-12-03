@@ -4,6 +4,8 @@
 - Mẫu tự tạo xác minh UnityFS format 6, 7 và 8, danh mục đầu/cuối gói, căn lề, khối nén LZ4 xen khối thô, tệp bắc qua nhiều khối, tên tiếng Việt, tệp rỗng và SerializedFile nguyên bản. PNG giữ alpha. GLB có bốn clip và glTF đọc buffer cùng texture rời trong gói.
 - Gói bị cắt ngắn, LZ4 lỗi, cờ chưa hỗ trợ, LZMA, đường dẫn vượt thư mục và tên trùng được báo lỗi. Xuất đối chiếu byte và phát hiện nguồn đã thay đổi.
 - UnityPy 1.25.4 đọc hai tệp trong gói mẫu. App đọc lại các gói không nén và LZ4 do UnityPy đóng gói, trích hai tệp giống từng byte và xem được bốn clip của GLB.
+- Giao diện Linux/Xvfb liệt kê gói và hai tệp bên trong. Khung xem PNG hiện đúng các màu tham chiếu và khung xem GLB hiện mô hình, vật liệu và danh sách clip.
+- GitHub Actions trên Windows x64 đã qua Format, Clippy và 15 bài kiểm thử. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47030155013).
 - Build chéo Windows x64 tạo EXE PE32+ (GUI). Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.5.0
