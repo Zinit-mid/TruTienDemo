@@ -111,6 +111,8 @@ pub struct MpkOrigin {
     pub archive_size: u64,
     pub offset: u64,
     pub file_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_size: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

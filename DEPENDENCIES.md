@@ -18,5 +18,7 @@
 
 ## Tài liệu tham khảo MPK
 
+- [Cấu trúc khối ZZZ4 trong tài liệu rustydemon-mpk](https://docs.rs/rustydemon-mpk/latest/rustydemon_mpk/).
+
 - [Mô tả trường và bộ đọc MPKINFO v3 của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/blob/main/mpk/src/v3_parser.rs).
 - [Mô tả bố cục MPKINFO v3 của wwm-mesh-tools](https://github.com/claytoncasey01/wwm-mesh-tools#appendix-resourcesmpkinfo-format).

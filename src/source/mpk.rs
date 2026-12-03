@@ -1,16 +1,32 @@
-use super::{detect, identified, modified_ns, open_file, suffix, ScanItem};
+use super::{detect, identified, modified_ns, open_file, open_stamped, suffix, ScanItem};
 use crate::catalog::{Group, MpkOrigin, Origin};
 use anyhow::{ensure, Context, Result};
 use md5::{Digest, Md5};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 const RECORD_SIZE: usize = 20;
 const MAX_RECORDS: usize = 5_000_000;
 const HEAD_SIZE: usize = 32;
 const MAX_SCAN_ENTRIES: usize = 100_000;
+const MAX_ZZZ4_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ZZZ4_SCAN_BYTES: u64 = 512 * 1024 * 1024;
+
+struct ScanBudget {
+    entries: usize,
+    probe_bytes: u64,
+}
+
+impl Default for ScanBudget {
+    fn default() -> Self {
+        Self {
+            entries: MAX_SCAN_ENTRIES,
+            probe_bytes: MAX_ZZZ4_SCAN_BYTES,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -130,17 +146,17 @@ pub(super) fn scan(
             return Ok(());
         }
     };
-    let mut remaining = MAX_SCAN_ENTRIES;
+    let mut budget = ScanBudget::default();
     if let Some((number, archive)) = selection {
         if let Some(entries) = packs.remove(&number) {
-            scan_pack(archive, entries, &mut remaining, emit, check)?;
+            scan_pack(archive, entries, &mut budget, emit, check)?;
         } else {
             emit(ScanItem::Warning(format!(
                 "{}: MPKINFO không có mục cho gói này",
                 archive.display()
             )))?;
         }
-        return report_limit(archive, remaining, emit);
+        return report_limit(archive, budget.entries, emit);
     }
 
     let parent = path.parent().context("Thiếu thư mục MPKINFO")?;
@@ -160,9 +176,9 @@ pub(super) fn scan(
     archives.sort_unstable();
     for (number, archive) in archives {
         if let Some(entries) = packs.remove(&number) {
-            scan_pack(&archive, entries, &mut remaining, emit, check)?;
-            if remaining == 0 {
-                return report_limit(path, remaining, emit);
+            scan_pack(&archive, entries, &mut budget, emit, check)?;
+            if budget.entries == 0 {
+                return report_limit(path, budget.entries, emit);
             }
         }
     }
@@ -193,7 +209,7 @@ fn report_limit(
 fn scan_pack(
     archive: &Path,
     mut entries: Vec<Entry>,
-    remaining: &mut usize,
+    budget: &mut ScanBudget,
     emit: &mut impl FnMut(ScanItem) -> Result<()>,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
@@ -219,11 +235,12 @@ fn scan_pack(
     entries.sort_unstable_by_key(|entry| (entry.offset, entry.id, entry.size));
     let mut rejected = 0usize;
     let mut unknown = 0usize;
+    let mut undecoded = 0usize;
     let mut previous = None;
     let mut position = 0;
     for entry in entries {
         check()?;
-        if *remaining == 0 {
+        if budget.entries == 0 {
             break;
         }
         let key = (entry.offset, entry.id);
@@ -240,6 +257,25 @@ fn scan_pack(
         let head = &mut head[..entry.size.min(HEAD_SIZE as u64) as usize];
         reader.read_exact(head)?;
         position = entry.offset + head.len() as u64;
+
+        let decoded = if head.starts_with(b"ZZZ4") {
+            let data = probe_zzz4(&mut reader, entry, head, position, budget)?;
+            if data.is_none() {
+                undecoded += 1;
+            }
+            data
+        } else {
+            None
+        };
+        let (head, size, stored_size) = if let Some(data) = &decoded {
+            (
+                &data[..data.len().min(HEAD_SIZE)],
+                data.len() as u64,
+                Some(entry.size),
+            )
+        } else {
+            (&head[..], entry.size, None)
+        };
         let ext = match head {
             [b'E', b'Z', b'S', b'T', ..] => "ezst",
             [b'Z', b'Z', b'Z', b'4', ..] => "zzz4",
@@ -247,7 +283,7 @@ fn scan_pack(
             _ => detect(head, "").1,
         };
         // EZST block packs can contain virtual ranges. Only expose recognizable headers.
-        if wrapped_pack && ext.is_empty() {
+        if wrapped_pack && stored_size.is_none() && ext.is_empty() {
             unknown += 1;
             continue;
         }
@@ -262,18 +298,29 @@ fn scan_pack(
             archive_size,
             offset: entry.offset,
             file_id: entry.id,
+            stored_size,
         }));
-        let mut asset = identified(origin, &name, entry.size, head);
+        let mut asset = identified(origin, &name, size, head);
         if ext == "bnk" {
             asset.group = Group::Audio;
         }
-        if matches!(ext, "ezst" | "zzz4") {
+        if stored_size.is_some() {
+            asset.detail = Some(
+                "Mục MPK đã giải nén từ ZZZ4. Xuất theo định dạng của dữ liệu bên trong.".into(),
+            );
+        } else if matches!(ext, "ezst" | "zzz4") {
             asset.detail =
                 Some("Khối dữ liệu Messiah. Có thể xuất byte lưu trữ nguyên bản.".into());
         }
         asset.modified_ns = stamp;
         emit(ScanItem::Asset(asset))?;
-        *remaining -= 1;
+        budget.entries -= 1;
+    }
+    if undecoded != 0 {
+        emit(ScanItem::Warning(format!(
+            "{}: giữ nguyên {undecoded} mục ZZZ4 hỏng hoặc vượt giới hạn giải nén",
+            archive.display()
+        )))?;
     }
     if unknown != 0 {
         emit(ScanItem::Warning(format!(
@@ -288,4 +335,80 @@ fn scan_pack(
         )))?;
     }
     Ok(())
+}
+
+fn zzz4_size(head: &[u8], stored_size: u64) -> Result<usize> {
+    ensure!(
+        head.len() >= 8 && head.starts_with(b"ZZZ4"),
+        "Đầu khối ZZZ4 thiếu hoặc không hợp lệ"
+    );
+    let size = word(head, 4) as usize;
+    ensure!(
+        (9..=MAX_ZZZ4_BYTES).contains(&stored_size)
+            && (1..=MAX_ZZZ4_BYTES).contains(&(size as u64)),
+        "Kích thước khối ZZZ4 vượt giới hạn hoặc rỗng"
+    );
+    Ok(size)
+}
+
+fn decode_zzz4(mut input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+    let mut header = [0; 8];
+    input.read_exact(&mut header)?;
+    ensure!(
+        zzz4_size(&header, stored_size)? == expected,
+        "Kích thước ZZZ4 đã thay đổi"
+    );
+    let mut compressed = vec![0; stored_size as usize - header.len()];
+    input.read_exact(&mut compressed)?;
+    let mut decoded = vec![0; expected];
+    let written = lz4_flex::block::decompress_into(&compressed, &mut decoded)
+        .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
+    ensure!(
+        written == expected,
+        "Kích thước sau khi giải nén ZZZ4 không khớp"
+    );
+    Ok(decoded)
+}
+
+fn probe_zzz4(
+    reader: &mut (impl Read + Seek),
+    entry: Entry,
+    head: &[u8],
+    position: u64,
+    budget: &mut ScanBudget,
+) -> Result<Option<Vec<u8>>> {
+    let Ok(expected) = zzz4_size(head, entry.size) else {
+        return Ok(None);
+    };
+    let Some(remaining) = budget.probe_bytes.checked_sub(entry.size + expected as u64) else {
+        return Ok(None);
+    };
+    budget.probe_bytes = remaining;
+    reader.seek(SeekFrom::Start(entry.offset))?;
+    let decoded = decode_zzz4(&mut *reader, entry.size, expected).ok();
+    reader.seek(SeekFrom::Start(position))?;
+    Ok(decoded)
+}
+
+pub(super) fn read_entry(
+    entry: &MpkOrigin,
+    size: u64,
+    stamp: Option<u64>,
+    run: impl FnOnce(&mut dyn Read) -> Result<()>,
+) -> Result<()> {
+    let stored_size = entry.stored_size.unwrap_or(size);
+    ensure!(
+        entry.offset <= entry.archive_size && stored_size <= entry.archive_size - entry.offset,
+        "Mục MPK vượt phạm vi gói"
+    );
+    let mut file = open_stamped(&entry.archive, entry.archive_size, stamp)?;
+    file.seek(SeekFrom::Start(entry.offset))?;
+    let mut input = file.take(stored_size);
+    if entry.stored_size.is_some() {
+        ensure!(size <= MAX_ZZZ4_BYTES, "Mục ZZZ4 vượt giới hạn giải nén");
+        let decoded = decode_zzz4(input, stored_size, size as usize)?;
+        run(&mut decoded.as_slice())
+    } else {
+        run(&mut input)
+    }
 }

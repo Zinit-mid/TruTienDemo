@@ -18,3 +18,10 @@ pub fn index(records: &[(u64, u32, u32, u32)], padded: bool) -> Vec<u8> {
     }
     bytes
 }
+
+pub fn zzz4(data: &[u8]) -> Vec<u8> {
+    let mut bytes = b"ZZZ4".to_vec();
+    bytes.extend((data.len() as u32).to_le_bytes());
+    bytes.extend(lz4_flex::block::compress(data));
+    bytes
+}

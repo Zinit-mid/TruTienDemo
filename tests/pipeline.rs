@@ -3102,3 +3102,96 @@ fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
     assert!(game_asset_studio::source::bytes(&packed, 10).is_err());
     Ok(())
 }
+
+#[test]
+fn messiah_zzz4_previews_and_exports_inner_data_or_keeps_bad_blocks() -> Result<()> {
+    use game_asset_studio::media;
+    let temp = tempfile::tempdir()?;
+    let index = temp.path().join("Resources.mpkinfo");
+    let pack = temp.path().join("Resources.mpk");
+    let mut png = std::io::Cursor::new(Vec::new());
+    media::Format::Png.encode(
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([32, 80, 240, 255])),
+        &mut png,
+    )?;
+    let png = png.into_inner();
+    let unknown = b"payload with no recognized signature";
+    let bad_block = b"ZZZ4\x40\x00\x00\x00\x00";
+    let bad_size = b"ZZZ4\xff\xff\xff\xff\x00";
+    let mut wrong_length = mpk_fixture::zzz4(unknown);
+    wrong_length[4..8].copy_from_slice(&(unknown.len() as u32 + 1).to_le_bytes());
+    let blocks = [
+        mpk_fixture::zzz4(&png),
+        bad_block.to_vec(),
+        bad_size.to_vec(),
+        wrong_length,
+        mpk_fixture::zzz4(unknown),
+    ];
+    let mut bytes = Vec::new();
+    let mut records = Vec::new();
+    for (i, block) in blocks.iter().enumerate() {
+        records.push((i as u64, bytes.len() as u32, block.len() as u32, 0));
+        bytes.extend(block);
+    }
+    fs::write(&index, mpk_fixture::index(&records, false))?;
+    fs::write(&pack, bytes)?;
+    let db = catalog::database(&temp.path().join("catalog.sqlite3"))?;
+    let (assets, summary) = scan(vec![index.clone()], &db)?;
+    assert!(summary.log.iter().any(|line| line.contains("giữ nguyên 3")));
+    let image = assets.iter().find(|asset| asset.format == "PNG").unwrap();
+    assert_eq!(image.size, png.len() as u64);
+    assert_eq!(media::decode(image)?.get_pixel(0, 0).0, [32, 80, 240, 255]);
+    let target = jobs::output_dir(temp.path())?;
+    let export = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![image.clone()],
+            format: media::Format::Auto,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(export.progress.warnings, 0);
+    let filename = format!("{}-{}", &image.id[..20], image.name);
+    assert_eq!(fs::read(target.join("Images").join(filename))?, png);
+    for (i, block) in blocks.iter().enumerate().take(4).skip(1) {
+        let name = format!("{i:016x}.zzz4");
+        let asset = assets.iter().find(|asset| asset.name == name).unwrap();
+        assert_eq!(game_asset_studio::source::bytes(asset, 1024)?, *block);
+    }
+    let opaque = assets
+        .iter()
+        .find(|asset| asset.name == "0000000000000004.bin")
+        .unwrap();
+    assert_eq!(game_asset_studio::source::bytes(opaque, 1024)?, unknown);
+
+    let mut legacy = image.clone();
+    let Origin::Mpk(entry) = &mut legacy.origin else {
+        unreachable!()
+    };
+    legacy.size = entry.stored_size.take().unwrap();
+    legacy.name = "0000000000000000.zzz4".to_owned();
+    legacy.format = "ZZZ4".to_owned();
+    catalog::put(&db, &legacy)?;
+    legacy.favorite = true;
+    catalog::preferences(&db, &legacy)?;
+    catalog::set_hash(&db, &legacy.id, "stored-byte-hash")?;
+    let restored = catalog::assets(&db)?
+        .into_iter()
+        .find(|asset| asset.id == legacy.id)
+        .unwrap();
+    assert_eq!(
+        game_asset_studio::source::bytes(&restored, 1024)?,
+        blocks[0]
+    );
+    let (rescanned, _) = scan(vec![index], &db)?;
+    let upgraded = rescanned
+        .iter()
+        .find(|asset| asset.id == legacy.id)
+        .unwrap();
+    assert!(upgraded.favorite);
+    assert!(upgraded.sha256.is_none());
+    assert_eq!(game_asset_studio::source::bytes(upgraded, 1024)?, png);
+    Ok(())
+}

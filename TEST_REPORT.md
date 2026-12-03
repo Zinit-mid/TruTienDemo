@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.8
+# Kiểm thử v0.18.9
+
+- Linux x86_64. Format, Clippy và 38 bài kiểm thử tích hợp đã qua.
+- Gói MPK mẫu có ảnh PNG bọc ZZZ4. Kiểm thử xác nhận xem ảnh, xuất PNG đúng byte, đọc tệp nhị phân đã giải nén và giữ nguyên khối sai hoặc vượt giới hạn.
+- Quét lại nâng cấp mục ZZZ4 đã lưu từ bản cũ, giữ mục yêu thích và xóa hash của byte nén để tránh dùng sai hash.
+- Chưa thử với bản cài thương mại Where Winds Meet.
+
+## Kết quả v0.18.8
 
 - Bộ mẫu MPK do dự án tạo bao gồm hai phần, một ảnh PNG và một mục dữ liệu nhị phân.
 - Bài kiểm thử tích hợp bao phủ hai bố cục chỉ mục v3, quét thư mục, mở riêng phần MPK, đọc ảnh, xuất byte đúng phạm vi, gói thiếu và dữ liệu vượt giới hạn.

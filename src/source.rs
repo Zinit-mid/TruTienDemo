@@ -890,16 +890,7 @@ fn open_stamped(path: &Path, size: u64, stamp: Option<u64>) -> Result<File> {
 pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
     match &asset.origin {
         Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
-        Origin::Mpk(entry) => {
-            ensure!(
-                entry.offset <= entry.archive_size
-                    && asset.size <= entry.archive_size - entry.offset,
-                "Mục MPK vượt phạm vi gói"
-            );
-            let mut file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
-            file.seek(SeekFrom::Start(entry.offset))?;
-            run(&mut file.take(asset.size))
-        }
+        Origin::Mpk(entry) => mpk::read_entry(entry, asset.size, asset.modified_ns, run),
         Origin::Pck(entry) => {
             let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
             pck::read_entry(

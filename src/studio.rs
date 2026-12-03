@@ -1281,7 +1281,7 @@ impl Studio {
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
-                        ("Messiah MPK", "Đọc danh mục MPKINFO v3. Xem các tệp rời đã hỗ trợ và xuất byte lưu trữ từ gói MPK."),
+                        ("Messiah MPK", "Đọc MPKINFO v3, giải nén ZZZ4 dạng một khối LZ4 và xem các tệp tương thích."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
                         ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Liệt kê Mesh, Texture2D, AnimationClip và lưu dữ liệu gốc của từng đối tượng SerializedFile."),
                         ("Unity Mesh", "Xem và xuất GLB từ Mesh Unity Windows 2020.3–2022.3. Hỗ trợ đỉnh nhúng, dữ liệu .resS/.resource, skin với tối đa bốn ảnh hưởng mỗi đỉnh và tên, quan hệ xương từ cùng SerializedFile. Chọn Nguyên bản để lưu .unityobj."),

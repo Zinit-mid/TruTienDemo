@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.9
+
+- Giải nén ZZZ4 dạng một khối LZ4 trong MPK, tự nhận diện ảnh hoặc dữ liệu bên trong. Giữ byte lưu trữ nếu khối lỗi hoặc vượt giới hạn.
+
 ## 0.18.8
 
 - Đọc chỉ mục Messiah MPKINFO v3 khi quét thư mục hoặc chọn một phần MPK. Kiểm tra phạm vi từng mục, xem tệp rời đã hỗ trợ và xuất byte lưu trữ.
