@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.3
+# Kiểm thử v0.18.4
+
+- Linux x86_64. Format, Clippy và 35 bài kiểm thử tích hợp đã qua.
+- Fixture xuất hỗn hợp xác nhận CTEX chuyển sang PNG giữ RGBA, Unity Mesh chuyển sang GLB mở được, PNG và JSON gốc giữ nguyên byte.
+- CTEX lỗi giữ byte nguồn và ghi lý do trong manifest cùng nhật ký. Xuất lại cùng tác vụ thành công. Mã SHA-256 của tệp chuyển đổi không được ghi thay mã của nguồn.
+- Chưa thử với game thực tế của người dùng.
+
+## Kết quả v0.18.3
 
 - Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
 - Fixture quét chung xác nhận danh sách thư mục Unity và Godot được lưu sau khi mở lại SQLite. Bộ lọc dùng đường dẫn của gói vật lý, phân biệt hai thư mục có tên chung tiền tố và xuất đúng một ảnh PNG từ thư mục Godot.

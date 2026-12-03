@@ -2792,3 +2792,72 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
     assert!(assets.iter().any(|asset| asset.name == "player.log"));
     Ok(())
 }
+
+#[test]
+fn automatic_export_converts_mixed_assets_and_keeps_undecodable_bytes() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let picture = RgbaImage::from_pixel(4, 2, Rgba([38, 167, 216, 103]));
+    let original_png = temp.path().join("original.png");
+    picture.save(&original_png)?;
+    let png_bytes = fs::read(&original_png)?;
+    let packed = temp.path().join("art.ctex");
+    fs::write(&packed, ctex_fixture::wrap(1, 5, 4, 2, &[&png_bytes]))?;
+    let broken = temp.path().join("broken.ctex");
+    fs::write(&broken, b"GST2invalid")?;
+    let json = temp.path().join("meta.json");
+    fs::write(&json, br#"{"name":"sample"}"#)?;
+    let mesh = temp.path().join("mesh.assets");
+    let raw = unity_mesh_fixture::pack(false, 0, 3);
+    fs::write(
+        &mesh,
+        serialized_fixture::pack(22, false, false, &[(43, 1, &raw)]),
+    )?;
+    let db = catalog::database(&temp.path().join("auto.sqlite3"))?;
+    let (mut assets, _) = scan(vec![original_png, packed, broken, json, mesh], &db)?;
+    assets.retain(|asset| asset.name != "mesh.assets");
+    let target = jobs::output_dir(temp.path())?;
+    let job = Job::Export {
+        target: target.clone(),
+        assets,
+        format: Format::Auto,
+    };
+    for _ in 0..2 {
+        let result = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+        assert_eq!(result.progress.done, 5);
+        assert_eq!(result.progress.warnings, 1);
+        assert!(result.log[0].contains("Đã xuất nguyên bản"));
+    }
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let rows = manifest["assets"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
+    let path = |entry: &Value| target.join(entry["path"].as_str().unwrap());
+    assert_eq!(row("art.ctex")["format"], "PNG");
+    assert_eq!(image::open(path(row("art.ctex")))?.to_rgba8(), picture);
+    assert_eq!(fs::read(path(row("original.png")))?, png_bytes);
+    assert_eq!(fs::read(path(row("meta.json")))?, br#"{"name":"sample"}"#);
+    assert_eq!(row("broken.ctex")["format"], "CTEX");
+    assert!(row("broken.ctex")["fallback"]
+        .as_str()
+        .unwrap()
+        .contains("PNG"));
+    assert!(row("broken.ctex")["error"].is_null());
+    assert_eq!(fs::read(path(row("broken.ctex")))?, b"GST2invalid");
+    let glb = row("Mesh-1.unityobj");
+    assert_eq!(glb["format"], "GLB");
+    assert_eq!(gltf::Gltf::open(path(glb))?.meshes().count(), 1);
+    let saved = catalog::assets(&db)?;
+    assert!(saved
+        .iter()
+        .find(|asset| asset.name == "broken.ctex")
+        .unwrap()
+        .sha256
+        .is_some());
+    assert!(saved
+        .iter()
+        .find(|asset| asset.name == "art.ctex")
+        .unwrap()
+        .sha256
+        .is_none());
+    Ok(())
+}

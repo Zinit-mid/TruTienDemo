@@ -122,6 +122,8 @@ struct ManifestEntry {
     dependencies: Vec<String>,
     license: Option<String>,
     error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
 }
 
 struct Run<'a, F> {
@@ -391,6 +393,32 @@ fn prepare_folder(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+enum ExportData {
+    Original,
+    Image(RgbaImage),
+    Mesh(Vec<u8>),
+}
+
+fn output_format(asset: &Asset, requested: Format) -> Format {
+    let mesh = crate::model::is_unity_mesh(asset);
+    let image = media::is_previewable_image(asset);
+    match requested {
+        Format::Auto if mesh => Format::Glb,
+        Format::Auto if image && asset.format != "PNG" => Format::Png,
+        Format::Glb if mesh => Format::Glb,
+        Format::Png | Format::Webp | Format::Jpeg | Format::Tga if image => requested,
+        _ => Format::Original,
+    }
+}
+
+fn export_data(asset: &Asset, format: Format) -> Result<ExportData> {
+    match format {
+        Format::Original => Ok(ExportData::Original),
+        Format::Glb => Ok(ExportData::Mesh(crate::model::unity_mesh_glb(asset)?)),
+        _ => Ok(ExportData::Image(media::decode(asset)?)),
+    }
+}
+
 fn export(
     db: &Connection,
     target: &Path,
@@ -412,6 +440,7 @@ fn export(
             sha256: None,
             bytes: None,
             error: None,
+            fallback: None,
             dependencies: Vec::new(),
             license: None,
         };
@@ -438,39 +467,56 @@ fn export(
                 )),
             }
         }
-        let convert_mesh = format == Format::Glb && crate::model::is_unity_mesh(asset);
-        let convert_image =
-            media::is_previewable_image(asset) && !matches!(format, Format::Original | Format::Glb);
-        let convert = convert_mesh || convert_image;
-        let base = if let Some(extension) = format.extension().filter(|_| convert) {
-            entry.format = format.label().to_owned();
-            let stem = asset
-                .name
-                .rsplit_once('.')
-                .map_or(asset.name.as_str(), |(stem, _)| stem);
-            format!("{}.{}", safe_name(stem), extension)
-        } else {
-            safe_name(&asset.name)
-        };
-        let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
+        let mut actual = output_format(asset, format);
         let folder = entry.group.folder();
-        let operation = (|| -> Result<(String, u64)> {
+        let operation = (|| -> Result<(String, String, u64)> {
             let directory = prepare_folder(target, folder)?;
-            atomic(&directory.join(&name), run.control, |staged| {
-                if convert_mesh {
-                    staged.write_all(&crate::model::unity_mesh_glb(asset)?)?;
-                } else if convert_image {
-                    format.encode(media::decode(asset)?, staged)?;
-                } else {
-                    source::copy_and_hash(asset, staged, || run.control.check())?;
+            if actual != Format::Original {
+                entry.format = actual.label().to_owned();
+            }
+            let data = match export_data(asset, actual) {
+                Ok(data) => data,
+                Err(error) if format == Format::Auto && actual != Format::Original => {
+                    run.control.check()?;
+                    entry.fallback = Some(format!(
+                        "Không chuyển được sang {}: {error:#}",
+                        actual.label()
+                    ));
+                    actual = Format::Original;
+                    entry.format = asset.format.clone();
+                    ExportData::Original
+                }
+                Err(error) => return Err(error),
+            };
+            let base = if let Some(extension) = actual.extension() {
+                let stem = asset
+                    .name
+                    .rsplit_once('.')
+                    .map_or(asset.name.as_str(), |(stem, _)| stem);
+                format!("{}.{}", safe_name(stem), extension)
+            } else {
+                safe_name(&asset.name)
+            };
+            let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
+            let (sha256, bytes) = atomic(&directory.join(&name), run.control, |staged| {
+                match data {
+                    ExportData::Mesh(glb) => staged.write_all(&glb)?,
+                    ExportData::Image(pixels) => actual.encode(pixels, staged)?,
+                    ExportData::Original => {
+                        source::copy_and_hash(asset, staged, || run.control.check())?;
+                    }
                 }
                 Ok(())
-            })
+            })?;
+            Ok((name, sha256, bytes))
         })();
         match operation {
-            Ok((sha256, bytes)) => {
-                if !convert {
+            Ok((name, sha256, bytes)) => {
+                if actual == Format::Original {
                     catalog::set_hash(db, &asset.id, &sha256)?;
+                }
+                if let Some(reason) = &entry.fallback {
+                    run.warn(format!("{}: {reason}. Đã xuất nguyên bản.", asset.name));
                 }
                 entry.path = Some(format!("{folder}/{name}"));
                 entry.sha256 = Some(sha256);

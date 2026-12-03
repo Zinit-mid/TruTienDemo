@@ -76,6 +76,7 @@ fn check_size(width: u32, height: u32) -> Result<()> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Format {
     Original,
+    Auto,
     Png,
     Webp,
     Jpeg,
@@ -84,8 +85,9 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Original,
+        Self::Auto,
         Self::Png,
         Self::Webp,
         Self::Jpeg,
@@ -96,6 +98,7 @@ impl Format {
     pub fn label(self) -> &'static str {
         match self {
             Self::Original => "Nguyên bản",
+            Self::Auto => "Tự động",
             Self::Png => "PNG",
             Self::Webp => "WEBP",
             Self::Jpeg => "JPEG",
@@ -106,7 +109,7 @@ impl Format {
 
     pub fn extension(self) -> Option<&'static str> {
         match self {
-            Self::Original => None,
+            Self::Original | Self::Auto => None,
             Self::Png => Some("png"),
             Self::Webp => Some("webp"),
             Self::Jpeg => Some("jpg"),
@@ -117,7 +120,7 @@ impl Format {
 
     pub fn encode(self, pixels: RgbaImage, output: impl Write + Seek) -> Result<()> {
         let format = match self {
-            Self::Original | Self::Glb => bail!("Cần chọn định dạng ảnh đầu ra"),
+            Self::Original | Self::Auto | Self::Glb => bail!("Cần chọn định dạng ảnh đầu ra"),
             Self::Png => ImageFormat::Png,
             Self::Webp => ImageFormat::WebP,
             Self::Jpeg => ImageFormat::Jpeg,

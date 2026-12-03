@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.4
+
+- Thêm định dạng xuất Tự động cho danh sách gồm nhiều loại tài nguyên.
+- Chuyển ảnh hỗ trợ sang PNG và Mesh Unity sang GLB. Nếu không giải mã được, lưu nguyên bản và ghi lý do trong nhật ký và manifest.
+
 ## 0.18.3
 
 - Thêm bộ lọc Thư mục nguồn để xem và xuất tài nguyên của từng thư mục sau khi quét chung nhiều game.

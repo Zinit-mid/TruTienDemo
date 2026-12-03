@@ -624,6 +624,11 @@ impl Studio {
                                         format,
                                         format.label(),
                                     )
+                                    .on_hover_text(if format == Format::Auto {
+                                        "Xuất ảnh sang PNG, Mesh Unity sang GLB và giữ tệp khác ở dạng gốc."
+                                    } else {
+                                        format.label()
+                                    })
                                     .changed();
                             }
                         });
