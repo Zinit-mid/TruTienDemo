@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 33 bài kiểm thử tích hợp đã qua.
 - Kiểm tra cả bốn chỉ số thành phần quaternion bỏ đi, dấu âm, mốc thời gian 6 bit bắc qua byte và đồng tồn tại đường cong vị trí CUBICSPLINE. Clip có mốc trùng hoặc dữ liệu bị cắt được bỏ qua. Xuất Nguyên bản vẫn giữ byte nguồn.
 - UnityPy 1.25.4 đọc bốn khóa quaternion và 16 giá trị tiếp tuyến đóng gói. Godot 4.7.2 nhập GLB với tốc độ lấy mẫu 120 Hz, xác nhận tư thế ReachPacked tại 0, 0,25, 0,75 và 1,25 giây.
-- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+- Giao diện Linux/Xvfb phát, tạm dừng và tua ReachPacked. Hình dạng lưới đổi khi phát và trở về tư thế ban đầu ở 0 giây.
+- Build chéo Windows x64 thành công. GitHub Actions trên Windows x64 đã qua format, Clippy, 33 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47098272166).
+- Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.17.0
 
