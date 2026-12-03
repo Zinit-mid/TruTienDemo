@@ -5,10 +5,16 @@ use std::{collections::HashMap, io::Cursor};
 
 #[derive(Default)]
 pub(super) struct SurfaceMaterials {
-    slots: Vec<Option<usize>>,
+    slots: Vec<Option<MaterialSlot>>,
     materials: Vec<Value>,
     textures: Vec<Value>,
     images: Vec<Value>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MaterialSlot {
+    pub(super) index: usize,
+    pub(super) uv: Option<[f32; 4]>,
 }
 
 impl SurfaceMaterials {
@@ -26,21 +32,20 @@ impl SurfaceMaterials {
                     "metallicFactor": 0,
                     "roughnessFactor": 1,
                 });
-                if let Some(texture) = surface.texture.filter(|_| uv) {
-                    let index = cache
-                        .entry(texture.id.clone())
-                        .or_insert_with(|| result.embed_texture(&texture, glb, &mut remaining));
-                    if let Some(index) = *index {
-                        pbr["baseColorTexture"] = json!({"index": index});
-                    }
-                }
+                let uv = surface.texture.filter(|_| uv).and_then(|texture| {
+                    let index = (*cache.entry(texture.asset.id.clone()).or_insert_with(|| {
+                        result.embed_texture(&texture.asset, glb, &mut remaining)
+                    }))?;
+                    pbr["baseColorTexture"] = json!({"index": index});
+                    Some(texture.uv)
+                });
                 let index = result.materials.len();
                 result.materials.push(json!({
                     "name": surface.name,
                     "doubleSided": true,
                     "pbrMetallicRoughness": pbr,
                 }));
-                index
+                MaterialSlot { index, uv }
             });
             result.slots.push(material);
         }
@@ -79,7 +84,7 @@ impl SurfaceMaterials {
         Some(index)
     }
 
-    pub(super) fn slot(&self, slot: usize) -> Option<usize> {
+    pub(super) fn slot(&self, slot: usize) -> Option<MaterialSlot> {
         self.slots.get(slot).copied().flatten()
     }
 

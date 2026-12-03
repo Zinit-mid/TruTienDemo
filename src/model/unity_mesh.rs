@@ -1,13 +1,15 @@
 use crate::{catalog::Asset, source};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 mod materials;
 mod skin;
 
 const MAX_VERTICES: usize = 1_000_000;
 const MAX_INDICES: usize = 3_000_000;
+const MAX_EXTRA_UV_BYTES: usize = 64 * 1024 * 1024;
+const UV0: &str = "TEXCOORD_0";
 
 struct Part {
     slot: usize,
@@ -32,6 +34,21 @@ impl Channel {
             2 | 3 | 6 | 7 => 1,
             other => bail!("VertexFormat Unity #{other} chưa hỗ trợ"),
         })
+    }
+
+    fn float_components(self, stream: Stream, vertices: &[u8], vertex: usize) -> [f32; 3] {
+        let size = if self.format == 0 { 4 } else { 2 };
+        let offset = stream.offset + vertex * stream.stride + self.offset;
+        let mut values = [0.; 3];
+        for (component, value) in values[..self.dimension].iter_mut().enumerate() {
+            let at = offset + component * size;
+            *value = if size == 4 {
+                f32::from_le_bytes(vertices[at..at + 4].try_into().unwrap())
+            } else {
+                half(u16::from_le_bytes(vertices[at..at + 2].try_into().unwrap()))
+            };
+        }
+        values
     }
 }
 
@@ -136,7 +153,7 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
 
     let mut glb = MeshGlb::default();
     let mut attributes = Map::new();
-    for (index, label, dimension) in [(0, "POSITION", 3), (1, "NORMAL", 3), (4, "TEXCOORD_0", 2)] {
+    for (index, label, dimension) in [(0, "POSITION", 3), (1, "NORMAL", 3), (4, UV0, 2)] {
         let Some(channel) = channels.get(index).filter(|c| c.dimension > 0) else {
             ensure!(index != 0, "Mesh Unity thiếu kênh POSITION");
             continue;
@@ -146,21 +163,11 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
             "Kênh {label} cần Float32 hoặc Float16 với {dimension} thành phần"
         );
         let stream = streams[channel.stream];
-        let size = channel.component_size()?;
         let start = glb.bin.len();
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         for vertex in 0..vertex_count {
-            let offset = stream.offset + vertex * stream.stride + channel.offset;
-            let mut values = [0.0; 3];
-            for (component, value) in values[..dimension].iter_mut().enumerate() {
-                let at = offset + component * size;
-                *value = if size == 4 {
-                    f32::from_le_bytes(vertices[at..at + 4].try_into()?)
-                } else {
-                    half(u16::from_le_bytes(vertices[at..at + 2].try_into()?))
-                };
-            }
+            let mut values = channel.float_components(stream, vertices, vertex);
             if index == 4 {
                 values[1] = 1.0 - values[1]; // Unity UV origin is bottom left.
             } else {
@@ -204,16 +211,12 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
     )?;
 
     let materials = if (year, minor) == (2022, 3) {
-        materials::SurfaceMaterials::collect(
-            asset,
-            count,
-            attributes.contains_key("TEXCOORD_0"),
-            &mut glb,
-        )
+        materials::SurfaceMaterials::collect(asset, count, attributes.contains_key(UV0), &mut glb)
     } else {
         materials::SurfaceMaterials::default()
     };
     let mut primitives = Vec::with_capacity(parts.len());
+    let mut uv_accessors = HashMap::new();
     for part in parts {
         let length = part.count * index_size;
         ensure!(
@@ -247,7 +250,25 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         );
         let mut primitive = json!({"attributes":attributes,"indices":indices,"mode":4});
         if let Some(material) = materials.slot(part.slot) {
-            primitive["material"] = json!(material);
+            primitive["material"] = json!(material.index);
+            if let Some(uv) = material.uv.filter(|uv| *uv != [1., 1., 0., 0.]) {
+                let key = uv.map(f32::to_bits);
+                let bytes_with_new_uv = (uv_accessors.len() + 1) * vertex_count * 8;
+                let accessor = match uv_accessors.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        ensure!(
+                            bytes_with_new_uv <= MAX_EXTRA_UV_BYTES,
+                            "Dữ liệu UV vật liệu Unity vượt giới hạn 64 MiB"
+                        );
+                        let channel = channels[4];
+                        *entry.insert(transformed_uv(&mut glb, vertex_count, uv, |vertex| {
+                            channel.float_components(streams[channel.stream], vertices, vertex)
+                        })?)
+                    }
+                };
+                primitive["attributes"][UV0] = json!(accessor);
+            }
         }
         primitives.push(primitive);
     }
@@ -258,6 +279,33 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         skin,
         materials,
     )
+}
+
+fn transformed_uv(
+    glb: &mut MeshGlb,
+    vertex_count: usize,
+    transform: [f32; 4],
+    coordinates: impl Fn(usize) -> [f32; 3],
+) -> Result<usize> {
+    let [scale_u, scale_v, offset_u, offset_v] = transform.map(f64::from);
+    let start = glb.bin.len();
+    for vertex in 0..vertex_count {
+        let [u, v, _] = coordinates(vertex).map(f64::from);
+        let u = (u * scale_u + offset_u) as f32;
+        // Apply the transform in Unity space, then flip V for glTF.
+        let v = (1. - (v * scale_v + offset_v)) as f32;
+        ensure!(
+            u.is_finite() && v.is_finite(),
+            "UV vật liệu Unity ngoài phạm vi"
+        );
+        glb.bin.extend(u.to_le_bytes());
+        glb.bin.extend(v.to_le_bytes());
+    }
+    Ok(glb.accessor(
+        start,
+        Some(34962),
+        json!({"componentType":5126,"count":vertex_count,"type":"VEC2"}),
+    ))
 }
 
 fn read_streamed_vertices(asset: &Asset, reader: &mut Reader<'_>, year: u32) -> Result<Vec<u8>> {

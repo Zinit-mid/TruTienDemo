@@ -7,7 +7,17 @@ use std::collections::HashMap;
 pub(crate) struct SurfaceMaterial {
     pub name: String,
     pub color: [f32; 4],
-    pub texture: Option<Asset>,
+    pub texture: Option<SurfaceTexture>,
+}
+
+pub(crate) struct SurfaceTexture {
+    pub asset: Asset,
+    pub uv: [f32; 4],
+}
+
+struct TextureSlot {
+    id: i64,
+    uv: [f32; 4],
 }
 
 pub(in crate::source) fn find(
@@ -66,11 +76,12 @@ pub(in crate::source) fn find(
                 .get(&id)
                 .filter(|object| file == 0 && object.class_id == 21 && object.size <= 256 * 1024)?;
             let bytes = read(object.offset, object.size).ok()?;
-            let (name, color, texture_id) = properties(&bytes).ok()?;
-            let texture = texture_id
-                .and_then(|id| objects.get(&id))
-                .filter(|object| object.class_id == 28 && object.size <= 32 * 1024 * 1024)
-                .map(|object| Asset {
+            let (name, color, texture) = properties(&bytes).ok()?;
+            let texture = texture.and_then(|slot| {
+                let object = objects
+                    .get(&slot.id)
+                    .filter(|object| object.class_id == 28 && object.size <= 32 * 1024 * 1024)?;
+                let asset = Asset {
                     id: format!("unity-material-texture-{}", object.path_id),
                     name: format!("Texture2D-{}", object.path_id),
                     group: Group::Image,
@@ -87,7 +98,9 @@ pub(in crate::source) fn find(
                     favorite: false,
                     custom_group: None,
                     sha256: None,
-                });
+                };
+                Some(SurfaceTexture { asset, uv: slot.uv })
+            });
             Some(SurfaceMaterial {
                 name,
                 color,
@@ -115,7 +128,7 @@ fn strings(reader: &mut Reader<'_>, width: usize) -> Result<()> {
     Ok(())
 }
 
-fn properties(bytes: &[u8]) -> Result<(String, [f32; 4], Option<i64>)> {
+fn properties(bytes: &[u8]) -> Result<(String, [f32; 4], Option<TextureSlot>)> {
     let mut reader = Reader::new(bytes);
     let name = string(&mut reader)?.to_owned();
     reader.take(12)?; // Shader pointer
@@ -131,10 +144,10 @@ fn properties(bytes: &[u8]) -> Result<(String, [f32; 4], Option<i64>)> {
         let key = string(&mut reader)?;
         let (file, id) = reader.pointer()?;
         let uv: [f32; 4] = vector(&mut reader)?;
-        if file == 0 && id != 0 && uv == [1., 1., 0., 0.] {
+        if file == 0 && id != 0 {
             match key {
-                "_BaseMap" => base_map = Some(id),
-                "_MainTex" => main_tex = Some(id),
+                "_BaseMap" => base_map = Some(TextureSlot { id, uv }),
+                "_MainTex" => main_tex = Some(TextureSlot { id, uv }),
                 _ => {}
             }
         }

@@ -2869,8 +2869,20 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
     let mesh = unity_mesh_fixture::pack(false, 0, 3);
     let renderer = unity_rig_fixture::renderer_with_materials(107, &[], &[(0, 801), (0, 802)]);
     let conflict = unity_rig_fixture::renderer_with_materials(107, &[], &[(0, 802), (0, 801)]);
-    let warm = unity_rig_fixture::material("Màu nóng", "_BaseMap", (0, 901), [1., 0.5, 0.25, 1.]);
-    let cool = unity_rig_fixture::material("Màu lạnh", "_MainTex", (0, 901), [0.25, 0.5, 1., 1.]);
+    let warm = unity_rig_fixture::material(
+        "Màu nóng",
+        "_BaseMap",
+        (0, 901),
+        [1., 0.5, 0.25, 1.],
+        [2., 1.25, 0.125, 0.25],
+    );
+    let cool = unity_rig_fixture::material(
+        "Màu lạnh",
+        "_MainTex",
+        (0, 901),
+        [0.25, 0.5, 1., 1.],
+        [1., 1., 0., 0.],
+    );
     let texture = unity_texture_fixture::pack(
         true,
         unity_texture_fixture::Texture {
@@ -2936,7 +2948,19 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
         let decoded = image::load_from_memory(&blob[view.offset()..view.offset() + view.length()])?
             .to_rgba8();
         assert_eq!(decoded, expected);
+        assert_eq!(glb.textures().len(), 1);
+        let expected_uv = [
+            [[0.125, 0.75], [1.125, -0.5], [2.125, 0.75]],
+            [[0., 1.], [0.5, 0.], [1., 1.]],
+        ];
         for (i, primitive) in primitives.iter().enumerate() {
+            let uv = primitive
+                .reader(|_| Some(blob.as_slice()))
+                .read_tex_coords(0)
+                .unwrap()
+                .into_f32()
+                .collect::<Vec<_>>();
+            assert_eq!(uv, expected_uv[i].repeat(2));
             let material = primitive.material();
             assert_eq!(material.name(), Some(["Màu nóng", "Màu lạnh"][i]));
             assert!(material.double_sided());
@@ -2952,6 +2976,16 @@ fn unity_mesh_embeds_local_base_color_materials_and_rejects_ambiguous_slots() ->
         }
         let preview = model::preview(mesh)?;
         assert!(preview.appearance.material(Some(0)).texture.is_some());
+        let preview = preview.surface_pose(None, 0., false);
+        assert_eq!(preview.surfaces.len(), 2);
+        for (surface, [a, b, c]) in preview.surfaces.iter().zip(expected_uv) {
+            let uv = surface
+                .vertices
+                .iter()
+                .map(|vertex| vertex.uv)
+                .collect::<Vec<_>>();
+            assert_eq!(uv, [a, c, b]);
+        }
     }
     Ok(())
 }

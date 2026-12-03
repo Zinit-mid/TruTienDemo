@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.6
+
+- Giữ tỷ lệ và độ lệch UV của texture màu Unity 2022.3 theo từng submesh, cả khi xem trước và xuất GLB.
+- Dùng chung ảnh PNG nhúng giữa nhiều vật liệu tham chiếu cùng Texture2D. Mẫu Mesh-107 có họa tiết lặp và lệch UV.
+
 ## 0.18.5
 
 - Gắn vật liệu màu cơ bản và nhúng Texture2D dưới dạng PNG vào GLB của Unity 2022.3 khi SkinnedMeshRenderer, Material và texture ở cùng SerializedFile.

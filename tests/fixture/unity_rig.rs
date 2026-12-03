@@ -69,7 +69,13 @@ fn pointer(bytes: &mut Vec<u8>, file: i32, id: i64) {
     bytes.extend(id.to_le_bytes());
 }
 
-pub fn material(name: &str, slot: &str, texture: (i32, i64), tint: [f32; 4]) -> Vec<u8> {
+pub fn material(
+    name: &str,
+    slot: &str,
+    texture: (i32, i64),
+    tint: [f32; 4],
+    uv: [f32; 4],
+) -> Vec<u8> {
     let mut bytes = Vec::new();
     let string = |bytes: &mut Vec<u8>, value: &str| {
         word(bytes, value.len() as u32);
@@ -84,7 +90,7 @@ pub fn material(name: &str, slot: &str, texture: (i32, i64), tint: [f32; 4]) -> 
     word(&mut bytes, 1);
     string(&mut bytes, slot);
     pointer(&mut bytes, texture.0, texture.1);
-    for value in [1f32, 1., 0., 0.] {
+    for value in uv {
         bytes.extend(value.to_le_bytes());
     }
     bytes.extend([0; 8]); // Ints and floats

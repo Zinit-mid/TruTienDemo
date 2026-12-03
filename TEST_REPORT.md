@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.5
+# Kiểm thử v0.18.6
+
+- Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
+- Fixture xác nhận hai submesh giữ UV riêng và dùng chung một PNG nhúng. Tọa độ UV sau khi xem trước và đọc lại GLB khớp với giá trị kỳ vọng, gồm phép đổi chiều V từ Unity sang glTF.
+- UnityPy đọc đúng tỷ lệ và độ lệch trong gói mẫu. Godot 4.7.2 mở GLB của Mesh-107, giữ UV đã biến đổi và ảnh ở bề mặt đầu, UV mặc định ở bề mặt thứ hai.
+- Biên dịch chéo bản Windows PE32+ x64 thành công. Chưa mở GUI trực tiếp trên Windows hoặc thử với game thực tế của người dùng.
+
+## Kết quả v0.18.5
 
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture Unity 2022.3 xác nhận hai submesh giữ đúng slot và tint, dùng chung một PNG nhúng có pixel và alpha trùng Texture2D nguồn. Renderer có slot mâu thuẫn vẫn xuất được hình học.

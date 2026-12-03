@@ -36,8 +36,20 @@ fn main() -> anyhow::Result<()> {
     let other_renderer = unity_rig::renderer(105, &[]);
     let renderer =
         unity_rig::renderer_with_materials(107, &[(0, 601), (0, 603)], &[(0, 201), (0, 202)]);
-    let primary = unity_rig::material("Hoa tiet", "_BaseMap", (0, 206), [1., 1., 1., 1.]);
-    let secondary = unity_rig::material("Mau xanh", "_MainTex", (0, 0), [0.2, 0.6, 1., 1.]);
+    let primary = unity_rig::material(
+        "Hoa tiet",
+        "_BaseMap",
+        (0, 206),
+        [1., 1., 1., 1.],
+        [2., 1.25, 0.125, 0.25],
+    );
+    let secondary = unity_rig::material(
+        "Mau xanh",
+        "_MainTex",
+        (0, 0),
+        [0.2, 0.6, 1., 1.],
+        [1., 1., 0., 0.],
+    );
     let albedo = unity_texture::pack(
         true,
         unity_texture::Texture {
