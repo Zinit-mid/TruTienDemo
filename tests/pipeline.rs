@@ -2248,3 +2248,121 @@ fn unity_streamed_animation_preserves_cubic_and_step_across_generic_clips() -> R
     assert_eq!(source::bytes(original, 8192)?, corrupt);
     Ok(())
 }
+
+#[test]
+fn unity_legacy_euler_exports_full_turns_and_applies_serialized_axis_order() -> Result<()> {
+    use glam::{Quat, Vec3};
+    use gltf::animation::{util::ReadOutputs, Interpolation};
+    use unity_animation_fixture::euler_clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    let forearm = positioned(503, 601, &[], [1., 1.5, 0.]);
+    let hips_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let spin = euler_clip("SpinEuler", "Hips/Forearm", 4, [0., 0., 360.]);
+    let compound = euler_clip("CompoundEuler", "Hips/Forearm", 4, [90., 60., 120.]);
+    let xyz = euler_clip("XYZ", "Hips/Forearm", 0, [90., 60., 120.]);
+    let invalid = euler_clip("InvalidOrder", "Hips/Forearm", 6, [90., 60., 120.]);
+    let too_many = euler_clip("TooMany", "Hips/Forearm", 4, [0., 0., 1e8]);
+    let assets = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &forearm),
+            (1, 501, &hips_name),
+            (1, 503, &forearm_name),
+            (74, 801, &spin),
+            (74, 802, &compound),
+            (74, 803, &xyz),
+            (74, 804, &invalid),
+            (74, 805, &too_many),
+        ],
+    );
+    let path = temp.path().join("euler.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Euler", &assets, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("euler.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let glb = model::unity_mesh_glb(mesh)?;
+    let gltf = gltf::Gltf::from_slice(&glb)?;
+    assert_eq!(gltf.animations().len(), 3);
+    for animation in gltf.animations() {
+        let channel = animation.channels().next().unwrap();
+        assert_eq!(animation.channels().count(), 1);
+        assert_eq!(channel.target().node().name(), Some("Forearm"));
+        assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
+        let reader = channel.reader(|_| gltf.blob.as_deref());
+        let times = reader.read_inputs().unwrap().collect::<Vec<_>>();
+        let ReadOutputs::Rotations(values) = reader.read_outputs().unwrap() else {
+            panic!("Kênh Euler không được xuất thành quaternion")
+        };
+        let values = values.into_f32().map(Quat::from_array).collect::<Vec<_>>();
+        assert_eq!(times.len(), values.len());
+        assert_eq!(times[0], 0.);
+        assert_eq!(times[times.len() - 1], 1.);
+        assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(values.windows(2).all(|pair| pair[0].dot(pair[1]) > 0.));
+        for (&time, actual) in times.iter().zip(&values) {
+            let blend = time * time * (3. - 2. * time);
+            let [x, y, z] = if animation.name() == Some("SpinEuler") {
+                [0., 0., -360.]
+            } else {
+                [90., -60., -120.]
+            }
+            .map(|degrees: f32| (degrees * blend).to_radians());
+            let [x, y, z] = [
+                Quat::from_rotation_x(x),
+                Quat::from_rotation_y(y),
+                Quat::from_rotation_z(z),
+            ];
+            let expected = if animation.name() == Some("XYZ") {
+                z * y * x
+            } else {
+                y * x * z
+            };
+            assert!((*actual * Vec3::X).distance(expected * Vec3::X) < 1e-5);
+            assert!((*actual * Vec3::Y).distance(expected * Vec3::Y) < 1e-5);
+        }
+        if animation.name() == Some("SpinEuler") {
+            assert!(values[0].dot(values[values.len() - 1]) < -0.9999);
+            // Verify interpolation between exported samples against the original cubic.
+            let t = 0.25f32;
+            let next = times.partition_point(|&time| time < t);
+            let mix = (t - times[next - 1]) / (times[next] - times[next - 1]);
+            let actual = values[next - 1].slerp(values[next], mix);
+            let expected = Quat::from_rotation_z(-360f32.to_radians() * 0.15625);
+            assert!((actual * Vec3::X).distance(expected * Vec3::X) < 0.002);
+        }
+    }
+    let preview = model::preview(mesh)?;
+    assert_eq!(preview.clips().len(), 3);
+    assert!(preview.clips().iter().all(|clip| clip.playable));
+    let original = assets
+        .iter()
+        .find(|asset| asset.name == "AnimationClip-804.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(original, 8192)?, invalid);
+    Ok(())
+}

@@ -18,6 +18,7 @@
 | src/model.rs | preview, inspect, read_buffers và metadata |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
 | src/source/unity_animation.rs | Curve Legacy, binding Generic, DenseClip và ConstantClip của AnimationClip Unity |
+| src/source/unity_animation/euler.rs | Đọc Euler Legacy và lấy mẫu thành khóa quaternion |
 | src/source/unity_animation/streamed.rs | Đọc khóa thưa và dựng nội suy cubic hoặc step cho StreamedClip |
 | src/source/unity_rig.rs | Tìm renderer của Mesh và khôi phục tên, quan hệ xương |
 | src/source/serialized.rs | Danh mục đối tượng Unity SerializedFile |

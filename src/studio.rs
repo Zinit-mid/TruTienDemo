@@ -1166,7 +1166,7 @@ impl Studio {
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
                         ("UnityFS", "Quét và xuất tệp trong AssetBundle không nén hoặc nén LZ4. Liệt kê Mesh, Texture2D, AnimationClip và lưu dữ liệu gốc của từng đối tượng SerializedFile."),
                         ("Unity Mesh", "Xem và xuất GLB từ Mesh Unity Windows 2020.3–2022.3. Hỗ trợ đỉnh nhúng, dữ liệu .resS/.resource, skin với tối đa bốn ảnh hưởng mỗi đỉnh và tên, quan hệ xương từ cùng SerializedFile. Chọn Nguyên bản để lưu .unityobj."),
-                        ("Unity AnimationClip", "Phát và xuất GLB các clip Legacy không nén hoặc Generic dùng StreamedClip, DenseClip và ConstantClip. Hỗ trợ kênh vị trí, quaternion và tỷ lệ khớp đường dẫn xương."),
+                        ("Unity AnimationClip", "Phát và xuất GLB các clip Legacy không nén hoặc Generic dùng StreamedClip, DenseClip và ConstantClip. Hỗ trợ vị trí, xoay quaternion hoặc Euler Legacy, và tỷ lệ khớp đường dẫn xương."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
                         ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),

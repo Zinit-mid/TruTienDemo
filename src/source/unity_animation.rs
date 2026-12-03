@@ -1,6 +1,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use glam::Quat;
 
+mod euler;
 mod streamed;
 
 pub(crate) struct Clip {
@@ -81,10 +82,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Clip> {
     let mut tracks = Vec::new();
     let mut budget = 65_536;
     r.curves(Property::Rotation, &mut tracks, &mut budget)?;
-    ensure!(
-        r.u32()? == 0 && r.u32()? == 0,
-        "Curve Euler hoặc rotation nén"
-    );
+    ensure!(r.u32()? == 0, "Curve rotation nén chưa hỗ trợ");
+    euler::read(&mut r, &mut tracks, &mut budget)?;
     r.curves(Property::Translation, &mut tracks, &mut budget)?;
     r.curves(Property::Scale, &mut tracks, &mut budget)?;
     ensure!(

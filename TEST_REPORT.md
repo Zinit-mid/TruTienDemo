@@ -1,4 +1,11 @@
-# Kiểm thử v0.15.0
+# Kiểm thử v0.16.0
+
+- Linux x86_64. Format, Clippy và 31 bài kiểm thử tích hợp đã qua.
+- Kiểm tra clip Legacy xoay đủ 360°, tiếp tuyến cubic giữa hai khóa và thứ tự trục ZXY hoặc XYZ. GLB giữ các mốc tăng dần và quaternion liên tục. App bỏ clip có thứ tự trục sai hoặc vượt giới hạn số khóa và vẫn đọc dữ liệu nguyên bản.
+- UnityPy 1.25.4 đọc SpinEuler với thứ tự trục ZXY và khóa cuối 360° từ gói mẫu. Godot 4.7.2 nhập cả bốn clip và xác nhận vòng xoay SpinEuler tại 0, 0,25, 0,5, 0,75 và 1 giây.
+- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.15.0
 
 - Linux x86_64. Format, Clippy và 30 bài kiểm thử tích hợp đã qua.
 - Kiểm tra StreamedClip có mốc khác nhau giữa các thành phần, bỏ frame mốc đầu/cuối, giữ tiếp tuyến cubic và bước nhảy STEP. DenseClip dùng đúng chỉ số kênh sau StreamedClip. ConstantClip có mặt trong suốt khoảng thời gian của clip. Khi chỉ số kênh sai, app bỏ clip và vẫn đọc được byte nguồn.

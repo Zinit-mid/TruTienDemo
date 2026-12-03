@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.16.0
+
+- Phát và xuất GLB cho đường cong xoay Euler trong Unity AnimationClip Legacy không nén.
+- Lấy mẫu quaternion theo độ thay đổi của góc để giữ thứ tự trục và chuyển động nhiều vòng. Gói Mesh-107 mẫu có clip SpinEuler.
+
 ## 0.15.0
 
 - Phát và xuất GLB cho Unity Generic StreamedClip có khóa thưa, nội suy cubic hoặc STEP.

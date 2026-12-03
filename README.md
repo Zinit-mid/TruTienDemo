@@ -40,9 +40,11 @@ Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin
 
 ### Phát và xuất AnimationClip Unity
 
-Trong **Mau-Unity-Mesh.bundle**, mở **Mesh-107**, chọn **ReachStream**, **ReachDense** hoặc **Reach** rồi bấm **Phát**. Chọn **GLB** rồi xuất Mesh-107 để lưu mô hình, skin và clip cùng tệp. App hỗ trợ AnimationClip Legacy không nén từ cùng SerializedFile, với các curve vị trí, quaternion và tỷ lệ. App chỉ gắn clip khi xác định được đường dẫn đích duy nhất và hệ tọa độ cục bộ phù hợp bind pose.
+Trong **Mau-Unity-Mesh.bundle**, mở **Mesh-107**, chọn **SpinEuler**, **ReachStream**, **ReachDense** hoặc **Reach** rồi bấm **Phát**. Chọn **GLB** rồi xuất Mesh-107 để lưu mô hình, skin và clip cùng tệp. App hỗ trợ AnimationClip Legacy không nén từ cùng SerializedFile, với các curve vị trí, xoay quaternion hoặc Euler, và tỷ lệ. App chỉ gắn clip khi xác định được đường dẫn đích duy nhất và hệ tọa độ cục bộ phù hợp bind pose.
 
-ReachStream minh họa clip Generic kết hợp đường cong thưa (StreamedClip), mẫu theo khung (DenseClip) và kênh cố định (ConstantClip). App ghép các kênh theo CRC32 đường dẫn xương. GLB dùng CUBICSPLINE hoặc STEP cho kênh thưa và LINEAR cho kênh lấy mẫu hoặc cố định. Một thuộc tính Transform phải dùng cùng kiểu nội suy cho các thành phần có chuyển động. Các thành phần quaternion cubic phải dùng chung mốc thời gian. Root motion riêng, kênh discrete, clip nén, Humanoid, Euler, weighted tangent và kênh điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
+**SpinEuler** minh họa xoay một vòng đủ 360°. App đọc thứ tự trục ghi trong clip Legacy, lấy mẫu thích ứng theo chuyển động và xuất khóa quaternion với nội suy LINEAR. Đường cong Euler cần tiếp tuyến hữu hạn, không có trọng số và dùng chế độ ngoại suy mặc định.
+
+ReachStream minh họa clip Generic kết hợp đường cong thưa (StreamedClip), mẫu theo khung (DenseClip) và kênh cố định (ConstantClip). App ghép các kênh theo CRC32 đường dẫn xương. GLB dùng CUBICSPLINE hoặc STEP cho kênh thưa và LINEAR cho kênh lấy mẫu hoặc cố định. Một thuộc tính Transform phải dùng cùng kiểu nội suy cho các thành phần có chuyển động. Các thành phần quaternion cubic phải dùng chung mốc thời gian. Root motion riêng, kênh discrete, clip nén, Humanoid, Euler trong clip Generic, weighted tangent và kênh điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
 
 ### Mở gói Godot PCK
 
