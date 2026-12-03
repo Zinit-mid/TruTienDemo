@@ -1,5 +1,9 @@
-use super::serialized::{Directory, Object};
+use super::{
+    serialized::{Directory, Object},
+    unity_animation,
+};
 use anyhow::{anyhow, ensure, Context, Result};
+use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 
 const MAX_JOINTS: usize = 4096;
@@ -13,6 +17,25 @@ const MAX_GAME_OBJECT_PREFIX: u64 = 16 * 1024;
 pub(crate) struct Joint {
     pub name: String,
     pub parent: Option<usize>,
+    pub frame: Option<Mat4>,
+    path: Option<Vec<String>>,
+}
+
+pub(crate) struct Rig {
+    pub joints: Vec<Joint>,
+    pub clips: Vec<BoundClip>,
+}
+
+pub(crate) struct BoundClip {
+    pub name: String,
+    pub tracks: Vec<(usize, unity_animation::Track)>,
+}
+
+#[derive(Clone, Copy)]
+struct Transform {
+    object: Option<i64>,
+    parent: Option<i64>,
+    frame: Option<Mat4>,
 }
 
 pub(super) fn find(
@@ -20,7 +43,7 @@ pub(super) fn find(
     mesh_path_id: i64,
     joint_count: usize,
     mut read_range: impl FnMut(u64, u64) -> Result<Vec<u8>>,
-) -> Result<Option<Vec<Joint>>> {
+) -> Result<Option<Rig>> {
     let mut remaining = 64 * 1024 * 1024u64;
     let mut read = |offset, size| {
         remaining = remaining
@@ -69,6 +92,12 @@ pub(super) fn find(
         indexes.len() == bones.len(),
         "Cây xương Unity có Transform trùng"
     );
+    let candidates = directory
+        .objects
+        .iter()
+        .filter(|o| o.class_id == 74 && o.size <= 4 * 1024 * 1024)
+        .take(64)
+        .collect::<Vec<_>>();
     let directory: HashMap<_, _> = directory
         .objects
         .iter()
@@ -76,12 +105,15 @@ pub(super) fn find(
         .map(|object| (object.path_id, object))
         .collect();
     let mut graph = HashMap::new();
+    let mut names = HashMap::new();
     let mut joints = Vec::with_capacity(bones.len());
     for &bone in &bones {
         let mut current = Some(bone);
         let mut trail = HashSet::new();
         let mut parent = None;
         let mut name = None;
+        let mut frame = None;
+        let mut path = (!candidates.is_empty()).then(Vec::new);
         while let Some(id) = current {
             ensure!(
                 trail.len() < MAX_DEPTH && trail.insert(id),
@@ -101,25 +133,97 @@ pub(super) fn find(
                 node
             };
 
-            if id == bone {
-                let game_object = node
-                    .0
-                    .and_then(|id| directory.get(&id))
-                    .filter(|o| o.class_id == 1)
-                    .context("Không tìm thấy GameObject của xương")?;
-                let data = read_prefix(&mut read, game_object, MAX_GAME_OBJECT_PREFIX)?;
-                name = Some(Reader::new(&data).game_object_name()?);
-            } else if parent.is_none() {
+            if id == bone || path.is_some() {
+                let label = names.entry(id).or_insert_with(|| {
+                    let object = node
+                        .object
+                        .and_then(|id| directory.get(&id))
+                        .filter(|o| o.class_id == 1)?;
+                    let data = read_prefix(&mut read, object, MAX_GAME_OBJECT_PREFIX).ok()?;
+                    Reader::new(&data).game_object_name().ok()
+                });
+                if id == bone {
+                    name = label.clone();
+                    frame = node.frame;
+                }
+                if let Some(parts) = &mut path {
+                    if let Some(label) = label.as_ref().filter(|name| !name.contains('/')) {
+                        parts.push(label.clone());
+                    } else {
+                        path = None;
+                    }
+                }
+            }
+            if id != bone && parent.is_none() {
                 parent = indexes.get(&id).copied();
             }
-            current = node.1;
+            current = node.parent;
+        }
+        if let Some(parts) = &mut path {
+            parts.reverse();
         }
         joints.push(Joint {
             name: name.context("Thiếu tên xương")?,
             parent,
+            frame,
+            path,
         });
     }
-    Ok(Some(joints))
+
+    let mut clips = Vec::new();
+    let mut keys_left: usize = 200_000;
+    for object in candidates {
+        let bound = read(object.offset, object.size)
+            .ok()
+            .and_then(|bytes| unity_animation::read(&bytes).ok())
+            .and_then(|clip| bind_clip(&joints, clip));
+        if let Some(clip) = bound {
+            let keys = clip
+                .tracks
+                .iter()
+                .map(|(_, track)| track.times.len())
+                .sum::<usize>();
+            if let Some(remaining) = keys_left.checked_sub(keys) {
+                keys_left = remaining;
+                clips.push(clip);
+            }
+        }
+    }
+    Ok(Some(Rig { joints, clips }))
+}
+
+fn bind_clip(joints: &[Joint], clip: unity_animation::Clip) -> Option<BoundClip> {
+    let mut seen = HashSet::new();
+    let mut anchor: Option<&[String]> = None;
+    let mut tracks = Vec::new();
+    for track in clip.tracks {
+        let parts = track.path.split('/').collect::<Vec<_>>();
+        if parts.iter().any(|part| part.is_empty()) {
+            return None;
+        }
+        let mut matches = joints.iter().enumerate().filter_map(|(index, joint)| {
+            let full = joint.path.as_deref()?;
+            let start = full.len().checked_sub(parts.len())?;
+            full[start..]
+                .iter()
+                .map(String::as_str)
+                .eq(parts.iter().copied())
+                .then_some((index, &full[..start]))
+        });
+        let (joint, root) = matches.next()?;
+        if matches.next().is_some()
+            || anchor.is_some_and(|other| other != root)
+            || !seen.insert((joint, track.property))
+        {
+            return None;
+        }
+        anchor = Some(root);
+        tracks.push((joint, track));
+    }
+    Some(BoundClip {
+        name: clip.name,
+        tracks,
+    })
 }
 
 fn read_prefix(
@@ -176,14 +280,31 @@ impl<'a> Reader<'a> {
         self.pointer()
     }
 
-    fn transform(&mut self) -> Result<(Option<i64>, Option<i64>)> {
-        let object = self.pointer()?;
-        // Ancestors without skin weights need only their parent references.
-        let object = (object.0 == 0 && object.1 != 0).then_some(object.1);
-        self.take(40)?; // Rotation, position and scale
+    fn transform(&mut self) -> Result<Transform> {
+        let (file, id) = self.pointer()?;
+        let object = (file == 0 && id != 0).then_some(id);
+        let bytes: &[u8; 40] = self.take(40)?.try_into()?;
+        let mut values = [0f32; 10];
+        for (value, raw) in values.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *value = f32::from_le_bytes(*raw);
+        }
+        let [x, y, z, w, tx, ty, tz, sx, sy, sz] = values;
+        let rotation = Quat::from_xyzw(x, -y, -z, w);
+        let translation = Vec3::new(-tx, ty, tz);
+        let scale = Vec3::new(sx, sy, sz);
+        let frame = (scale.is_finite()
+            && translation.is_finite()
+            && (rotation.length_squared() - 1.0).abs() < 0.01)
+            .then(|| {
+                Mat4::from_scale_rotation_translation(scale, rotation.normalize(), translation)
+            });
         let children = self.count(MAX_JOINTS)?;
         self.take(children * 12)?;
-        Ok((object, self.local_id()?))
+        Ok(Transform {
+            object,
+            parent: self.local_id()?,
+            frame,
+        })
     }
 
     fn game_object_name(&mut self) -> Result<String> {

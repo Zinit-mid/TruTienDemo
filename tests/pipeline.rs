@@ -1869,3 +1869,143 @@ fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Res
     }
     Ok(())
 }
+
+#[path = "fixture/unity_animation.rs"]
+mod unity_animation_fixture;
+
+#[test]
+fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() -> Result<()> {
+    use gltf::animation::{util::ReadOutputs, Interpolation};
+    use unity_animation_fixture::clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[602]);
+    let helper = transform(502, 601, &[603]);
+    let root_name = game_object("Hips", 601);
+    let helper_name = game_object("Helper", 602);
+    let child_name = game_object("Forearm", 603);
+    let good = clip("Reach", "Hips/Helper/Forearm", false);
+    let missing = clip("Missing", "Other/Forearm", false);
+    let weighted = clip("Weighted", "Hips/Helper/Forearm", true);
+
+    for (tag, position, animated) in [
+        ("valid", [1.0, 1.5, 0.0], true),
+        ("different-bind", [0.; 3], false),
+    ] {
+        let child = positioned(503, 602, &[], position);
+        let file = serialized_fixture::pack(
+            22,
+            false,
+            false,
+            &[
+                (43, 107, &mesh),
+                (137, 701, &renderer),
+                (4, 601, &root),
+                (4, 602, &helper),
+                (4, 603, &child),
+                (1, 501, &root_name),
+                (1, 502, &helper_name),
+                (1, 503, &child_name),
+                (74, 801, &good),
+                (74, 802, &missing),
+                (74, 803, &weighted),
+            ],
+        );
+        let path = temp.path().join(format!("{tag}.bundle"));
+        fs::write(
+            &path,
+            unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-Clip", &file, 4)]),
+        )?;
+        let db = catalog::database(&temp.path().join(format!("{tag}.sqlite3")))?;
+        let (assets, summary) = scan(vec![path], &db)?;
+        assert_eq!(summary.progress.warnings, 0);
+        let mesh = assets
+            .iter()
+            .find(|asset| model::is_unity_mesh(asset))
+            .unwrap();
+        let target = jobs::output_dir(temp.path())?;
+        let export = jobs::execute(
+            &db,
+            &Job::Export {
+                target: target.clone(),
+                assets: vec![mesh.clone()],
+                format: Format::Glb,
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        assert_eq!(export.progress.warnings, 0);
+        let manifest = read_json(&target.join("manifest.json"))?;
+        let output =
+            gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+        assert_eq!(
+            output.skins().next().unwrap().name(),
+            Some("Unity Scene Rig")
+        );
+        assert_eq!(output.animations().len(), usize::from(animated));
+        assert_eq!(
+            source::bytes(
+                assets
+                    .iter()
+                    .find(|a| a.name == "AnimationClip-803.unityobj")
+                    .unwrap(),
+                8192
+            )?,
+            weighted
+        );
+        if !animated {
+            continue;
+        }
+
+        let animation = output.animations().next().unwrap();
+        assert_eq!(animation.name(), Some("Reach"));
+        assert_eq!(animation.channels().count(), 3);
+        for channel in animation.channels() {
+            assert_eq!(
+                channel.sampler().interpolation(),
+                Interpolation::CubicSpline
+            );
+            assert!(matches!(
+                channel.target().node().transform(),
+                gltf::scene::Transform::Decomposed { .. }
+            ));
+            let reader = channel.reader(|_| output.blob.as_deref());
+            assert_eq!(reader.read_inputs().unwrap().collect::<Vec<_>>(), [0., 1.]);
+            match reader.read_outputs().unwrap() {
+                ReadOutputs::Translations(values) => {
+                    assert_eq!(channel.target().node().name(), Some("Hips"));
+                    assert_eq!(values.collect::<Vec<_>>()[4], [-0.8, 0., 0.]);
+                }
+                ReadOutputs::Rotations(values) => {
+                    assert_eq!(channel.target().node().name(), Some("Forearm"));
+                    assert!(
+                        (values.into_f32().collect::<Vec<_>>()[4][2]
+                            + std::f32::consts::FRAC_1_SQRT_2)
+                            .abs()
+                            < 1e-6
+                    );
+                }
+                ReadOutputs::Scales(values) => {
+                    assert_eq!(values.collect::<Vec<_>>()[4], [1.25, 1., 1.])
+                }
+                _ => panic!("Curve Unity không hợp lệ"),
+            }
+        }
+        let preview = model::preview(mesh)?;
+        assert!(preview.clips()[0].playable);
+        let x = |time| preview.pose(Some(0), time, true).bones[0][0][0];
+        assert!(((x(0.25) - x(0.0)) / (x(1.0) - x(0.0)) - 0.15625).abs() < 1e-5);
+    }
+    Ok(())
+}

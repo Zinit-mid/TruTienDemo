@@ -15,6 +15,7 @@
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |
 | Unity Texture2D Windows 2020.3–2022.3 | Đối tượng Class ID 28 trong SerializedFile, dữ liệu nhúng hoặc tệp .resS/.resource | Xem ảnh 2D và alpha | PNG, WebP, JPEG, TGA hoặc đối tượng gốc |
 | Unity Mesh Windows 2020.3–2022.3 | Class ID 43, mesh dạng tam giác có đỉnh nhúng hoặc lưu ở .resS/.resource | Mô hình 3D và các điểm xương ở bind pose | GLB giữ vị trí, pháp tuyến, UV0, submesh và skin được hỗ trợ, hoặc .unityobj nguyên bản |
+| Unity AnimationClip Legacy không nén | Vị trí, quaternion và tỷ lệ từ cùng SerializedFile, ghép theo đường dẫn xương đủ rõ | Phát trên mesh có skin | GLB kèm clip CUBICSPLINE, hoặc .unityobj nguyên bản |
 | Unreal UASSET và một số gói khác | Một số chữ ký, ghi rõ hạn chế | Chưa có bộ đọc | Gói nguyên bản |
 | Nhân vật, quái, Boss, vũ khí, trang bị, hiệu ứng, bản đồ | Nhóm thủ công | Theo định dạng của tệp | Theo nhóm đã gán |
 
@@ -22,7 +23,7 @@ Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapi
 
 PCK đọc tối đa 200.000 mục, 64 MiB danh mục, 4.096 byte đường dẫn và 4 GiB mỗi tệp. App kiểm tra MD5 của từng mục khi có trong danh mục và đọc hết tệp. PCK nhúng trong EXE, gói sparse, dữ liệu mã hóa và bản vá delta chưa hỗ trợ. CTEX dạng Basis Universal, ETC, ASTC, BC6/HDR và các kiểu pixel khác chưa giải mã. CTEX chưa hỗ trợ và tệp Godot như RES, SCN có thể lưu ở dạng gốc. glTF dùng texture hoặc buffer rời cần các tệp đó theo đường dẫn tham chiếu khi mang ra ngoài gói.
 
-UnityFS hỗ trợ gói độc lập với danh mục kết hợp, lưu thô hoặc nén LZ4/LZ4HC. Giới hạn 16 MiB cho danh mục, 64 MiB cho mỗi khối và 200.000 mục hoặc khối. UnityFS nén LZMA và gói mã hóa chưa hỗ trợ. SerializedFile được giới hạn ở 32 MiB metadata và tối đa 200.000 mục mỗi bảng. Dữ liệu .unityobj giữ nguyên byte của đối tượng và có thể cần thêm tài nguyên tham chiếu. Chưa hỗ trợ phát AnimationClip hoặc định dạng SerializedFile ngoài 17–22.
+UnityFS hỗ trợ gói độc lập với danh mục kết hợp, lưu thô hoặc nén LZ4/LZ4HC. Giới hạn 16 MiB cho danh mục, 64 MiB cho mỗi khối và 200.000 mục hoặc khối. UnityFS nén LZMA và gói mã hóa chưa hỗ trợ. SerializedFile được giới hạn ở 32 MiB metadata và tối đa 200.000 mục mỗi bảng. Dữ liệu .unityobj giữ nguyên byte của đối tượng và có thể cần thêm tài nguyên tham chiếu. Chưa hỗ trợ định dạng SerializedFile ngoài 17–22.
 
 Texture2D hỗ trợ Alpha8, R8, RGB24, RGBA32, ARGB32, BGRA32, RGB565, DXT1/BC1, DXT5/BC3 và BC4/BC5/BC7. App dùng mipmap lớn nhất và giữ alpha khi xuất PNG/WebP/TGA. Giới hạn 128 MiB cho dữ liệu đọc và 32 megapixel. Chưa hỗ trợ ASTC, ETC, Crunch, HDR, texture đã bỏ mipmap lớn, big-endian hoặc platform blob.
 

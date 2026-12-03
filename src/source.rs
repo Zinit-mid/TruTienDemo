@@ -13,8 +13,9 @@ use zip::{read::ZipFile, ZipArchive};
 mod pck;
 mod serialized;
 mod unity;
+mod unity_animation;
 mod unity_rig;
-pub(crate) use unity_rig::Joint as UnityJoint;
+pub(crate) use unity_rig::Rig as UnityRig;
 
 pub const MAX_ZIP_ENTRY: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ZIP_RATIO: u64 = 1000;
@@ -760,7 +761,7 @@ pub(crate) fn unity_desktop_revision(asset: &Asset) -> Result<String> {
     }
 }
 
-pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option<Vec<UnityJoint>>> {
+pub(crate) fn unity_mesh_rig(asset: &Asset, joint_count: usize) -> Result<Option<UnityRig>> {
     let Origin::UnityObject(object) = &asset.origin else {
         return Err(anyhow!("Nguồn không phải đối tượng Unity"));
     };

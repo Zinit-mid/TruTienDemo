@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.13.0
+
+- Phát AnimationClip Unity Legacy không nén trên mesh có skin và xuất cùng GLB.
+- Giữ curve vị trí, xoay quaternion và tỷ lệ bằng nội suy cubic. Ghép clip theo đường dẫn Transform từ cùng SerializedFile.
+- Gói Mesh-107 mẫu có clip Reach.
+
 ## 0.12.0
 
 - Giữ tên xương và quan hệ xương cha gần nhất trong skin khi đọc đủ dữ liệu cảnh từ cùng SerializedFile.

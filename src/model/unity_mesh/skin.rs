@@ -191,6 +191,7 @@ impl Skin {
             .flatten();
         let localized = rig.as_ref().and_then(|rig| {
             let matrices = rig
+                .joints
                 .iter()
                 .enumerate()
                 .map(|(i, joint)| {
@@ -213,9 +214,9 @@ impl Skin {
         for (i, matrix) in self.rest.into_iter().enumerate() {
             let (name, matrix, parent) = if let (Some(rig), Some(matrices)) = (&rig, &localized) {
                 (
-                    rig[i].name.clone(),
+                    rig.joints[i].name.clone(),
                     matrices[i],
-                    rig[i].parent.map_or(1, |index| first_joint + index),
+                    rig.joints[i].parent.map_or(1, |index| first_joint + index),
                 )
             } else {
                 let name = self.hashes.get(i).map_or_else(
@@ -248,10 +249,78 @@ impl Skin {
             None,
             json!({"componentType":5126,"count":count,"type":"MAT4"}),
         );
+        if let (Some(rig), Some(matrices)) = (rig, localized) {
+            add_animations(glb, document, &mut nodes, first_joint, rig, &matrices);
+        }
         document["nodes"] = json!(nodes);
         document["scenes"][0]["nodes"] = json!([0, 1]);
         document["skins"] =
             json!([{"name":skin_name,"skeleton":1,"joints":joints,"inverseBindMatrices":inverse}]);
+    }
+}
+
+fn add_animations(
+    glb: &mut MeshGlb,
+    document: &mut Value,
+    nodes: &mut [Value],
+    first_joint: usize,
+    rig: source::UnityRig,
+    matrices: &[Mat4],
+) {
+    let mut animations = Vec::new();
+    for clip in rig.clips {
+        if !clip.tracks.iter().all(|(joint, _)| {
+            rig.joints[*joint]
+                .frame
+                .is_some_and(|frame| frame.abs_diff_eq(matrices[*joint], 1e-4))
+        }) {
+            continue;
+        }
+        let mut channels = Vec::new();
+        let mut samplers = Vec::new();
+        for (joint, track) in clip.tracks {
+            let node = &mut nodes[first_joint + joint];
+            if node
+                .as_object_mut()
+                .and_then(|node| node.remove("matrix"))
+                .is_some()
+            {
+                let (scale, rotation, translation) =
+                    matrices[joint].to_scale_rotation_translation();
+                node["translation"] = json!(translation.to_array());
+                node["rotation"] = json!(rotation.to_array());
+                node["scale"] = json!(scale.to_array());
+            }
+            let count = track.times.len();
+            let start = glb.bin.len();
+            for time in &track.times {
+                glb.bin.extend(time.to_le_bytes());
+            }
+            let input = glb.accessor(
+                start,
+                None,
+                json!({
+                    "componentType":5126,"count":count,"type":"SCALAR",
+                    "min":[track.times[0]],"max":[track.times[count-1]],
+                }),
+            );
+            let start = glb.bin.len();
+            let dimensions = track.property.dimensions();
+            for sample in track.samples.into_iter().flatten() {
+                for component in &sample[..dimensions] {
+                    glb.bin.extend(component.to_le_bytes());
+                }
+            }
+            let output = glb.accessor(start, None, json!({
+                "componentType":5126,"count":3*count,"type":if dimensions == 4 {"VEC4"} else {"VEC3"},
+            }));
+            channels.push(json!({"sampler":samplers.len(),"target":{"node":first_joint+joint,"path":track.property.path()}}));
+            samplers.push(json!({"input":input,"output":output,"interpolation":"CUBICSPLINE"}));
+        }
+        animations.push(json!({"name":clip.name,"channels":channels,"samplers":samplers}));
+    }
+    if !animations.is_empty() {
+        document["animations"] = json!(animations);
     }
 }
 

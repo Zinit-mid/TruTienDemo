@@ -22,7 +22,7 @@ Chọn **Tệp / Gói** và mở **Mau-Unity.bundle** đính kèm. Chọn **Bang
 
 Mở **Mau-Unity-Doi-Tuong.bundle** để xem ba mục **Mesh-105**, **Texture2D-206** và **AnimationClip-307**. Chọn một mục để xem Class ID, Path ID, kích thước và nguồn. Đánh dấu các mục cần lưu, chọn **Nguyên bản** rồi bấm **Xuất tài nguyên**. Có thể mở tệp SerializedFile rời hoặc quét tệp được đánh dấu là SerializedFile trong UnityFS.
 
-App xuất từng đối tượng thành tệp nhị phân **.unityobj** và vẫn cho lưu toàn bộ SerializedFile. Dữ liệu có thể tham chiếu tới tệp khác trong gói. Chưa phát AnimationClip Unity. Gói mẫu dùng dữ liệu đối tượng giả lập để kiểm tra danh mục và xuất tệp.
+App xuất từng đối tượng thành tệp nhị phân **.unityobj** và vẫn cho lưu toàn bộ SerializedFile. Dữ liệu có thể tham chiếu tới tệp khác trong gói. Gói mẫu dùng dữ liệu đối tượng giả lập để kiểm tra danh mục và xuất tệp.
 
 ### Xem trước và xuất texture Unity
 
@@ -36,7 +36,13 @@ Mở **Mau-Unity-Mesh.bundle**. Chọn **Mesh-105** để thử đỉnh nhúng h
 
 Bản này hỗ trợ mesh dạng tam giác từ bản build Windows Unity 2020.3–2022.3. Đỉnh có thể nằm trong đối tượng, trong .resS/.resource của cùng gói UnityFS hoặc cạnh tệp .assets rời theo đường dẫn tương đối. GLB giữ vị trí, pháp tuyến, UV0 và các submesh. Khi xuất .unityobj, giữ cả tệp đi kèm nếu muốn dùng lại dữ liệu gốc.
 
-Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin. GLB giữ chỉ số và trọng số xương (tối đa bốn ảnh hưởng mỗi đỉnh), cùng inverse bind matrix. Khi SkinnedMeshRenderer, Transform và GameObject nằm trong cùng SerializedFile, app giữ tên xương và nối từng xương với xương cha gần nhất có trọng số. Các Transform trung gian không thuộc skin được gộp vào biến đổi cục bộ khi xuất GLB. Nếu thiếu dữ liệu cảnh hợp lệ hoặc có nhiều cây xương khác nhau cùng dùng mesh, app dựng xương từ bind pose với tên tự động. Mesh nén, skin có số ảnh hưởng biến thiên, animation, blend shape, material và texture gắn trên mesh chưa được chuyển đổi.
+Chọn **Mesh-107** và bật **Hiện bộ xương** để thử mẫu có skin. GLB giữ chỉ số và trọng số xương (tối đa bốn ảnh hưởng mỗi đỉnh), cùng inverse bind matrix. Khi SkinnedMeshRenderer, Transform và GameObject nằm trong cùng SerializedFile, app giữ tên xương và nối từng xương với xương cha gần nhất có trọng số. Các Transform trung gian không thuộc skin được gộp vào biến đổi cục bộ khi xuất GLB. Nếu thiếu dữ liệu cảnh hợp lệ hoặc có nhiều cây xương khác nhau cùng dùng mesh, app dựng xương từ bind pose với tên tự động. Mesh nén, skin có số ảnh hưởng biến thiên, blend shape, material và texture gắn trên mesh chưa được chuyển đổi.
+
+### Phát và xuất AnimationClip Unity
+
+Trong **Mau-Unity-Mesh.bundle**, mở **Mesh-107**, chọn clip **Reach** và bấm **Phát**. Chọn **GLB** rồi xuất Mesh-107 để lưu mô hình, skin và clip cùng tệp. App hỗ trợ AnimationClip Legacy không nén từ cùng SerializedFile, với các curve vị trí, quaternion và tỷ lệ. App chỉ gắn clip khi xác định được đường dẫn đích duy nhất và hệ tọa độ cục bộ phù hợp bind pose.
+
+Các clip nén, Humanoid, Euler, weighted tangent và clip điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
 
 ### Mở gói Godot PCK
 

@@ -2,6 +2,8 @@
 mod serialized;
 #[path = "../tests/fixture/unity.rs"]
 mod unity;
+#[path = "../tests/fixture/unity_animation.rs"]
+mod unity_animation;
 #[path = "../tests/fixture/unity_mesh.rs"]
 mod unity_mesh;
 #[path = "../tests/fixture/unity_rig.rs"]
@@ -32,7 +34,8 @@ fn main() -> anyhow::Result<()> {
     let renderer = unity_rig::renderer(107, &[(0, 601), (0, 603)]);
     let root = unity_rig::transform(501, 0, &[602]);
     let intermediate = unity_rig::transform(502, 601, &[603]);
-    let child = unity_rig::transform(503, 602, &[]);
+    let child = unity_rig::positioned(503, 602, &[], [1.0, 1.5, 0.0]);
+    let clip = unity_animation::clip("Reach", "Hips/Helper/Forearm", false);
     let root_name = unity_rig::game_object("Hips", 601);
     let intermediate_name = unity_rig::game_object("Helper", 602);
     let child_name = unity_rig::game_object("Forearm", 603);
@@ -47,6 +50,7 @@ fn main() -> anyhow::Result<()> {
             (43, 106, &streamed),
             (43, 107, &skin),
             (137, 701, &renderer),
+            (74, 801, &clip),
             (4, 601, &root),
             (4, 602, &intermediate),
             (4, 603, &child),

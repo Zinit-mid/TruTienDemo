@@ -1,4 +1,11 @@
-# Kiểm thử v0.12.0
+# Kiểm thử v0.13.0
+
+- Linux x86_64. Format, Clippy và 28 bài kiểm thử tích hợp đã qua.
+- Bài kiểm thử Unity xác nhận clip Reach giữ đủ ba kênh cubic, đổi hệ tọa độ cho vị trí và quaternion, nội suy ở 0,25 giây và xuất GLB qua tác vụ bình thường. Bỏ clip có đích thiếu, weighted tangent hoặc hệ tọa độ khác bind pose. Vẫn xuất được skin và byte gốc.
+- UnityPy 1.25.4 đọc đúng ba curve trong gói mẫu. Godot 4.7.2 mở GLB và đưa clip đến 0,5 giây. Xương Hips dịch −0,4 theo X, Forearm xoay −45° theo Z và có tỷ lệ X 1,125.
+- Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.12.0
 
 - Linux x86_64. Format, Clippy và 27 bài kiểm thử tích hợp đã qua.
 - Kiểm tra tên xương có dấu, quan hệ qua Transform trung gian, giữ nguyên thứ tự skin và biến đổi ở bind pose. Cùng fixture chạy từ .assets rời và UnityFS.

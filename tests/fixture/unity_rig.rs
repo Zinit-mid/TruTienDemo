@@ -17,9 +17,17 @@ pub fn renderer(mesh: i64, bones: &[(i32, i64)]) -> Vec<u8> {
 }
 
 pub fn transform(object: i64, parent: i64, children: &[i64]) -> Vec<u8> {
+    positioned(object, parent, children, [0.; 3])
+}
+
+pub fn positioned(object: i64, parent: i64, children: &[i64], position: [f32; 3]) -> Vec<u8> {
     let mut bytes = Vec::new();
     pointer(&mut bytes, 0, object);
-    for value in [0f32, 0., 0., 1., 0., 0., 0., 1., 1., 1.] {
+    for value in [0f32, 0., 0., 1.]
+        .into_iter()
+        .chain(position)
+        .chain([1.; 3])
+    {
         bytes.extend(value.to_le_bytes());
     }
     word(&mut bytes, children.len() as u32);
