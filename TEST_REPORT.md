@@ -3,6 +3,8 @@
 - Linux x86_64. Format, Clippy và 39 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận texture Messiah bên trong mục MPK bọc ZZZ4 được nhận diện, ảnh BC1 5×3 giữ màu ở cạnh block và xuất PNG thành công.
 - Fixture RGBA8 giữ alpha và dùng mipmap ZSTD lớn nhất có pixel đọc được. Cửa sổ Zstandard vượt 64 MiB bị từ chối. Texture chỉ có EZST được lưu nguyên bản khi xuất Tự động.
+- Giao diện Linux/Xvfb hiển thị đúng hai màu của texture BC1 lấy từ gói mẫu trong bản phân phối. Khung nén từ CLI zstd giải được đúng từng byte và sai checksum bị từ chối.
+- GitHub Actions Windows x64 đã qua format, Clippy, 39 bài kiểm thử tích hợp, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47230331836).
 - Chưa chạy giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
 
 ## Kết quả v0.18.9
