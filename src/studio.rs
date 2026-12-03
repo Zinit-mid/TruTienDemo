@@ -771,7 +771,9 @@ impl Studio {
                     self.set_view(View::Log);
                 }
             } else {
-                ui.label("Kéo thả gói MPK, PCK, UnityFS, ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.");
+                ui.label(
+                    "Kéo thả gói MPK, PCK, UnityFS, ZIP, ảnh hoặc thư mục vào cửa sổ để bắt đầu.",
+                );
             }
         });
     }

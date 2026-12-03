@@ -892,7 +892,8 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
         Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
         Origin::Mpk(entry) => {
             ensure!(
-                entry.offset <= entry.archive_size && asset.size <= entry.archive_size - entry.offset,
+                entry.offset <= entry.archive_size
+                    && asset.size <= entry.archive_size - entry.offset,
                 "Mục MPK vượt phạm vi gói"
             );
             let mut file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
