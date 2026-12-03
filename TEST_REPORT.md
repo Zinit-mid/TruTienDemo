@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 32 bài kiểm thử tích hợp đã qua.
 - Kiểm tra Euler ZXY từ StreamedClip có khóa lệch nhau giữa các trục, bước nhảy STEP, DenseClip xoay đủ 360° khi có kênh StreamedClip đứng trước và ConstantClip đứng riêng. Dữ liệu bị cắt vẫn đọc được ở chế độ Nguyên bản.
 - UnityPy 1.25.4 đọc binding Euler của cả bốn clip và xác nhận số kênh từng vùng lưu. Godot 4.7.2 nhập cả tám clip từ GLB và khớp tư thế của bốn clip Euler Generic tại tám mốc thử.
-- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+- Giao diện Linux/Xvfb phát, tạm dừng và tua EulerStream. Lưới đổi tư thế khi phát và khớp ảnh ban đầu khi tua về 0 giây.
+- Build chéo Windows x64 thành công. GitHub Actions trên Windows x64 đã qua format, Clippy, 32 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47094918739).
+- Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.16.0
 
