@@ -4,6 +4,7 @@
 - Đỉnh lưu trong .resS của UnityFS LZ4 và .resource cạnh .assets rời. Fixture Unity 2020.3, 2021.3 và 2022.3 kiểm tra khác biệt trường cooking, dữ liệu va chạm có đệm, offset khác 0 và gói có thư mục con. GLB trùng byte với mẫu có đỉnh nhúng.
 - Kiểm tra lỗi đường dẫn vượt thư mục, tài nguyên thiếu, dải đọc sai, đỉnh bị cắt và kích thước vượt giới hạn. Xuất nguyên bản vẫn đọc được các đối tượng này.
 - UnityPy 1.25.4 cho cùng vị trí, pháp tuyến, UV và chỉ mục với hai mesh mẫu. Godot 4.7.2 mở GLB của mesh lấy đỉnh từ .resS, giữ đủ hai submesh.
+- GitHub Actions Windows x64 đã qua 23 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47042095266).
 - Giao diện Linux/Xvfb hiển thị mesh đọc từ .resS. Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.9.0
