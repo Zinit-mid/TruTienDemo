@@ -4,6 +4,7 @@
 - Texture2D RGBA32 trong tài nguyên Windows Unity 2021.3 và 2022.3. Đọc dữ liệu nhúng, dữ liệu .resS rời và dữ liệu .resS trong UnityFS LZ4. Xuất PNG giữ đúng màu, alpha và chiều ảnh. Xuất nguyên bản giữ byte của đối tượng.
 - Kiểm tra DXT1, DXT5 với kích thước lẻ, chuỗi mipmap thiếu, kiểu chưa hỗ trợ, đường dẫn vượt thư mục và dữ liệu stream vượt giới hạn tệp. Các kiểm thử CTEX tiếp tục qua với bộ giải mã BC dùng chung.
 - UnityPy 1.25.4 đọc gói mẫu và xuất ảnh của cả hai texture. Ảnh giải mã từ app khớp với hai ảnh tham chiếu ở từng pixel RGBA.
+- GitHub Actions trên Windows x64 đã qua Format, Clippy, 19 bài kiểm thử và đóng gói bản tải. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47034866647).
 - Giao diện Linux/Xvfb hiện đúng các màu tham chiếu của texture lấy từ .resS. Build chéo Windows x64 tạo EXE PE32+ (GUI). Chưa chạy giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.7.0
