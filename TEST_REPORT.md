@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.0
+# Kiểm thử v0.18.1
+
+- Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
+- Kiểm tra lý do bỏ clip trong cảnh báo xuất của các bộ mẫu Legacy, Dense, Streamed, Euler và quaternion nén. Clip có track xương lạ giữ phần khớp. Track đường dẫn rỗng bị bỏ riêng. Forearm đặt khác bind pose vẫn phát đủ ba track và giữ vị trí cảnh. Mesh dùng chung hai renderer chọn renderer đầu tiên và báo lại.
+- Chưa chạy GitHub Actions Windows và giao diện trên Windows cho bản này.
+
+## Kết quả v0.18.0
 
 - Linux x86_64. Format, Clippy và 33 bài kiểm thử tích hợp đã qua.
 - Kiểm tra cả bốn chỉ số thành phần quaternion bỏ đi, dấu âm, mốc thời gian 6 bit bắc qua byte và đồng tồn tại đường cong vị trí CUBICSPLINE. Clip có mốc trùng hoặc dữ liệu bị cắt được bỏ qua. Xuất Nguyên bản vẫn giữ byte nguồn.
