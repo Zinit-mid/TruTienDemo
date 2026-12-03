@@ -3,7 +3,9 @@
 - Linux x86_64. Format, Clippy và 36 bài kiểm thử tích hợp đã qua.
 - Fixture Unity 2022.3 xác nhận hai submesh giữ đúng slot và tint, dùng chung một PNG nhúng có pixel và alpha trùng Texture2D nguồn. Renderer có slot mâu thuẫn vẫn xuất được hình học.
 - UnityPy 1.25.4 đọc đúng slot Material 201 và 202 của renderer và Texture2D 206 từ gói mẫu. Godot 4.7.2 nhập GLB của Mesh-107, thấy hai bề mặt, ảnh 2×2 ở bề mặt đầu, màu tint ở bề mặt thứ hai, skin và ReachPacked.
-- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows hoặc thử với game của người dùng.
+- Giao diện Linux/Xvfb hiện màu xanh và ảnh nhiều màu trên hai bề mặt của Mesh-107 ở góc mặc định.
+- GitHub Actions Windows x64 đã qua format, Clippy, 36 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47145592596).
+- Chưa chạy giao diện trực tiếp trên Windows hoặc thử với game của người dùng.
 
 ## Kết quả v0.18.4
 
