@@ -3,6 +3,8 @@
 - Linux x86_64. Format, Clippy và 29 bài kiểm thử tích hợp đã qua.
 - Kiểm tra DenseClip có mốc bắt đầu khác 0, ba frame, đổi dấu quaternion để giữ xoay liên tục, ConstantClip và ghép xương theo CRC32. Bỏ clip có StreamedClip, binding sai hoặc dữ liệu bị cắt. Xuất nguyên bản vẫn giữ dữ liệu nguồn.
 - UnityPy đọc đúng số frame, số mẫu, giá trị ConstantClip và CRC32 của gói mẫu. Godot 4.7.2 mở GLB với cả Reach và ReachDense. Tại 0,5 giây, ReachDense dịch Hips −0,15 theo X, xoay Forearm −45° theo Z và giữ tỷ lệ X 1,25.
+- Giao diện Linux/Xvfb phát ReachDense và đổi tư thế mesh theo thời gian.
+- GitHub Actions đã build, đóng gói Windows x64 và vượt qua 29 bài kiểm thử. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47081693649).
 - Chưa kiểm thử giao diện trực tiếp trên Windows.
 
 ## Kết quả v0.13.0
