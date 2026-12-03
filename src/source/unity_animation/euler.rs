@@ -3,6 +3,8 @@ use glam::{DVec3, Quat};
 
 use super::{Property, Reader, Samples, Target, Track};
 
+const UNITY_EULER_AXES: [usize; 3] = [2, 0, 1];
+
 struct Key {
     time: f32,
     value: DVec3,
@@ -47,7 +49,7 @@ pub(super) fn read(
             1 => [0, 2, 1], // XZY
             2 => [1, 2, 0], // YZX
             3 => [1, 0, 2], // YXZ
-            4 => [2, 0, 1], // ZXY
+            4 => UNITY_EULER_AXES,
             5 => [2, 1, 0], // ZYX
             _ => anyhow::bail!("Thứ tự xoay Euler không hợp lệ"),
         };
@@ -62,6 +64,57 @@ pub(super) fn read(
         });
     }
     Ok(())
+}
+
+pub(super) fn sample_generic(
+    times: Vec<f32>,
+    samples: Samples,
+    budget: usize,
+) -> Result<(Vec<f32>, Samples)> {
+    ensure!(times.len() <= budget, "Euler vượt giới hạn keyframe");
+    let vector = |[x, y, z, _]: [f32; 4]| DVec3::new(f64::from(x), f64::from(y), f64::from(z));
+    let keys = match samples {
+        Samples::Cubic(values) => times
+            .into_iter()
+            .zip(values)
+            .map(|(time, [incoming, value, outgoing])| Key {
+                time,
+                value: vector(value),
+                incoming: vector(incoming),
+                outgoing: vector(outgoing),
+            })
+            .collect::<Vec<_>>(),
+        Samples::Linear(values) => {
+            let mut keys = times
+                .into_iter()
+                .zip(values)
+                .map(|(time, value)| Key {
+                    time,
+                    value: vector(value),
+                    incoming: DVec3::ZERO,
+                    outgoing: DVec3::ZERO,
+                })
+                .collect::<Vec<_>>();
+            for index in 1..keys.len() {
+                let previous = &keys[index - 1];
+                let next = &keys[index];
+                let slope = (next.value - previous.value)
+                    / (f64::from(next.time) - f64::from(previous.time));
+                keys[index - 1].outgoing = slope;
+                keys[index].incoming = slope;
+            }
+            keys
+        }
+        Samples::Step(values) => {
+            let rotations = values
+                .into_iter()
+                .map(|value| rotation(vector(value), UNITY_EULER_AXES).to_array())
+                .collect();
+            return Ok((times, Samples::Step(rotations)));
+        }
+    };
+    let (times, rotations) = bake(&keys, UNITY_EULER_AXES, budget)?;
+    Ok((times, Samples::Linear(rotations)))
 }
 
 fn read_vector(reader: &mut Reader<'_>) -> Result<DVec3> {

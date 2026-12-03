@@ -1,7 +1,7 @@
 use anyhow::{ensure, Context, Result};
 use glam::Quat;
 
-use super::{Property, Reader, Samples};
+use super::{Binding, Property, Reader, Samples};
 
 pub(super) struct Curves {
     channels: Vec<Vec<Key>>,
@@ -99,7 +99,7 @@ impl Curves {
         &self,
         start: usize,
         end: usize,
-        property: Property,
+        binding: Binding,
         budget: usize,
     ) -> Result<(Vec<f32>, Samples)> {
         let channels = &self.channels[start..end];
@@ -127,7 +127,8 @@ impl Curves {
             !(step && cubic),
             "Một Transform StreamedClip trộn nội suy step và cubic"
         );
-        if property == Property::Rotation && cubic {
+        let quaternion_binding = binding == Binding::Transform(Property::Rotation);
+        if quaternion_binding && cubic {
             ensure!(
                 channels[1..].iter().all(|channel| channel
                     .iter()
@@ -159,8 +160,10 @@ impl Curves {
                 sample[1][index] = value;
                 sample[2][index] = outgoing;
             }
-            sample = sample.map(|value| property.reflect(value));
-            if property == Property::Rotation {
+            if let Binding::Transform(property) = binding {
+                sample = sample.map(|value| property.reflect(value));
+            }
+            if quaternion_binding {
                 let quaternion = Quat::from_array(sample[1]);
                 ensure!(
                     (quaternion.length_squared() - 1.).abs() < 0.001,

@@ -34,6 +34,21 @@ pub(crate) enum Property {
     Scale,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Transform(Property),
+    Euler,
+}
+
+impl Binding {
+    fn dimensions(self) -> usize {
+        match self {
+            Self::Transform(property) => property.dimensions(),
+            Self::Euler => 3,
+        }
+    }
+}
+
 impl Property {
     pub fn path(self) -> &'static str {
         match self {
@@ -146,7 +161,9 @@ impl<'a> Reader<'a> {
         let constant_size = self.count(4096)?;
         let constants = self.take(constant_size * 4)?;
 
-        self.take(24)?; // Timing and root offsets in ClipMuscleConstant
+        let clip_start = self.take(4)?;
+        let clip_stop = self.take(4)?;
+        self.take(16)?; // Remaining timing and root offsets in ClipMuscleConstant
         self.skip_array(4)?;
         self.skip_array(8)?;
         self.skip_array(4)?;
@@ -165,17 +182,27 @@ impl<'a> Reader<'a> {
         if let (Some(&first), Some(&last)) = (times.first(), times.last()) {
             span = Some(span.map_or([first, last], |[a, b]| [a.min(first), b.max(last)]));
         }
+        if span.is_none() && constant_size != 0 {
+            let first = f32::from_le_bytes(clip_start.try_into()?);
+            let last = f32::from_le_bytes(clip_stop.try_into()?);
+            ensure!(
+                first.is_finite() && last.is_finite() && first >= 0. && first <= last,
+                "Mốc thời gian ConstantClip không hợp lệ"
+            );
+            span = Some([first, last]);
+        }
         let [first, last] = span.context("AnimationClip Generic thiếu mốc thời gian")?;
         let dense_end = stream_width + stride;
         let mut channel = 0;
         let mut key_budget: usize = 65_536;
         for _ in 0..bindings {
             let hash = self.u32()?;
-            let property = match self.u32()? {
-                1 => Property::Translation,
-                2 => Property::Rotation,
-                3 => Property::Scale,
-                _ => bail!("AnimationClip Generic có binding ngoài vị trí, quaternion, tỷ lệ"),
+            let binding = match self.u32()? {
+                1 => Binding::Transform(Property::Translation),
+                2 => Binding::Transform(Property::Rotation),
+                3 => Binding::Transform(Property::Scale),
+                4 => Binding::Euler,
+                _ => bail!("AnimationClip Generic có binding ngoài vị trí, xoay, tỷ lệ"),
             };
             let script = self.take(12)?;
             let class = self.u32()?;
@@ -184,16 +211,17 @@ impl<'a> Reader<'a> {
                 hash != 0 && class == 4 && script == [0; 12] && flags[..2] == [0; 2],
                 "AnimationClip Generic có binding ngoài Transform"
             );
-            let width = property.dimensions();
+            let width = binding.dimensions();
             let end = channel + width;
             let (timestamps, samples) = if end <= stream_width {
-                stream.track(channel, end, property, key_budget)?
+                stream.track(channel, end, binding, key_budget)?
             } else if channel >= stream_width && end <= dense_end {
+                ensure!(frames <= key_budget, "DenseClip vượt giới hạn keyframe");
                 let mut previous: Option<Quat> = None;
                 let values = (0..frames)
                     .map(|frame| {
                         let start = (frame * stride + channel - stream_width) * 4;
-                        dense_value(property, &dense[start..start + width * 4], &mut previous)
+                        dense_value(binding, &dense[start..start + width * 4], &mut previous)
                     })
                     .collect::<Result<Vec<_>>>()?;
                 (times.clone(), Samples::Linear(values))
@@ -203,11 +231,18 @@ impl<'a> Reader<'a> {
                     "Ranh giới StreamedClip, DenseClip và ConstantClip không hợp lệ"
                 );
                 let start = (channel - dense_end) * 4;
-                let value = dense_value(property, &constants[start..start + width * 4], &mut None)?;
+                let value = dense_value(binding, &constants[start..start + width * 4], &mut None)?;
                 if first == last {
                     (vec![first], Samples::Linear(vec![value]))
                 } else {
                     (vec![first, last], Samples::Linear(vec![value; 2]))
+                }
+            };
+            let (property, timestamps, samples) = match binding {
+                Binding::Transform(property) => (property, timestamps, samples),
+                Binding::Euler => {
+                    let (times, samples) = euler::sample_generic(timestamps, samples, key_budget)?;
+                    (Property::Rotation, times, samples)
                 }
             };
             key_budget = key_budget
@@ -342,12 +377,15 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn dense_value(property: Property, bytes: &[u8], previous: &mut Option<Quat>) -> Result<[f32; 4]> {
+fn dense_value(binding: Binding, bytes: &[u8], previous: &mut Option<Quat>) -> Result<[f32; 4]> {
     let mut value = [0.; 4];
     for (out, raw) in value.iter_mut().zip(bytes.as_chunks::<4>().0) {
         *out = f32::from_le_bytes(*raw);
         ensure!(out.is_finite(), "DenseClip chứa giá trị không hữu hạn");
     }
+    let Binding::Transform(property) = binding else {
+        return Ok(value);
+    };
     let mut value = property.reflect(value);
     if property == Property::Rotation {
         let rotation = Quat::from_array(value);

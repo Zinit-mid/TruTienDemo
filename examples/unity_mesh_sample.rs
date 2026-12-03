@@ -42,6 +42,12 @@ fn main() -> anyhow::Result<()> {
     let dense = unity_animation::dense_clip("ReachDense", false, "Hips/Helper/Forearm");
     let stream = unity_animation::stream_clip("ReachStream", "Hips/Helper/Forearm", false);
     let euler = unity_animation::euler_clip("SpinEuler", "Hips/Helper/Forearm", 4, [0., 0., 360.]);
+    use unity_animation::{generic_euler, GenericEuler};
+    let forearm = "Hips/Helper/Forearm";
+    let euler_stream = generic_euler("EulerStream", forearm, GenericEuler::Streamed);
+    let euler_step = generic_euler("EulerStep", forearm, GenericEuler::Step);
+    let euler_dense = generic_euler("EulerDense", forearm, GenericEuler::Dense);
+    let euler_constant = generic_euler("EulerConstant", forearm, GenericEuler::Constant);
     let owner = unity_rig::game_object("Renderer", 604);
     let owner_transform = unity_rig::transform(500, 0, &[]);
     let cab = serialized::pack(
@@ -57,6 +63,10 @@ fn main() -> anyhow::Result<()> {
             (74, 802, &dense),
             (74, 803, &stream),
             (74, 804, &euler),
+            (74, 805, &euler_stream),
+            (74, 806, &euler_step),
+            (74, 807, &euler_dense),
+            (74, 808, &euler_constant),
             (4, 601, &root),
             (4, 602, &intermediate),
             (4, 603, &child),

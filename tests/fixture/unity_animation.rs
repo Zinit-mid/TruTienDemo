@@ -115,6 +115,105 @@ fn generic_clip(
     stream_width: u32,
     dense: bool,
 ) -> Vec<u8> {
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let frames = [
+        [0., 0., 0., 0., 0., 0., 1.],
+        [0.3, 0., 0., 0., 0., h, h],
+        [1., 0., 0., 0., 0., -1., 0.],
+    ];
+    let first = if stream.is_some() { 3 } else { 0 };
+    let mut bindings = vec![("Hips", 1)];
+    let dense_frames = if dense {
+        bindings.push((child_path, 2));
+        frames
+            .iter()
+            .map(|frame| &frame[first..])
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    bindings.push((child_path, 3));
+    pack_generic(
+        name,
+        (stream.unwrap_or_default(), stream_width),
+        &dense_frames,
+        &[1.25, 1., 1.],
+        &bindings,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub enum GenericEuler {
+    Streamed,
+    Step,
+    Dense,
+    Constant,
+}
+
+pub fn generic_euler(name: &str, child_path: &str, storage: GenericEuler) -> Vec<u8> {
+    let mut stream = Vec::new();
+    let mut bindings = Vec::new();
+    let mut dense: Vec<&[f32]> = Vec::new();
+    let mut constants = Vec::new();
+    let stream_width = match storage {
+        GenericEuler::Streamed => {
+            stream_frame(&mut stream, f32::NEG_INFINITY, &[]);
+            stream_frame(
+                &mut stream,
+                0.,
+                &[
+                    (0, [-180., 270., 0., 0.]),
+                    (1, [0., 0., 60., 0.]),
+                    (2, [-720., 1080., 0., 0.]),
+                ],
+            );
+            stream_frame(&mut stream, 0.5, &[(1, [0., 0., 60., 30.])]);
+            stream_frame(
+                &mut stream,
+                1.,
+                &[
+                    (0, [0., 0., 0., 90.]),
+                    (1, [0., 0., 0., 60.]),
+                    (2, [0., 0., 0., 360.]),
+                ],
+            );
+            stream_frame(&mut stream, f32::INFINITY, &[]);
+            3
+        }
+        GenericEuler::Step => {
+            stream_frame(&mut stream, 0., &[(0, [0.; 4]), (1, [0.; 4]), (2, [0.; 4])]);
+            stream_frame(&mut stream, 0.5, &[(2, [0., 0., 0., 180.])]);
+            stream_frame(&mut stream, 1., &[(1, [0., 0., 0., 60.])]);
+            3
+        }
+        GenericEuler::Dense => {
+            stream_frame(
+                &mut stream,
+                0.,
+                &[(0, [0., 0., 1., 0.]), (1, [0.; 4]), (2, [0.; 4])],
+            );
+            stream_frame(&mut stream, 1., &[(0, [0., 0., 0., 1.])]);
+            bindings.push(("Hips", 1));
+            dense.extend([&[0., 0., 0.][..], &[0., 0., 180.], &[0., 0., 360.]]);
+            3
+        }
+        GenericEuler::Constant => {
+            constants.extend([90., 60., 120.]);
+            0
+        }
+    };
+    bindings.extend([(child_path, 4), (child_path, 3)]);
+    constants.extend([1.25, 1., 1.]);
+    pack_generic(name, (&stream, stream_width), &dense, &constants, &bindings)
+}
+
+fn pack_generic(
+    name: &str,
+    (stream_data, stream_width): (&[u8], u32),
+    dense: &[&[f32]],
+    constants: &[f32],
+    bindings: &[(&str, u32)],
+) -> Vec<u8> {
     let mut bytes = Vec::new();
     string(&mut bytes, name);
     bytes.extend([0, 0, 1, 0]); // Generic, uncompressed, high quality
@@ -122,32 +221,25 @@ fn generic_clip(
     bytes.extend(2.0f32.to_le_bytes());
     bytes.extend([0; 28]); // Wrap mode and bounds
     let mut muscle = vec![0; 372]; // Empty HumanPose arrays and root motion transforms
-    let stream_data = stream.unwrap_or_default();
     word(&mut muscle, (stream_data.len() / 4) as u32);
     muscle.extend(stream_data);
     word(&mut muscle, stream_width);
-    if dense {
-        word(&mut muscle, 3); // Frames
-        let stride = if stream.is_some() { 4 } else { 7 };
-        word(&mut muscle, stride);
+    if let Some(first) = dense.first() {
+        word(&mut muscle, dense.len() as u32);
+        word(&mut muscle, first.len() as u32);
         muscle.extend(2.0f32.to_le_bytes());
         muscle.extend(0.25f32.to_le_bytes());
-        word(&mut muscle, 3 * stride);
-        let h = std::f32::consts::FRAC_1_SQRT_2;
-        for frame in [
-            [0., 0., 0., 0., 0., 0., 1.],
-            [0.3, 0., 0., 0., 0., h, h],
-            [1., 0., 0., 0., 0., -1., 0.],
-        ] {
-            for &sample in &frame[7 - stride as usize..] {
+        word(&mut muscle, (dense.len() * first.len()) as u32);
+        for &frame in dense {
+            for &sample in frame {
                 muscle.extend(sample.to_le_bytes());
             }
         }
     } else {
         muscle.extend([0; 20]); // Empty DenseClip
     }
-    word(&mut muscle, 3); // Constant scale
-    for sample in [1.25f32, 1., 1.] {
+    word(&mut muscle, constants.len() as u32);
+    for sample in constants {
         muscle.extend(sample.to_le_bytes());
     }
     muscle.extend(0.25f32.to_le_bytes());
@@ -155,13 +247,8 @@ fn generic_clip(
     muscle.extend([0; 40]); // Remaining timing, empty arrays and flags
     word(&mut bytes, muscle.len() as u32);
     bytes.extend(muscle);
-    let mut bindings = vec![("Hips", 1)];
-    if dense {
-        bindings.push((child_path, 2));
-    }
-    bindings.push((child_path, 3));
     word(&mut bytes, bindings.len() as u32);
-    for (path, attribute) in bindings {
+    for &(path, attribute) in bindings {
         word(&mut bytes, crc32fast::hash(path.as_bytes()));
         word(&mut bytes, attribute);
         bytes.extend([0; 12]); // Script pointer

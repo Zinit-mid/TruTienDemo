@@ -1,4 +1,11 @@
-# Kiểm thử v0.16.0
+# Kiểm thử v0.17.0
+
+- Linux x86_64. Format, Clippy và 32 bài kiểm thử tích hợp đã qua.
+- Kiểm tra Euler ZXY từ StreamedClip có khóa lệch nhau giữa các trục, bước nhảy STEP, DenseClip xoay đủ 360° khi có kênh StreamedClip đứng trước và ConstantClip đứng riêng. Dữ liệu bị cắt vẫn đọc được ở chế độ Nguyên bản.
+- UnityPy 1.25.4 đọc binding Euler của cả bốn clip và xác nhận số kênh từng vùng lưu. Godot 4.7.2 nhập cả tám clip từ GLB và khớp tư thế của bốn clip Euler Generic tại tám mốc thử.
+- Build chéo Windows x64 thành công. Chưa chạy giao diện trực tiếp trên Windows.
+
+## Kết quả v0.16.0
 
 - Linux x86_64. Format, Clippy và 31 bài kiểm thử tích hợp đã qua.
 - Kiểm tra clip Legacy xoay đủ 360°, tiếp tuyến cubic giữa hai khóa và thứ tự trục ZXY hoặc XYZ. GLB giữ các mốc tăng dần và quaternion liên tục. App bỏ clip có thứ tự trục sai hoặc vượt giới hạn số khóa và vẫn đọc dữ liệu nguyên bản.

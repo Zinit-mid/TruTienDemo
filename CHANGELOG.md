@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.17.0
+
+- Phát và xuất GLB cho binding xoay Euler trong Unity Generic StreamedClip, DenseClip và ConstantClip.
+- Giữ nội suy STEP cho bước nhảy, chuyển cubic và mẫu theo khung thành quaternion liên tục và hỗ trợ clip chỉ có ConstantClip.
+- Thêm bốn clip Euler Generic vào gói mẫu Mesh-107.
+
 ## 0.16.0
 
 - Phát và xuất GLB cho đường cong xoay Euler trong Unity AnimationClip Legacy không nén.

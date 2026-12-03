@@ -2366,3 +2366,157 @@ fn unity_legacy_euler_exports_full_turns_and_applies_serialized_axis_order() -> 
     assert_eq!(source::bytes(original, 8192)?, invalid);
     Ok(())
 }
+
+#[test]
+fn unity_generic_euler_preserves_sparse_dense_and_constant_rotations() -> Result<()> {
+    use glam::{Quat, Vec3};
+    use gltf::animation::{util::ReadOutputs, Interpolation, Property};
+    use unity_animation_fixture::{generic_euler, GenericEuler};
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    let forearm = positioned(503, 601, &[], [1., 1.5, 0.]);
+    let hips_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let stream = generic_euler("EulerStream", "Hips/Forearm", GenericEuler::Streamed);
+    let step = generic_euler("EulerStep", "Hips/Forearm", GenericEuler::Step);
+    let dense = generic_euler("EulerDense", "Hips/Forearm", GenericEuler::Dense);
+    let constant = generic_euler("EulerConstant", "Hips/Forearm", GenericEuler::Constant);
+    let mut truncated = constant.clone();
+    truncated.truncate(truncated.len() - 20);
+    let assets = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &forearm),
+            (1, 501, &hips_name),
+            (1, 503, &forearm_name),
+            (74, 801, &stream),
+            (74, 802, &step),
+            (74, 803, &dense),
+            (74, 804, &constant),
+            (74, 805, &truncated),
+        ],
+    );
+    let path = temp.path().join("generic-euler.bundle");
+    fs::write(
+        &path,
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("CAB-GenericEuler", &assets, 4)]),
+    )?;
+    let db = catalog::database(&temp.path().join("generic-euler.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let target = jobs::output_dir(temp.path())?;
+    let result = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![mesh.clone()],
+            format: Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(result.progress.warnings, 0);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
+    assert_eq!(gltf.animations().len(), 4);
+    for animation in gltf.animations() {
+        let name = animation.name().unwrap();
+        assert_eq!(
+            animation.channels().count(),
+            if name == "EulerDense" { 3 } else { 2 }
+        );
+        let channel = animation
+            .channels()
+            .find(|channel| channel.target().property() == Property::Rotation)
+            .unwrap();
+        assert_eq!(channel.target().node().name(), Some("Forearm"));
+        let reader = channel.reader(|_| gltf.blob.as_deref());
+        let times = reader.read_inputs().unwrap().collect::<Vec<_>>();
+        let ReadOutputs::Rotations(values) = reader.read_outputs().unwrap() else {
+            panic!("Kênh Euler Generic thiếu quaternion");
+        };
+        let values = values.into_f32().map(Quat::from_array).collect::<Vec<_>>();
+        let interpolation = if name == "EulerStep" {
+            Interpolation::Step
+        } else {
+            Interpolation::Linear
+        };
+        assert_eq!(channel.sampler().interpolation(), interpolation);
+        assert_eq!(times.len(), values.len());
+        assert_eq!(
+            times[0],
+            if matches!(name, "EulerDense" | "EulerConstant") {
+                0.25
+            } else {
+                0.
+            }
+        );
+        assert_eq!(
+            times[times.len() - 1],
+            if matches!(name, "EulerDense" | "EulerConstant") {
+                1.25
+            } else {
+                1.
+            }
+        );
+        if name == "EulerStep" {
+            assert_eq!(times, [0., 0.5, 1.]);
+        } else {
+            assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(values.windows(2).all(|pair| pair[0].dot(pair[1]) > 0.));
+        }
+        for (&time, actual) in times.iter().zip(&values) {
+            let [x, y, z] = match name {
+                "EulerStream" => {
+                    let blend = time * time * (3. - 2. * time);
+                    [90. * blend, 60. * time, 360. * blend]
+                }
+                "EulerStep" => [
+                    0.,
+                    if time == 1. { 60. } else { 0. },
+                    if time >= 0.5 { 180. } else { 0. },
+                ],
+                "EulerDense" => [0., 0., 360. * (time - 0.25)],
+                "EulerConstant" => [90., 60., 120.],
+                _ => panic!("Clip Euler Generic không mong đợi"),
+            }
+            .map(f32::to_radians);
+            let expected =
+                Quat::from_rotation_y(-y) * Quat::from_rotation_x(x) * Quat::from_rotation_z(-z);
+            assert!((*actual * Vec3::X).distance(expected * Vec3::X) < 1e-5);
+            assert!((*actual * Vec3::Y).distance(expected * Vec3::Y) < 1e-5);
+        }
+        if name == "EulerDense" {
+            assert!(values[0].dot(values[values.len() - 1]) < -0.9999);
+        }
+    }
+    let preview = model::preview(mesh)?;
+    assert_eq!(preview.clips().len(), 4);
+    assert!(preview.clips().iter().all(|clip| clip.playable));
+    let original = assets
+        .iter()
+        .find(|asset| asset.name == "AnimationClip-805.unityobj")
+        .unwrap();
+    assert_eq!(source::bytes(original, 8192)?, truncated);
+    Ok(())
+}
