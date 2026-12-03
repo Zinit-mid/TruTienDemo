@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.1
+# Kiểm thử v0.18.2
+
+- Linux x86_64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua.
+- Fixture thư mục cha chứa Unity và Godot xác nhận app tìm Unity ở sâu hơn một cấp, mở cả UnityFS đổi đuôi nằm ngoài thư mục dữ liệu và giữ PCK từ game khác trong cùng thư mục cha.
+- Đã đối chiếu byte PNG của bốn tài nguyên. Chế độ tự tìm bỏ ảnh launcher, runtime và kết quả xuất cũ. Chế độ quét toàn bộ vẫn liệt kê ảnh launcher và nhật ký.
+- Chưa thử với game thực tế của người dùng.
+
+## Kết quả v0.18.1
 
 - Windows x64. Format, Clippy và 34 bài kiểm thử tích hợp đã qua. GitHub Actions đã build và đóng gói bản portable. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47130347576).
 - Fixture thư mục cài Unity xác nhận app chọn đúng thư mục dữ liệu, quét đến gói UnityFS nằm sâu trong StreamingAssets, đọc SerializedFile rời và bỏ qua tệp launcher, runtime và nhật ký.

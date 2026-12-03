@@ -639,37 +639,45 @@ fn scan_inputs(
             }
         };
         if !game || !path.is_dir() {
-            scan_path(&path, false, &mut emit, &check)?;
+            scan_path(&path, None, &mut emit, &check)?;
             continue;
         }
-        let mut data_roots = Vec::new();
-        let children = match fs::read_dir(&path) {
-            Ok(children) => children,
-            Err(error) => {
-                emit(ScanItem::Warning(format!("{}: {error}", path.display())))?;
-                continue;
-            }
-        };
-        for entry in children {
+
+        let mut folders = GameFolders::default();
+        for entry in WalkDir::new(&path)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(include_game_entry)
+        {
             check()?;
-            match entry {
-                Ok(entry) if is_unity_data(&entry.path()) => data_roots.push(entry.path()),
-                Err(error) => emit(ScanItem::Warning(format!("{}: {error}", path.display())))?,
-                Ok(_) => {}
+            // The scan below reports directory walk errors once.
+            if let Ok(entry) = entry {
+                if entry.file_type().is_dir() && is_unity_data(entry.path()) {
+                    folders.data.insert(entry.into_path());
+                }
             }
         }
-        if data_roots.is_empty() {
-            data_roots.push(path.clone());
-        }
+        folders.installs.extend(
+            folders
+                .data
+                .iter()
+                .filter(|dir| *dir != &path)
+                .filter_map(|dir| dir.parent().map(Path::to_owned)),
+        );
+
+        emit(ScanItem::Info(format!(
+            "Quét thư mục game: {}",
+            path.display()
+        )))?;
+        let mut data_roots: Vec<_> = folders.data.iter().collect();
         data_roots.sort_unstable();
-        let mut count = 0;
         for root in data_roots {
             emit(ScanItem::Info(format!(
-                "Quét thư mục dữ liệu: {}",
+                "Tìm thấy thư mục dữ liệu Unity: {}",
                 root.display()
             )))?;
-            count += scan_path(&root, true, &mut emit, &check)?;
         }
+        let count = scan_path(&path, Some(&folders), &mut emit, &check)?;
         if count == 0 {
             emit(ScanItem::Warning(format!(
                 "Không tìm thấy dữ liệu nhận diện được trong {}. Có thể tắt Tự tìm dữ liệu game trong Cài đặt để xem mọi tệp.",
@@ -697,25 +705,45 @@ fn is_unity_data(path: &Path) -> bool {
             .any(|marker| path.join(marker).is_file()))
 }
 
+#[derive(Default)]
+struct GameFolders {
+    data: HashSet<PathBuf>,
+    installs: HashSet<PathBuf>,
+}
+
+impl GameFolders {
+    fn packs_only(&self, file: &Path) -> bool {
+        for parent in file.ancestors().skip(1) {
+            if self.data.contains(parent) {
+                return false;
+            }
+            if self.installs.contains(parent) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn include_game_entry(entry: &walkdir::DirEntry) -> bool {
+    if entry.depth() == 0 || !entry.file_type().is_dir() {
+        return true;
+    }
+    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+    !(name.starts_with("gameassets-")
+        || (matches!(name.as_str(), "managed" | "plugins" | "il2cpp_data")
+            && entry.path().parent().is_some_and(is_unity_data)))
+}
+
 fn scan_path(
     path: &Path,
-    game: bool,
+    game: Option<&GameFolders>,
     emit: &mut impl FnMut(ScanItem) -> Result<()>,
     check: &impl Fn() -> Result<()>,
 ) -> Result<usize> {
-    let unity_data = game && is_unity_data(path);
     let entries = WalkDir::new(path).follow_links(false).into_iter();
     let mut count = 0;
-    for item in entries.filter_entry(|entry| {
-        if !game || entry.depth() == 0 || !entry.file_type().is_dir() {
-            return true;
-        }
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        !(name.starts_with("gameassets-")
-            || (unity_data
-                && entry.depth() == 1
-                && matches!(name.as_str(), "managed" | "plugins" | "il2cpp_data")))
-    }) {
+    for item in entries.filter_entry(|entry| game.is_none() || include_game_entry(entry)) {
         check()?;
         let item = match item {
             Ok(item) if item.file_type().is_file() => item,
@@ -725,7 +753,7 @@ fn scan_path(
                 continue;
             }
         };
-        if game
+        if game.is_some()
             && matches!(
                 suffix(&item.file_name().to_string_lossy()).as_str(),
                 "exe" | "dll" | "pdb"
@@ -743,8 +771,15 @@ fn scan_path(
                 continue;
             }
         };
-        if game && asset.group == Group::Unknown {
-            continue;
+        if let Some(folders) = game {
+            let readable_pack = matches!(
+                asset.format.as_str(),
+                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP"
+            );
+            if asset.group == Group::Unknown || (folders.packs_only(item.path()) && !readable_pack)
+            {
+                continue;
+            }
         }
         count += 1;
         match asset {

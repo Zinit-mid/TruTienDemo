@@ -2642,15 +2642,24 @@ fn unity_legacy_packed_rotation_decodes_all_component_selectors_and_delta_times(
 #[test]
 fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()> {
     let temp = tempfile::tempdir()?;
-    let unity = temp.path().join("Trò chơi Unity");
+    let library = temp.path().join("Thư viện game");
+    let unity = library.join("Steam").join("Trò chơi Unity");
     let data = unity.join("Hành trình_Data");
     let streaming = data.join("StreamingAssets").join("aa").join("Windows");
-    let godot = temp.path().join("Trò chơi Godot");
+    let godot = library.join("Trò chơi Godot");
+    let dlc = unity.join("DLC");
     let unrelated = unity.join("Launcher");
     let runtime = data.join("Managed");
     let previous_export = godot.join("GameAssets-test");
     let empty = temp.path().join("Trò chơi chưa hỗ trợ");
-    for dir in [&streaming, &unrelated, &runtime, &previous_export, &empty] {
+    for dir in [
+        &streaming,
+        &unrelated,
+        &runtime,
+        &previous_export,
+        &empty,
+        &dlc,
+    ] {
         fs::create_dir_all(dir)?;
     }
     let texture = data.join("texture.png");
@@ -2669,6 +2678,10 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
         streaming.join("characters.bundle"),
         unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("image.png", &pixels, 0)]),
     )?;
+    fs::write(
+        dlc.join("extra-content.dat"),
+        unity_fixture::pack(7, "2022.3.20f1", 0x203, &[("extra.png", &pixels, 0)]),
+    )?;
     fs::write(godot.join("game.exe"), b"MZ")?;
     fs::write(
         godot.join("game.pck"),
@@ -2680,7 +2693,7 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
     let summary = jobs::execute(
         &db,
         &Job::ScanGame {
-            roots: vec![unity.clone(), godot, empty],
+            roots: vec![library, empty],
         },
         &Control::default(),
         |_| {},
@@ -2705,12 +2718,12 @@ fn game_folder_scan_finds_unity_data_and_keeps_supported_archives() -> Result<()
         .iter()
         .filter(|asset| asset.format == "PNG")
         .collect();
-    assert_eq!(images.len(), 3);
+    assert_eq!(images.len(), 4);
     for asset in images {
         assert_eq!(source::bytes(asset, 1024)?, pixels);
         assert!(matches!(
             asset.name.as_str(),
-            "texture.png" | "image.png" | "art/icon.png" | "icon.png"
+            "texture.png" | "image.png" | "extra.png" | "art/icon.png" | "icon.png"
         ));
     }
     assert!(!assets.iter().any(|asset| asset.group == Group::Unknown));

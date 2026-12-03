@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.2
+
+- Tự tìm các thư mục Unity khi chọn thư mục cha chứa nhiều game.
+- Tìm gói tài nguyên bên ngoài thư mục Unity `*_Data`, kể cả gói UnityFS đổi phần mở rộng.
+
 ## 0.18.1
 
 - Nút + Thư mục tự tìm vùng dữ liệu Unity hoặc quét đệ quy để nhận diện gói và tài nguyên trong thư mục cài game.
