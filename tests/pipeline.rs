@@ -1280,6 +1280,7 @@ fn unity_mesh_previews_and_exports_glb_with_submeshes_and_coordinate_conversion(
     for mesh in &meshes {
         let preview = model::preview(mesh)?;
         assert_eq!(preview.notice, None);
+        assert!(preview.appearance.material(None).double_sided);
         let pose = preview.surface_pose(None, 0.0, false);
         assert_eq!(
             pose.surfaces

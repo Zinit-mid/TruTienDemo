@@ -66,6 +66,8 @@ impl Appearance {
         used: &HashSet<usize>,
     ) -> (Self, Vec<String>) {
         let mut result = Self::default();
+        // Unity Mesh objects do not carry the renderer's material.
+        result.default.double_sided = super::is_unity_mesh(asset);
         let mut warnings = Vec::new();
         let mut attempted = HashSet::new();
         let mut budget = PIXEL_BUDGET;
