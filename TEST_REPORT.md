@@ -3,6 +3,10 @@
 - Linux x86_64. Format, Clippy và 13 bài kiểm thử tích hợp đã qua.
 - Mẫu Rust kiểm tra PNG/WebP nhúng, bảo toàn alpha khi xuất PNG, lưu nguyên CTEX, định dạng pixel thô, BC1–BC5, block mép và mipmap bị cắt ngắn.
 - Tạo dự án Godot 4.7.2 với PNG tự tạo 32 × 24 có alpha. Godot import PNG, WebP có và không mất dữ liệu, RGBA8, BC3, BC7, mipmap và Basis Universal, rồi đóng gói bằng PCKPacker. App xuất PNG thành công từ 8 texture hỗ trợ. Màu và alpha khớp chính xác với mẫu lossless ở điểm so sánh, hoặc lệch tối đa 25 mức kênh với mẫu lossy/BC. App báo Basis Universal chưa hỗ trợ.
+- Với tệp PCK do Godot 4.7.2 xuất qua --export-pack, app đọc các tệp CTEX trong .godot/imported và xuất PNG thành công từ 7 texture hỗ trợ.
+- Bản portable build chéo Windows x64 có EXE PE32+ và SHA-256 đã được xác minh.
+- GitHub Actions Windows x64 trên commit fe60bce đã qua Format, Clippy, 13 bài kiểm thử, build release và tải gói Windows. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/46996309186).
+- Godot 4.7.2 mở lại CTEX 48 × 48, PNG và GLB bốn clip trong PCK mẫu tạo bằng Rust.
 - Giao diện Linux/Xvfb hiện CTEX 48 × 48 và đủ bốn màu trong PCK mẫu. Chưa chạy giao diện trực tiếp trên Windows thật.
 
 ## Kết quả v0.4.0
