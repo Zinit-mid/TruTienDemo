@@ -22,6 +22,9 @@ const NAVY: Color32 = Color32::from_rgb(17, 24, 38);
 const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     All,
@@ -626,39 +629,34 @@ impl Studio {
         }
     }
 
-    fn begin_sprites(&mut self, ctx: &egui::Context, batch: bool) {
+    fn begin_sprites(&mut self, ctx: &egui::Context, batch: bool, parent: PathBuf) {
         let Some(index) = self.focused else {
             return;
         };
-        if let Some(parent) = rfd::FileDialog::new()
-            .set_title("Chọn thư mục lưu khung sprite")
-            .pick_folder()
-        {
-            match jobs::output_dir(&parent) {
-                Ok(target) => {
-                    let asset = Box::new(self.assets[index].clone());
-                    let grid = self.sprite.grid;
-                    let job = if batch {
-                        Job::GodotSpriteBatch {
-                            target,
-                            asset,
-                            grid,
-                            padding: self.sprite.padding,
-                            clips: self.sprite.animations.clone(),
-                        }
-                    } else {
-                        Job::Sprites {
-                            target,
-                            asset,
-                            grid,
-                            padding: self.sprite.padding,
-                            clip: self.sprite.clip.clone(),
-                        }
-                    };
-                    self.start(job, ctx);
-                }
-                Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+        match jobs::output_dir(&parent) {
+            Ok(target) => {
+                let asset = Box::new(self.assets[index].clone());
+                let grid = self.sprite.grid;
+                let job = if batch {
+                    Job::GodotSpriteBatch {
+                        target,
+                        asset,
+                        grid,
+                        padding: self.sprite.padding,
+                        clips: self.sprite.animations.clone(),
+                    }
+                } else {
+                    Job::Sprites {
+                        target,
+                        asset,
+                        grid,
+                        padding: self.sprite.padding,
+                        clip: self.sprite.clip.clone(),
+                    }
+                };
+                self.start(job, ctx);
             }
+            Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
         }
     }
 
@@ -955,7 +953,7 @@ impl Studio {
                     }
                 });
             } else if let Some(summary) = &self.summary {
-                let show_log = ui
+                let (show_log, open_output) = ui
                     .horizontal_wrapped(|ui| {
                         ui.label(if summary.cancelled {
                             "Đã hủy"
@@ -969,9 +967,19 @@ impl Studio {
                             summary.progress.warnings,
                             summary.progress.elapsed_ms as f64 / 1000.0
                         ));
-                        ui.small_button("Nhật ký").clicked()
+                        let show_log = ui.small_button("Nhật ký").clicked();
+                        let open_output = summary
+                            .output
+                            .as_ref()
+                            .filter(|_| ui.small_button("Mở thư mục xuất").clicked());
+                        (show_log, open_output)
                     })
                     .inner;
+                if let Some(output) = open_output {
+                    if let Err(error) = open_export_folder(output) {
+                        self.message = format!("Không mở được thư mục xuất: {error:#}");
+                    }
+                }
                 if show_log {
                     self.show_mpk_scan = false;
                     self.set_view(View::Log);
@@ -1168,7 +1176,7 @@ impl Studio {
         }
     }
 
-    fn inspector(&mut self, ctx: &egui::Context) {
+    fn inspector(&mut self, ctx: &egui::Context, pick_sprite_folder: impl Fn() -> Option<PathBuf>) {
         egui::SidePanel::right("inspector")
             .default_width(395.0)
             .width_range(310.0..=660.0)
@@ -1443,8 +1451,11 @@ impl Studio {
                                 SpriteSetupAction::Reload(dimensions) => self.load_sprite_setup(dimensions, true),
                             }
                         }
-                        if export_sprite_batch || export_sprite {
-                            self.begin_sprites(ctx, export_sprite_batch);
+                        if let Some(parent) = (export_sprite_batch || export_sprite)
+                            .then(pick_sprite_folder)
+                            .flatten()
+                        {
+                            self.begin_sprites(ctx, export_sprite_batch, parent);
                         }
                         ui.separator();
                         section(ui, "THÔNG TIN NGUỒN");
@@ -1528,9 +1539,16 @@ impl Studio {
                     ));
                     if let Some(output) = &summary.output {
                         ui.label(output.display().to_string());
-                        if ui.button("Sao chép đường dẫn xuất").clicked() {
-                            ctx.copy_text(output.display().to_string());
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Mở thư mục xuất").clicked() {
+                                if let Err(error) = open_export_folder(output) {
+                                    self.message = format!("Không mở được thư mục xuất: {error:#}");
+                                }
+                            }
+                            if ui.button("Sao chép đường dẫn xuất").clicked() {
+                                ctx.copy_text(output.display().to_string());
+                            }
+                        });
                         if summary.cancelled {
                             ui.label("Thư mục có thể chỉ chứa các tệp đã xuất trước khi hủy.");
                         }
@@ -1693,7 +1711,11 @@ impl eframe::App for Studio {
         self.status(ctx);
         self.sidebar(ctx);
         if self.view.library() {
-            self.inspector(ctx);
+            self.inspector(ctx, || {
+                rfd::FileDialog::new()
+                    .set_title("Chọn thư mục lưu khung sprite")
+                    .pick_folder()
+            });
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.view.library() {
@@ -1706,6 +1728,19 @@ impl eframe::App for Studio {
             ctx.request_repaint();
         }
     }
+}
+
+fn open_export_folder(path: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::ensure!(path.is_dir(), "Thư mục không còn tồn tại");
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(path).spawn()?;
+    Ok(())
 }
 
 fn section(ui: &mut egui::Ui, label: &str) {

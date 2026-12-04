@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.18.27
+
+- Mở thư mục xuất trực tiếp từ thanh trạng thái hoặc nhật ký.
+- Gói Windows kèm sprite sheet mẫu có hai chuyển động và mã SHA-256 cho từng tệp.
+- Kiểm thử qua giao diện sprite mô phỏng, từ mở ảnh đến sửa, lưu và xuất bộ chuyển động Godot.
+
 ## 0.18.26
 
 - Mở lại từng động tác trong bộ Godot để xem trước và chỉnh tên, đoạn khung, FPS hoặc chế độ lặp. Có thể hủy sửa để khôi phục phần xem trước.

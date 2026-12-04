@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.26
+# Kiểm thử v0.18.27
+
+- Linux x86_64 đã qua format, Clippy và 53 bài kiểm thử. Ca giao diện egui mô phỏng mở và quét PNG, chỉnh tốc độ động tác, lưu cấu hình, xuất cả bộ rồi mở lại thư viện để kiểm tra cấu hình đã lưu.
+- Godot 4.7.2 headless đã nạp cảnh xuất từ ca giao diện. Kiểm tra hai clip, số khung, tốc độ, chế độ lặp, texture dùng chung, gốc sprite ở giữa mép dưới và phát clip có tên tiếng Việt.
+
+## Kết quả v0.18.26
 
 - Windows x64 qua format, Clippy và 52 bài kiểm thử tích hợp. Ca hồi quy kiểm tra dùng lại tên hiện có, từ chối tên trùng, giữ vị trí trong bộ và khôi phục bản nháp khi hủy sửa.
 - GitHub Actions Windows đã qua format, Clippy, kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47331405496).

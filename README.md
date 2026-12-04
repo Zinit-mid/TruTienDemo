@@ -4,7 +4,7 @@
 
 ## Chạy bản portable
 
-Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công, tải artifact **Game-Asset-Studio-Windows-x64**, giải nén rồi mở **Game-Asset-Studio.exe**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
+Tải ZIP Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases), giải nén rồi mở **Game-Asset-Studio.exe**. Để thử một nhánh đang phát triển, mở [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công và tải artifact **Game-Asset-Studio-Windows-x64**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
 
 ## Dùng ứng dụng
 
@@ -16,6 +16,8 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
 
 ### Xuất chuyển động 2D từ sprite sheet
+
+Gói Windows có sẵn **Mau-Sprite.png**, một sprite sheet robot nền trong suốt. Chọn lưới **4 cột × 2 hàng**, dùng khung **1–4** cho `idle` và **5–8** cho `run`. Sau khi xuất, bấm **Mở thư mục xuất** ở thanh trạng thái để lấy cả thư mục đưa vào Godot.
 
 1. Mở ảnh lưới đều và bật **Xem chuyển động theo lưới sprite**. Nhập số hàng, số cột và FPS. Nếu sheet có chừa viền hoặc khoảng đệm giữa các khung, mở **Viền và khoảng cách (px)** và nhập số pixel cho từng mép, khoảng cách cột và hàng. App cắt theo kích thước ảnh nguồn. Khi đã thêm chuyển động vào bộ, bỏ các động tác đó trước khi đổi lưới hoặc viền.
 2. Bật **Chọn đoạn khung** và nhập khoảng khung cần dùng. App đếm từ 1, từ trái sang phải rồi xuống hàng. Ví dụ, sheet 2 hàng × 4 cột có thể xuất khung 1–4 thành `idle` và khung 5–8 thành `run` trong hai lượt. Nhập **Tên chuyển động** và bật **Phát một lần** cho đòn đánh hoặc hiệu ứng nếu cần.
