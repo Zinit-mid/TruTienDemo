@@ -23,7 +23,7 @@ mod unity_mesh;
 pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
 pub use motion::{Clip, Pose, Surface, SurfaceVertex};
 pub(crate) use sprite_render::render_sprites;
-pub use sprite_render::SpriteRenderOptions;
+pub use sprite_render::{SpriteRenderClip, SpriteRenderOptions};
 
 fn half_to_f32(bits: u16) -> f32 {
     let value = u32::from(bits);

@@ -4,12 +4,12 @@ use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
     media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteOrder, SpriteSetup},
-    model::{self, SpriteRenderOptions},
+    model::{self, SpriteRenderClip, SpriteRenderOptions},
     source::{self, MpkScanReport},
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
@@ -143,6 +143,7 @@ pub struct Studio {
     preview_busy: bool,
     motion: MotionPlayer,
     model_sprite: SpriteRenderOptions,
+    model_sprite_clips: BTreeMap<usize, bool>,
     camera: Camera,
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
@@ -230,6 +231,7 @@ impl Studio {
             preview_busy: false,
             motion: MotionPlayer::default(),
             model_sprite: SpriteRenderOptions::default(),
+            model_sprite_clips: BTreeMap::new(),
             camera: Camera::default(),
             model_renderer: gl
                 .ok_or_else(|| "Thiếu OpenGL".to_owned())
@@ -478,6 +480,7 @@ impl Studio {
     fn request_preview(&mut self) {
         self.serial += 1;
         self.motion = MotionPlayer::default();
+        self.model_sprite_clips.clear();
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
@@ -703,6 +706,11 @@ impl Studio {
                         asset: Box::new(self.assets[index].clone()),
                         target,
                         options,
+                        clips: self
+                            .model_sprite_clips
+                            .iter()
+                            .map(|(&index, &looped)| SpriteRenderClip { index, looped })
+                            .collect(),
                     },
                     ctx,
                 );
@@ -766,6 +774,13 @@ impl Studio {
         }
 
         let editing = self.sprite_edit.is_some();
+        let export = ui
+            .add_enabled(
+                self.ready() && !editing,
+                egui::Button::new("Xuất bộ chuyển động Godot"),
+            )
+            .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
+            .clicked();
         let mut edit = None;
         let mut remove = None;
         for (index, saved) in self.sprite.animations.iter().enumerate() {
@@ -806,12 +821,7 @@ impl Studio {
             self.sprite_grid_anchor = None;
             ui.ctx().request_repaint();
         }
-        ui.add_enabled(
-            self.ready() && self.sprite_edit.is_none() && !self.sprite.animations.is_empty(),
-            egui::Button::new("Xuất bộ chuyển động Godot"),
-        )
-        .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
-        .clicked()
+        export
     }
 
     fn save_settings(&mut self, ctx: &egui::Context) {
@@ -1525,10 +1535,12 @@ impl Studio {
                                     ui.label(notice);
                                 }
                                 if matches!(self.assets[i].format.as_str(), "GLB" | "GLTF") {
-                                    let ready = self.ready()
-                                        && !model.lines.is_empty()
-                                        && self.motion.clip.is_none_or(|index| model.clips()[index].playable);
-                                    render_model_sprite = model_sprite_controls(ui, &mut self.model_sprite, ready);
+                                    let ready = self.ready() && !model.lines.is_empty();
+                                    let current_playable = self.motion.clip.is_none_or(|index| model.clips()[index].playable);
+                                    render_model_sprite = model_sprite_controls(
+                                        ui, &mut self.model_sprite, model.clips(),
+                                        &mut self.model_sprite_clips, ready, current_playable,
+                                    );
                                 }
                                 egui::CollapsingHeader::new("Mesh, skeleton, clip và tệp phụ")
                                     .default_open(true)
@@ -2143,7 +2155,10 @@ impl MotionPlayer {
 fn model_sprite_controls(
     ui: &mut egui::Ui,
     options: &mut SpriteRenderOptions,
+    clips: &[model::Clip],
+    selected: &mut BTreeMap<usize, bool>,
     ready: bool,
+    current_playable: bool,
 ) -> bool {
     egui::CollapsingHeader::new("Sprite 2D nhiều hướng")
         .default_open(true)
@@ -2170,11 +2185,44 @@ fn model_sprite_controls(
                         .suffix("°"),
                 );
             });
-            ui.add_enabled(ready, egui::Button::new("Dựng sprite từ mô hình"))
-                .on_hover_text(
-                    "Dùng tư thế gốc hoặc clip đang chọn, xuất các hướng với nền trong suốt",
-                )
-                .clicked()
+            if clips.iter().any(|clip| clip.playable) {
+                egui::CollapsingHeader::new("Chọn nhiều clip").show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("model-sprite-clips")
+                        .max_height(148.0)
+                        .show(ui, |ui| {
+                            for (index, clip) in
+                                clips.iter().enumerate().filter(|(_, clip)| clip.playable)
+                            {
+                                ui.horizontal_wrapped(|ui| {
+                                    let mut include = selected.contains_key(&index);
+                                    if ui.checkbox(&mut include, &clip.name).changed() {
+                                        if include {
+                                            selected.insert(index, true);
+                                        } else {
+                                            selected.remove(&index);
+                                        }
+                                    }
+                                    if let Some(looped) = selected.get_mut(&index) {
+                                        ui.checkbox(looped, "Lặp clip");
+                                    }
+                                });
+                            }
+                        });
+                });
+            }
+            let hover = if selected.is_empty() {
+                "Dùng tư thế gốc hoặc clip đang xem"
+            } else {
+                ui.label(format!("Đã chọn {} clip", selected.len()));
+                "Dựng các clip đã chọn với cùng khung nhìn và FPS"
+            };
+            ui.add_enabled(
+                ready && (current_playable || !selected.is_empty()),
+                egui::Button::new("Dựng sprite từ mô hình"),
+            )
+            .on_hover_text(hover)
+            .clicked()
         })
         .body_returned
         .unwrap_or(false)

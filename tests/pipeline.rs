@@ -937,7 +937,11 @@ fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Re
         asset: asset.clone(),
         target: target.clone(),
         options,
+        clips: vec![],
     };
+    let pending = serde_json::to_value(&task)?;
+    assert!(pending["RenderModelSprites"].get("clips").is_none());
+    let task = serde_json::from_value(pending)?;
     let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
     assert_eq!(summary.progress.done, 40);
     assert_eq!(fs::read(path)?, original);
@@ -996,9 +1000,99 @@ fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Re
             clip: Some(99),
             ..options
         },
+        clips: vec![],
     };
     assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
     assert!(!invalid_output.join("Sprite-3D.png").exists());
+    Ok(())
+}
+
+#[test]
+fn model_sprite_batch_uses_one_camera_and_keeps_each_clip_loop_setting() -> Result<()> {
+    use model::{SpriteRenderClip, SpriteRenderOptions};
+
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("model.glb");
+    let mut original = rig_fixture::glb(true);
+    // glTF permits duplicate animation names. Keep the GLB chunk length fixed.
+    let offset = original
+        .windows(6)
+        .position(|bytes| bytes == b"\"Turn\"")
+        .unwrap();
+    original[offset + 1..offset + 5].copy_from_slice(b"Lift");
+    fs::write(&source, original)?;
+    let db = catalog::database(&temp.path().join("batch.sqlite3"))?;
+    let (mut assets, _) = scan(vec![source], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let options = SpriteRenderOptions {
+        size: 64,
+        fps: 2,
+        ..Default::default()
+    };
+    let first = SpriteRenderClip {
+        index: 0,
+        looped: true,
+    };
+    let second = SpriteRenderClip {
+        index: 1,
+        looped: false,
+    };
+    let task = Job::RenderModelSprites {
+        asset: asset.clone(),
+        target: target.clone(),
+        options,
+        clips: vec![first, second],
+    };
+    let result = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+    assert_eq!(result.progress.done, 36);
+    let manifest = read_json(&target.join("sprite-3d.json"))?;
+    assert_eq!(manifest["schema_version"], 2);
+    assert_eq!(
+        manifest["clips"][0]["sample_seconds"],
+        json!([0.0, 0.5, 1.0, 1.5])
+    );
+    assert_eq!(
+        manifest["clips"][1]["sample_seconds"],
+        json!([0.0, 0.5, 1.0, 1.5, 2.0])
+    );
+    assert_eq!(
+        manifest["clips"][1]["directions"][0],
+        json!({
+            "name":"Lift_2_huong_000", "yaw_degrees":0, "first_frame":17, "last_frame":21
+        })
+    );
+    let image = image::open(target.join("Sprite-3D.png"))?.into_rgba8();
+    let [width, height] = [image.width(), image.height()];
+    let setup =
+        catalog::load_sprite_setup(&db, &result.imported_asset.unwrap(), [width, height])?.unwrap();
+    let cells = setup.grid.frames(width, height)?;
+    let frame = |index: usize| game_asset_studio::media::frame_image(&image, cells[index]);
+    assert_eq!(frame(0), frame(16));
+    assert_ne!(frame(3), frame(20));
+    assert_eq!(setup.animations.len(), 8);
+    assert!(!setup.animations[0].clip.play_once);
+    assert!(setup.animations[4].clip.play_once);
+    let invalid = jobs::output_dir(temp.path())?;
+    let duplicate = Job::RenderModelSprites {
+        asset: asset.clone(),
+        target: invalid.clone(),
+        options,
+        clips: vec![first, first],
+    };
+    assert!(jobs::execute(&db, &duplicate, &Control::default(), |_| {}).is_err());
+    let excessive = Job::RenderModelSprites {
+        asset,
+        target: invalid.clone(),
+        options: SpriteRenderOptions {
+            directions: 8,
+            fps: 30,
+            ..options
+        },
+        clips: vec![first, second],
+    };
+    assert!(jobs::execute(&db, &excessive, &Control::default(), |_| {}).is_err());
+    assert!(!invalid.join("Sprite-3D.png").exists());
     Ok(())
 }
 

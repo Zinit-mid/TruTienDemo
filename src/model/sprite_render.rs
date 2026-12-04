@@ -4,6 +4,13 @@ use anyhow::{ensure, Context, Result};
 use glam::{Vec2, Vec3, Vec4};
 use image::{imageops, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SpriteRenderClip {
+    pub index: usize,
+    pub looped: bool,
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct SpriteRenderOptions {
@@ -39,13 +46,124 @@ pub(crate) struct Direction {
 pub(crate) struct Rendered {
     pub image: RgbaImage,
     pub setup: SpriteSetup,
+    pub clips: Vec<RenderedClip>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct RenderedClip {
+    pub source_index: Option<usize>,
+    pub name: Option<String>,
+    #[serde(rename = "loop")]
+    pub looped: bool,
     pub directions: Vec<Direction>,
     pub sample_seconds: Vec<f32>,
+}
+
+fn sample_count(duration: f32, fps: u32, looped: bool) -> u32 {
+    ((duration * fps as f32).ceil() as u32)
+        .saturating_add(u32::from(!looped))
+        .max(1)
+}
+
+fn plan_clips(
+    model: &Model,
+    settings: SpriteRenderOptions,
+    selected: &[SpriteRenderClip],
+) -> Result<(Vec<RenderedClip>, u32)> {
+    let mut clips = Vec::new();
+    let mut total = 0u32;
+    let mut indices = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let batch = !selected.is_empty();
+    ensure!(
+        selected.len() <= (512 / settings.directions) as usize,
+        "Số clip đã vượt giới hạn 512 khung"
+    );
+    let choices = if batch {
+        selected
+            .iter()
+            .map(|clip| (Some(clip.index), clip.looped))
+            .collect()
+    } else {
+        vec![(settings.clip, settings.looped)]
+    };
+    for (source_index, looped) in choices {
+        ensure!(indices.insert(source_index), "Clip 3D đã được chọn hai lần");
+        let source = source_index
+            .map(|index| {
+                let clip = model
+                    .clips()
+                    .get(index)
+                    .context("Không tìm thấy chuyển động 3D")?;
+                ensure!(
+                    clip.playable && clip.duration.is_finite() && clip.duration >= 0.0,
+                    "Chuyển động {} chưa thể dựng thành sprite",
+                    clip.name
+                );
+                Ok::<_, anyhow::Error>(clip)
+            })
+            .transpose()?;
+        let duration = source.map_or(0.0, |clip| clip.duration);
+        let count = sample_count(duration, settings.fps, looped);
+        let end = total.saturating_add(count.saturating_mul(settings.directions));
+        ensure!(
+            end <= 512,
+            "Tối đa 512 khung. Hãy giảm số clip, FPS hoặc số hướng"
+        );
+        let name = source.map(|clip| clip.name.clone());
+        let prefix = if batch {
+            let raw: String = name
+                .as_deref()
+                .unwrap_or_default()
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(120)
+                .collect();
+            let base = if raw.trim().is_empty() {
+                "clip"
+            } else {
+                raw.trim()
+            };
+            let mut unique = base.to_owned();
+            let mut suffix = 2;
+            while !names.insert(unique.clone()) {
+                unique = format!("{base}_{suffix}");
+                suffix += 1;
+            }
+            format!("{unique}_")
+        } else {
+            String::new()
+        };
+        let directions = (0..settings.directions)
+            .map(|i| {
+                let yaw = 360 * i / settings.directions;
+                Direction {
+                    name: format!("{prefix}huong_{yaw:03}"),
+                    yaw_degrees: yaw,
+                    first_frame: total + i * count + 1,
+                    last_frame: total + (i + 1) * count,
+                }
+            })
+            .collect();
+        let sample_seconds = (0..count)
+            .map(|i| (i as f32 / settings.fps as f32).min(duration))
+            .collect();
+        clips.push(RenderedClip {
+            source_index,
+            name,
+            looped,
+            directions,
+            sample_seconds,
+        });
+        total = end;
+    }
+    Ok((clips, total))
 }
 
 pub(crate) fn render_sprites(
     model: &Model,
     settings: SpriteRenderOptions,
+    selected: &[SpriteRenderClip],
     check: impl Fn() -> Result<()>,
     mut update: impl FnMut(u32, u32, &str),
 ) -> Result<Rendered> {
@@ -54,8 +172,7 @@ pub(crate) fn render_sprites(
         size,
         fps,
         pitch_degrees,
-        clip,
-        looped,
+        ..
     } = settings;
     ensure!(
         [4, 8].contains(&directions)
@@ -64,38 +181,35 @@ pub(crate) fn render_sprites(
             && pitch_degrees <= 60,
         "Cấu hình dựng sprite 3D không hợp lệ"
     );
-    let duration = match clip {
-        Some(index) => {
-            let clip = model
-                .clips()
-                .get(index)
-                .context("Không tìm thấy chuyển động 3D")?;
-            ensure!(
-                clip.playable && clip.duration.is_finite() && clip.duration >= 0.0,
-                "Chuyển động này chưa thể dựng thành sprite"
-            );
-            clip.duration
-        }
-        None => 0.0,
-    };
-    let intervals = (duration * fps as f32).ceil() as u32;
-    let count = intervals.saturating_add(u32::from(!looped)).max(1);
-    let total = count.saturating_mul(directions);
-    ensure!(total <= 512, "Tối đa 512 khung. Hãy giảm FPS hoặc số hướng");
-    let columns = count.min(8192 / size);
-    let rows = total.div_ceil(columns);
-    check_size(columns * size, rows * size)
+    let (clips, total) = plan_clips(model, settings, selected)?;
+    let preferred = clips
+        .iter()
+        .map(|clip| clip.sample_seconds.len() as u32)
+        .max()
+        .unwrap_or(1)
+        .min(8192 / size);
+    let columns = (1..=total.min(8192 / size))
+        .filter(|&columns| check_size(columns * size, total.div_ceil(columns) * size).is_ok())
+        .min_by_key(|&columns| {
+            (
+                columns.abs_diff(preferred),
+                columns * total.div_ceil(columns),
+            )
+        })
         .context("Sheet quá lớn. Hãy giảm kích thước, FPS hoặc số hướng")?;
-    let sample_seconds: Vec<_> = (0..count)
-        .map(|i| (i as f32 / fps as f32).min(duration))
-        .collect();
+    let rows = total.div_ceil(columns);
     let mut minimum = Vec3::splat(f32::INFINITY);
     let mut maximum = Vec3::splat(f32::NEG_INFINITY);
     update(0, total, "Tính khung chung cho chuyển động");
-    for &seconds in &sample_seconds {
+    for (source_index, seconds) in clips.iter().flat_map(|clip| {
+        clip.sample_seconds
+            .iter()
+            .copied()
+            .map(move |time| (clip.source_index, time))
+    }) {
         check()?;
         for vertex in model
-            .surface_pose(clip, seconds, false)
+            .surface_pose(source_index, seconds, false)
             .surfaces
             .iter()
             .flat_map(|s| &s.vertices)
@@ -133,44 +247,40 @@ pub(crate) fn render_sprites(
             }
         })
         .collect();
-    let directions: Vec<_> = (0..directions)
-        .map(|i| {
-            let yaw_degrees = 360 * i / directions;
-            Direction {
-                name: format!("huong_{yaw_degrees:03}"),
-                yaw_degrees,
-                first_frame: i * count + 1,
-                last_frame: (i + 1) * count,
-            }
-        })
-        .collect();
     let mut sheet = RgbaImage::new(columns * size, rows * size);
     let mut raster = Raster::new(size);
     let mut rendered = 0;
-    for (frame, &seconds) in sample_seconds.iter().enumerate() {
-        check()?;
-        let pose = model.surface_pose(clip, seconds, false);
-        for (direction, camera) in cameras.iter().enumerate() {
+    for clip in &clips {
+        for (frame, &seconds) in clip.sample_seconds.iter().enumerate() {
             check()?;
-            let image = raster.draw(&pose, &model.appearance, camera, &check)?;
-            let index = direction as u32 * count + frame as u32;
-            imageops::replace(
-                &mut sheet,
-                &image,
-                i64::from(index % columns * size),
-                i64::from(index / columns * size),
-            );
-            rendered += 1;
-            update(rendered, total, &directions[direction].name);
+            let pose = model.surface_pose(clip.source_index, seconds, false);
+            for (direction, camera) in clip.directions.iter().zip(&cameras) {
+                check()?;
+                let image = raster.draw(&pose, &model.appearance, camera, &check)?;
+                let index = direction.first_frame - 1 + frame as u32;
+                imageops::replace(
+                    &mut sheet,
+                    &image,
+                    i64::from(index % columns * size),
+                    i64::from(index / columns * size),
+                );
+                rendered += 1;
+                update(rendered, total, &direction.name);
+            }
         }
     }
     ensure!(
         sheet.pixels().any(|pixel| pixel.0[3] != 0),
         "Mô hình không có pixel nhìn thấy từ các hướng đã chọn"
     );
-    let animations: Vec<_> = directions
+    let animations: Vec<_> = clips
         .iter()
-        .map(|direction| NamedSpriteClip {
+        .flat_map(|clip| {
+            clip.directions
+                .iter()
+                .map(move |direction| (clip.looped, direction))
+        })
+        .map(|(looped, direction)| NamedSpriteClip {
             clip: SpriteClip {
                 name: direction.name.clone(),
                 frames: Some([direction.first_frame, direction.last_frame]),
@@ -190,8 +300,7 @@ pub(crate) fn render_sprites(
     Ok(Rendered {
         image: sheet,
         setup,
-        directions,
-        sample_seconds,
+        clips,
     })
 }
 

@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.30
+# Kiểm thử v0.18.31
+
+- Linux x86_64 đã qua format, Clippy và 60 bài kiểm thử. Hai clip cùng tên được tách tên xuất, các tư thế giống nhau cho PNG giống từng pixel và danh sách lặp giữ đúng mốc cuối. Kiểm tra đọc tác vụ một clip cũ, từ chối clip trùng và giới hạn tổng số khung.
+- Ca giao diện egui bật hai clip, tắt lặp riêng một clip rồi xuất cả bộ. Godot 4.7.2 headless đã đọc một cảnh có các động tác của cả hai clip, với số khung, FPS, lặp và kích thước đúng.
+
+## Kết quả v0.18.30
 
 - Linux x86_64 đã qua format, Clippy và 59 bài kiểm thử. Kiểm tra che khuất theo chiều sâu, nền trong suốt và màu texture của fixture. Xuất clip xương 8 hướng giữ mốc lấy mẫu, tư thế cuối và dải frame cho từng hướng.
 - Ca giao diện egui bấm dựng 4 hướng, tự mở sheet và xuất cả bộ. Godot 4.7.2 headless đã mở cảnh, phát động tác, đối chiếu số khung, FPS, chế độ lặp, kích thước và gốc sprite.

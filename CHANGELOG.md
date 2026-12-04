@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.31
+
+- Chọn nhiều clip GLB/glTF để dựng chung một sheet sprite 4 hoặc 8 hướng. Các clip dùng chung camera, kích thước ô và FPS.
+- Chỉnh lặp riêng từng clip. Bộ chuyển động Godot dùng tên clip kèm hướng và xử lý tên clip trùng nhau.
+
 ## 0.18.30
 
 - Dựng sprite 2D 4 hoặc 8 hướng từ tư thế hoặc chuyển động GLB/glTF với nền trong suốt.

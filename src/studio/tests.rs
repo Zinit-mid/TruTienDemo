@@ -145,9 +145,14 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     poll_until(&mut studio, &ctx, |studio| {
         matches!(studio.photo, Preview::Model(_))
     })?;
-    studio.motion.clip = Some(0);
     studio.model_sprite.size = 64;
     studio.model_sprite.fps = 2;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Chọn nhiều clip")?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Turn")?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Lặp clip")?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Lift")?;
+    assert_eq!(studio.model_sprite_clips.len(), 2);
+    assert_eq!(studio.model_sprite_clips.get(&1), Some(&false));
     click_sprite_control(&mut studio, &ctx, temp.path(), "Dựng sprite từ mô hình")?;
     assert!(studio.job.is_some());
     poll_until(&mut studio, &ctx, |studio| {
@@ -155,7 +160,7 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     })?;
     assert_eq!(studio.assets[studio.focused.unwrap()].name, "Sprite-3D.png");
     assert!(studio.sprite_mode);
-    assert_eq!(studio.sprite.animations.len(), 4);
+    assert_eq!(studio.sprite.animations.len(), 8);
     assert_eq!(studio.sprite.clip.frames, Some([1, 4]));
     click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
     assert!(studio.job.is_some());
@@ -168,13 +173,14 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     validate_in_godot(
         temp.path(),
         target,
-        "huong_000",
+        "Turn_huong_270",
         r#"
-        frames.get_frame_count("huong_000") == 4
-        and frames.get_frame_count("huong_270") == 4
-        and frames.get_animation_speed("huong_180") == 2
-        and frames.get_animation_loop("huong_090")
-        and frames.get_frame_texture("huong_000", 0).get_image().get_size() == Vector2i(64, 64)
+        frames.get_frame_count("Lift_huong_000") == 4
+        and frames.get_frame_count("Turn_huong_270") == 5
+        and frames.get_animation_speed("Turn_huong_180") == 2
+        and frames.get_animation_loop("Lift_huong_090")
+        and not frames.get_animation_loop("Turn_huong_270")
+        and frames.get_frame_texture("Turn_huong_000", 0).get_image().get_size() == Vector2i(64, 64)
         and sprite.offset == Vector2(0, -32)
     "#,
     )?;

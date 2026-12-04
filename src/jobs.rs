@@ -1,7 +1,7 @@
 use crate::{
     catalog::{self, Asset, Group},
     media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip, SpriteSetup},
-    model::{self, SpriteRenderOptions},
+    model::{self, SpriteRenderClip, SpriteRenderOptions},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
@@ -40,6 +40,8 @@ pub enum Job {
         asset: Box<Asset>,
         target: PathBuf,
         options: SpriteRenderOptions,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        clips: Vec<SpriteRenderClip>,
     },
     Export {
         target: PathBuf,
@@ -250,8 +252,9 @@ pub fn execute(
             asset,
             target,
             options,
+            clips,
         } => (
-            render_model_sprites(db, asset, target, *options, &mut run)
+            render_model_sprites(db, asset, target, *options, clips, &mut run)
                 .map(|id| imported_asset = Some(id)),
             Some(target.clone()),
         ),
@@ -360,6 +363,7 @@ fn render_model_sprites(
     asset: &Asset,
     target: &Path,
     options: SpriteRenderOptions,
+    clips: &[SpriteRenderClip],
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<String> {
     let control = run.control;
@@ -380,6 +384,7 @@ fn render_model_sprites(
     let rendered = model::render_sprites(
         &model,
         options,
+        clips,
         || control.check(),
         |index, total, name| {
             run.progress.done = index as usize;
@@ -387,21 +392,30 @@ fn render_model_sprites(
             run.change(name.to_owned());
         },
     )?;
-    let clip = options.clip.map(|index| &model.clips()[index].name);
     let dimensions = [rendered.image.width(), rendered.image.height()];
     let sheet = target.join("Sprite-3D.png");
     let (sha256, bytes) = write_sprite_sheet(&sheet, rendered.image, control)?;
-    write_json(
-        &target.join("sprite-3d.json"),
-        &json!({
-            "schema_version": 1, "source": asset.origin.display(), "clip": clip,
-            "sheet": "Sprite-3D.png", "sha256": sha256,
-            "grid": rendered.setup.grid, "cell_size": options.size, "pitch_degrees": options.pitch_degrees,
-            "loop": options.looped, "sample_seconds": rendered.sample_seconds, "directions": rendered.directions,
-        }),
-        control,
-    )?;
-    let detail = format!("Sprite 3D · {} hướng · {}", options.directions, asset.name);
+    let mut manifest = json!({
+        "schema_version": if clips.is_empty() { 1 } else { 2 },
+        "source": asset.origin.display(), "sheet": "Sprite-3D.png", "sha256": sha256,
+        "grid": rendered.setup.grid, "cell_size": options.size, "pitch_degrees": options.pitch_degrees,
+    });
+    if clips.is_empty() {
+        let clip = &rendered.clips[0];
+        manifest["clip"] = json!(clip.name);
+        manifest["loop"] = json!(clip.looped);
+        manifest["sample_seconds"] = json!(clip.sample_seconds);
+        manifest["directions"] = json!(clip.directions);
+    } else {
+        manifest["clips"] = json!(rendered.clips);
+    }
+    write_json(&target.join("sprite-3d.json"), &manifest, control)?;
+    let detail = format!(
+        "Sprite 3D · {} clip · {} hướng · {}",
+        rendered.clips.len(),
+        options.directions,
+        asset.name
+    );
     let id = register_sprite_sheet(db, &sheet, dimensions, rendered.setup, detail, control)?;
     run.progress.bytes = bytes;
     run.record(format!(
