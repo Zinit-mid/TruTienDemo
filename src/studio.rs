@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, GridPadding, NamedSpriteClip, SpriteSetup},
+    media::{self, Format, GridLayout, GridPadding, NamedSpriteClip, SpriteSetup},
     model,
     source::{self, MpkScanReport},
 };
@@ -145,6 +145,8 @@ pub struct Studio {
     sprite: SpriteSetup,
     restore_sprite_on_preview: bool,
     sprite_mode: bool,
+    show_sprite_grid: bool,
+    sprite_grid_anchor: Option<(GridLayout, u32)>,
     frame: u32,
     playback: Option<(Instant, u32)>,
     settings: Settings,
@@ -231,6 +233,8 @@ impl Studio {
             sprite: SpriteSetup::default(),
             restore_sprite_on_preview: false,
             sprite_mode: false,
+            show_sprite_grid: false,
+            sprite_grid_anchor: None,
             frame: 0,
             playback: None,
             settings,
@@ -455,6 +459,7 @@ impl Studio {
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
+        self.sprite_grid_anchor = None;
         self.photo = if let Some(index) = self.focused {
             self.waiting_preview = Some((self.serial, self.assets[index].clone()));
             Preview::Loading
@@ -492,6 +497,7 @@ impl Studio {
         match catalog::load_sprite_setup(db, id, dimensions) {
             Ok(Some(setup)) => {
                 self.sprite = setup;
+                self.sprite_grid_anchor = None;
                 self.sprite_mode = true;
                 self.frame = 0;
                 self.playback = None;
@@ -1166,10 +1172,12 @@ impl Studio {
                                 if picture.gpu_downscaled {
                                     ui.label("Ảnh xem trước đã thu nhỏ. Xuất từ ảnh nguồn.");
                                 }
-                                ui.checkbox(
+                                if ui.checkbox(
                                     &mut self.sprite_mode,
                                     "Xem chuyển động theo lưới sprite",
-                                );
+                                ).changed() {
+                                    self.sprite_grid_anchor = None;
+                                }
                                 let mut area = egui::Rect::from_min_max(
                                     egui::Pos2::ZERO,
                                     egui::pos2(1.0, 1.0),
@@ -1203,6 +1211,30 @@ impl Studio {
                                     let range = self.sprite.grid.layout(picture.size[0], picture.size[1], self.sprite.padding)
                                         .and_then(|layout| {
                                             let total = layout.frame_count();
+                                            let show_grid = ui.checkbox(&mut self.show_sprite_grid, "Hiện lưới và chọn khung");
+                                            if show_grid.changed() || self.sprite_grid_anchor.is_some_and(|(saved, _)| saved != layout) {
+                                                self.sprite_grid_anchor = None;
+                                            }
+                                            if self.show_sprite_grid {
+                                                if let Some((_, first)) = self.sprite_grid_anchor {
+                                                    ui.label(format!("Đã chọn khung {}. Bấm ô cuối của đoạn.", first + 1));
+                                                } else {
+                                                    ui.label("Bấm ô đầu, rồi bấm ô cuối của đoạn.");
+                                                }
+                                                if let Some(index) = show_sprite_grid(ui, picture, layout, self.sprite.clip.frames) {
+                                                    let first = match self.sprite_grid_anchor.take() {
+                                                        Some((_, first)) => first,
+                                                        None => {
+                                                            self.sprite_grid_anchor = Some((layout, index));
+                                                            index
+                                                        }
+                                                    };
+                                                    self.sprite.clip.frames = Some([first.min(index) + 1, first.max(index) + 1]);
+                                                    self.frame = index - first.min(index);
+                                                    self.playback = None;
+                                                    ctx.request_repaint();
+                                                }
+                                            }
                                             let mut limited = self.sprite.clip.frames.is_some();
                                             let mut changed = ui.checkbox(&mut limited, "Chọn đoạn khung").changed();
                                             if limited {
@@ -1218,6 +1250,7 @@ impl Studio {
                                             }
                                             changed |= ui.checkbox(&mut self.sprite.clip.play_once, "Phát một lần").changed();
                                             if changed {
+                                                self.sprite_grid_anchor = None;
                                                 self.frame = 0;
                                                 self.playback = None;
                                             }
@@ -1291,6 +1324,7 @@ impl Studio {
                                             }
                                         }
                                         Err(error) => {
+                                            self.sprite_grid_anchor = None;
                                             self.playback = None;
                                             ui.colored_label(
                                                 ui.visuals().warn_fg_color,
@@ -1301,7 +1335,7 @@ impl Studio {
                                 } else {
                                     self.playback = None;
                                 }
-                                show_picture(ui, picture, size, area);
+                                let _ = show_picture(ui, picture, size, area, Sense::hover());
                                 if self.sprite_mode {
                                     ui.add(egui::TextEdit::singleline(&mut self.sprite.clip.name)
                                         .hint_text("Tên chuyển động")
@@ -1702,9 +1736,81 @@ fn sprite_padding_controls(ui: &mut egui::Ui, padding: &mut GridPadding, locked:
     changed
 }
 
-fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui::Rect) {
+fn show_sprite_grid(
+    ui: &mut egui::Ui,
+    picture: &Picture,
+    layout: GridLayout,
+    selected: Option<[u32; 2]>,
+) -> Option<u32> {
+    let dimensions = egui::vec2(picture.size[0] as f32, picture.size[1] as f32);
+    let full_uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    let response = show_picture(ui, picture, dimensions, full_uv, Sense::click());
+    let rect = response.rect;
+    let scale = rect.size() / dimensions;
+    let hovered = response.hover_pos().and_then(|pos| {
+        let pixel = (pos - rect.min) / scale;
+        layout.frame_at(pixel.x as u32, pixel.y as u32)
+    });
+    let painter = ui.painter_at(rect);
+    let dst_rect = |frame: media::Frame| {
+        let min = rect.min + egui::vec2(frame.x as f32, frame.y as f32) * scale;
+        egui::Rect::from_min_size(
+            min,
+            egui::vec2(frame.width as f32, frame.height as f32) * scale,
+        )
+    };
+    if layout
+        .frame(0)
+        .is_some_and(|frame| dst_rect(frame).size().min_elem() >= 4.0)
+    {
+        let normal = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+        let fill = Color32::from_rgba_unmultiplied(91, 221, 182, 75);
+        for index in 0..layout.frame_count() {
+            if let Some(frame) = layout.frame(index) {
+                let bounds = dst_rect(frame);
+                let active =
+                    selected.is_some_and(|[first, last]| (first..=last).contains(&(index + 1)));
+                if active {
+                    painter.rect_filled(bounds, 0, fill);
+                }
+                painter.rect_stroke(
+                    bounds,
+                    0,
+                    if active {
+                        Stroke::new(1.0_f32, ACCENT)
+                    } else {
+                        normal
+                    },
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+    if let Some(index) = hovered {
+        if let Some(frame) = layout.frame(index) {
+            painter.rect_stroke(
+                dst_rect(frame),
+                0,
+                Stroke::new(2.0_f32, ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let clicked = response.clicked();
+        let _ = response.on_hover_text(format!("Khung {}", index + 1));
+        return clicked.then_some(index);
+    }
+    None
+}
+
+fn show_picture(
+    ui: &mut egui::Ui,
+    picture: &Picture,
+    dimensions: Vec2,
+    uv: egui::Rect,
+    sense: Sense,
+) -> egui::Response {
     let ratio = (ui.available_width() / dimensions.x).min(285.0 / dimensions.y);
-    let (rect, _) = ui.allocate_exact_size(dimensions * ratio, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(dimensions * ratio, sense);
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0, Color32::from_gray(45));
     let square = 14.0;
@@ -1723,6 +1829,7 @@ fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui
         }
     }
     painter.image(picture.texture.id(), rect, uv, Color32::WHITE);
+    response
 }
 
 struct MotionPlayer {

@@ -26,6 +26,8 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 Bấm **Lưu cấu hình sprite** để giữ lưới, viền, đoạn khung hiện tại và các chuyển động đã thêm vào bộ Godot cho ảnh đang mở. App nạp lại cấu hình khi bạn chọn ảnh đó lần sau, kể cả sau khi khởi động lại. Bấm **Nạp cấu hình đã lưu** nếu muốn bỏ các thay đổi vừa chỉnh. Nếu kích thước ảnh nguồn thay đổi, hãy thiết lập lại lưới rồi lưu cấu hình mới.
 
+Bật **Hiện lưới và chọn khung** để bấm trực tiếp trên sprite sheet. Bấm ô đầu rồi ô cuối của động tác. Vùng được tô là đoạn sẽ dùng khi phát thử, xuất PNG hoặc thêm vào bộ Godot. Viền và khoảng đệm nằm ngoài các ô chọn. Ô **Từ khung** và **Đến khung** vẫn có thể chỉnh bằng số.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.

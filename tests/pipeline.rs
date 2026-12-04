@@ -477,6 +477,55 @@ fn sprite_setup_is_saved_per_asset_and_survives_reopening() -> Result<()> {
 }
 
 #[test]
+fn sprite_grid_hit_testing_excludes_margins_gaps_and_outer_edges() -> Result<()> {
+    use game_asset_studio::media::GridPadding;
+    let grid = Grid {
+        columns: 2,
+        rows: 2,
+        fps: 8,
+    };
+    let padding = GridPadding {
+        left: 1,
+        right: 3,
+        top: 2,
+        bottom: 1,
+        gap_x: 2,
+        gap_y: 2,
+    };
+    let layout = grid.layout(12, 13, padding)?;
+    for y in 0..=13 {
+        for x in 0..=12 {
+            let expected = match (x, y) {
+                (1..=3, 2..=5) => Some(0),
+                (6..=8, 2..=5) => Some(1),
+                (1..=3, 8..=11) => Some(2),
+                (6..=8, 8..=11) => Some(3),
+                _ => None,
+            };
+            assert_eq!(layout.frame_at(x, y), expected, "pixel ({x}, {y})");
+        }
+    }
+
+    let one = Grid {
+        columns: 1,
+        rows: 1,
+        fps: 8,
+    }
+    .layout(
+        5,
+        5,
+        GridPadding {
+            gap_x: u32::MAX,
+            gap_y: u32::MAX,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(one.frame_at(4, 4), Some(0));
+    assert_eq!(one.frame_at(5, 4), None);
+    Ok(())
+}
+
+#[test]
 fn batch_continues_after_missing_file_and_refuses_overwrite() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let a = temp.path().join("a.txt");

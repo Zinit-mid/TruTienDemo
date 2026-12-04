@@ -246,7 +246,7 @@ pub struct GridPadding {
     pub gap_y: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GridLayout {
     columns: u32,
     count: u32,
@@ -264,6 +264,25 @@ impl GridLayout {
         (index < self.count).then(|| self.rect(index))
     }
 
+    /// Returns the row-major frame index for a pixel inside a cell, excluding padding.
+    pub fn frame_at(self, x: u32, y: u32) -> Option<u32> {
+        let column = sprite_axis_index(
+            x,
+            self.padding.left,
+            self.cell_width,
+            self.padding.gap_x,
+            self.columns,
+        )?;
+        let row = sprite_axis_index(
+            y,
+            self.padding.top,
+            self.cell_height,
+            self.padding.gap_y,
+            self.count / self.columns,
+        )?;
+        Some(row * self.columns + column)
+    }
+
     fn rect(self, index: u32) -> Frame {
         let column = index % self.columns;
         let row = index / self.columns;
@@ -274,6 +293,13 @@ impl GridLayout {
             height: self.cell_height,
         }
     }
+}
+
+fn sprite_axis_index(pixel: u32, start: u32, cell: u32, gap: u32, count: u32) -> Option<u32> {
+    let relative = u64::from(pixel.checked_sub(start)?);
+    let stride = u64::from(cell) + u64::from(gap);
+    let index = relative / stride;
+    (index < u64::from(count) && relative % stride < u64::from(cell)).then_some(index as u32)
 }
 
 impl Grid {

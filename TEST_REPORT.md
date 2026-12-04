@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.24
+# Kiểm thử v0.18.25
+
+- Windows x64 đã qua format, Clippy và 51 bài kiểm thử tích hợp. Ca hồi quy quét mọi pixel trong sheet mẫu có viền bất đối xứng, khoảng đệm trên cả hai trục và mép ngoài. Có kiểm tra lưới một ô với khoảng cách lớn.
+- Kiểm tra egui mô phỏng trên Windows cho thấy hai ô hợp lệ trả về đúng chỉ số, còn cú bấm vào khoảng đệm không trả về khung. Chưa thử bằng chuột trên cửa sổ ứng dụng.
+- GitHub Actions Windows qua format, Clippy, 51 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47329269641).
+
+## Kết quả v0.18.24
 
 - Windows x64 đã qua format, Clippy và 50 bài kiểm thử tích hợp. Kiểm tra lưu riêng cấu hình cho hai ảnh, đóng/mở lại SQLite, phát hiện kích thước nguồn thay đổi và từ chối đoạn khung lỗi mà vẫn giữ cấu hình đã lưu.
 - Kiểm tra bổ sung với Studio và egui mô phỏng trên Windows. Chọn ảnh, chờ xem trước tải xong, xác nhận tự nạp lưới và danh sách động tác, thay FPS rồi nạp lại thủ công. Kiểm tra lưu thiết lập mới và đọc lại sau khi mở thư viện. Chưa thử bằng thao tác chuột trên cửa sổ ứng dụng.
