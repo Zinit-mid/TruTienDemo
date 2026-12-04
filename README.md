@@ -22,6 +22,8 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 3. Bấm **Tách khung PNG + JSON**. PNG giữ alpha. `manifest.json` lưu tên, FPS, thời gian, pivot ở giữa mép dưới và vùng pixel có nội dung. Khi chọn đoạn khung, trường `source_index` là chỉ số khung gốc bắt đầu từ 0.
 4. Với Godot 4, bật **Tạo cảnh cho Godot 4** trước khi xuất. Chép cả thư mục đầu ra vào dự án rồi kéo `AnimatedSprite2D.tscn` vào cảnh 2D. `SpriteFrames.tres` giữ tham chiếu tương đối đến thư mục `Animations`, tên clip, FPS và chế độ lặp. Node đã đặt gốc ở giữa mép dưới. Có thể gọi `play()` trong game để chạy clip.
 
+Để gom nhiều động tác vào một cảnh, đặt tên và chọn đoạn khung cho từng động tác, rồi bấm **Thêm vào bộ Godot**. Có thể đặt FPS và bật **Phát một lần** riêng cho mỗi động tác. Bấm **Xuất bộ chuyển động Godot** để tạo một `AnimatedSprite2D.tscn` chứa cả bộ. Trong game, gọi `play("run")` hoặc tên động tác bạn đã đặt. Nếu các động tác dùng chung khung, app chỉ xuất PNG của khung đó một lần. File JSON dùng schema 2 và tham chiếu các khung bằng chỉ số nguồn bắt đầu từ 0.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.

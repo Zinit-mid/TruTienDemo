@@ -198,6 +198,12 @@ impl SpriteClip {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NamedSpriteClip {
+    pub clip: SpriteClip,
+    pub fps: u32,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub x: u32,

@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, Asset, Group},
-    media::{self, Format, Grid, SpriteClip},
+    media::{self, Format, Grid, NamedSpriteClip, SpriteClip},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
@@ -43,6 +43,12 @@ pub enum Job {
         #[serde(default)]
         clip: SpriteClip,
     },
+    GodotSpriteBatch {
+        target: PathBuf,
+        asset: Box<Asset>,
+        grid: Grid,
+        clips: Vec<NamedSpriteClip>,
+    },
     Hash {
         assets: Vec<Asset>,
     },
@@ -55,6 +61,7 @@ impl Job {
             Self::ScanGame { .. } => "Tự tìm dữ liệu game",
             Self::Export { .. } => "Xuất tài nguyên",
             Self::Sprites { .. } => "Tách khung sprite",
+            Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
             Self::Hash { .. } => "Tính SHA-256",
         }
     }
@@ -231,6 +238,15 @@ pub fn execute(
             clip,
         } => (
             sprites(target, asset, *grid, clip, &mut run),
+            Some(target.clone()),
+        ),
+        Job::GodotSpriteBatch {
+            target,
+            asset,
+            grid,
+            clips,
+        } => (
+            godot_sprite_batch(target, asset, *grid, clips, &mut run),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -611,26 +627,14 @@ fn sprites(
     let directory = prepare_folder(target, "Animations")?;
     for (index, frame) in frames.iter().copied().enumerate() {
         run.control.check()?;
-        let filename = format!("frame-{index:05}.png");
-        let pixels = media::frame_image(&image, frame);
-        let bounds = bounding_box(&pixels);
-        let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
-            Format::Png.encode(pixels, file)
-        })?;
-        let mut entry = json!({
-            "index": index, "path": format!("Animations/{filename}"),
-            "source_rect": [frame.x, frame.y, frame.width, frame.height],
-            "pivot": [frame.width as f64 / 2.0, frame.height],
-            "bounding_box": bounds, "time_seconds": index as f64 / f64::from(grid.fps),
-            "duration_seconds": 1.0 / f64::from(grid.fps), "sha256": sha256,
-        });
+        let mut entry = write_sprite_frame(&directory, &image, frame, index as u32, run)?;
+        entry["index"] = json!(index);
+        entry["time_seconds"] = json!(index as f64 / f64::from(grid.fps));
+        entry["duration_seconds"] = json!(1.0 / f64::from(grid.fps));
         if clip.frames.is_some() {
             entry["source_index"] = json!(range.start as usize + index);
         }
         manifest.push(entry);
-        run.progress.done += 1;
-        run.progress.bytes += bytes;
-        run.change(filename);
     }
     let mut value = json!({"schema_version": 1, "source": asset.origin.display(),
         "asset_id": asset.id, "clip": name, "fps": grid.fps, "frames": manifest,
@@ -639,11 +643,107 @@ fn sprites(
         value["loop"] = json!(!clip.play_once);
     }
     if clip.godot {
-        godot_sprite::write(target, name, grid.fps, !clip.play_once, frames, run.control)?;
+        let animation = godot_sprite::Animation {
+            name,
+            fps: grid.fps,
+            looped: !clip.play_once,
+            indices: 0..frames.len() as u32,
+        };
+        let used = animation.indices.clone().collect();
+        godot_sprite::write(target, &[animation], &used, frames[0].height, run.control)?;
         value["godot"] =
             json!({"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE});
     }
     write_json(&target.join("manifest.json"), &value, run.control)
+}
+
+fn godot_sprite_batch(
+    target: &Path,
+    asset: &Asset,
+    grid: Grid,
+    clips: &[NamedSpriteClip],
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<()> {
+    run.control.check()?;
+    ensure!(!clips.is_empty(), "Cần ít nhất một chuyển động");
+    let image = media::decode(asset)?;
+    let frames = grid.frames(image.width(), image.height())?;
+    let mut names = BTreeSet::new();
+    let mut animations = Vec::with_capacity(clips.len());
+    for named in clips {
+        run.control.check()?;
+        let name = named.clip.name.trim();
+        ensure!(
+            !name.is_empty() && !name.chars().any(char::is_control),
+            "Tên chuyển động không hợp lệ"
+        );
+        ensure!(names.insert(name), "Tên chuyển động bị trùng: {name}");
+        ensure!(
+            (1..=120).contains(&named.fps),
+            "FPS không hợp lệ cho {name}"
+        );
+        animations.push(godot_sprite::Animation {
+            name,
+            fps: named.fps,
+            looped: !named.clip.play_once,
+            indices: named.clip.frame_range(frames.len() as u32)?,
+        });
+    }
+    let used: BTreeSet<_> = animations
+        .iter()
+        .flat_map(|clip| clip.indices.clone())
+        .collect();
+    run.progress.total = Some(used.len());
+    let directory = prepare_folder(target, "Animations")?;
+    let mut exported = Vec::with_capacity(used.len());
+    for &index in &used {
+        run.control.check()?;
+        let mut entry = write_sprite_frame(&directory, &image, frames[index as usize], index, run)?;
+        entry["source_index"] = json!(index);
+        exported.push(entry);
+    }
+
+    godot_sprite::write(target, &animations, &used, frames[0].height, run.control)?;
+    let clips: Vec<_> = animations
+        .iter()
+        .map(|animation| {
+            json!({
+                "name": animation.name, "fps": animation.fps, "loop": animation.looped,
+                "source_indices": animation.indices.clone().collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let manifest = json!({
+        "schema_version": 2, "source": asset.origin.display(), "asset_id": asset.id,
+        "rows": grid.rows, "columns": grid.columns, "order": "row-major",
+        "frames": exported, "clips": clips,
+        "godot": {"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE},
+    });
+    write_json(&target.join("manifest.json"), &manifest, run.control)
+}
+
+fn write_sprite_frame(
+    directory: &Path,
+    image: &RgbaImage,
+    frame: media::Frame,
+    index: u32,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<Value> {
+    let filename = format!("frame-{index:05}.png");
+    let pixels = media::frame_image(image, frame);
+    let bounds = bounding_box(&pixels);
+    let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
+        Format::Png.encode(pixels, file)
+    })?;
+    run.progress.done += 1;
+    run.progress.bytes += bytes;
+    run.change(filename.clone());
+    Ok(json!({
+        "path": format!("Animations/{filename}"),
+        "source_rect": [frame.x, frame.y, frame.width, frame.height],
+        "pivot": [frame.width as f64 / 2.0, frame.height],
+        "bounding_box": bounds, "sha256": sha256,
+    }))
 }
 
 fn bounding_box(image: &RgbaImage) -> Option<[u32; 4]> {

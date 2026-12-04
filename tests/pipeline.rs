@@ -206,6 +206,90 @@ fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
 }
 
 #[test]
+fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Result<()> {
+    use game_asset_studio::media::{NamedSpriteClip, SpriteClip};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet.png");
+    RgbaImage::from_fn(8, 2, |x, _| Rgba([x as u8, 0, 0, 127])).save(&path)?;
+    let db = catalog::database(&temp.path().join("sprite-batch.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let grid = Grid {
+        columns: 4,
+        rows: 1,
+        fps: 10,
+    };
+    let clips = vec![
+        NamedSpriteClip {
+            clip: SpriteClip {
+                name: "idle".into(),
+                frames: Some([2, 3]),
+                ..Default::default()
+            },
+            fps: 6,
+        },
+        NamedSpriteClip {
+            clip: SpriteClip {
+                name: "đánh".into(),
+                frames: Some([3, 4]),
+                play_once: true,
+                ..Default::default()
+            },
+            fps: 12,
+        },
+    ];
+    let task = Job::GodotSpriteBatch {
+        target: target.clone(),
+        asset: asset.clone(),
+        grid,
+        clips: clips.clone(),
+    };
+    for _ in 0..2 {
+        let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+        assert_eq!(summary.progress.done, 3);
+    }
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["schema_version"], 2);
+    assert_eq!(manifest["frames"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        manifest["clips"][0],
+        json!({"name": "idle", "fps": 6, "loop": true, "source_indices": [1, 2]})
+    );
+    assert_eq!(
+        manifest["clips"][1],
+        json!({"name": "đánh", "fps": 12, "loop": false, "source_indices": [2, 3]})
+    );
+    assert!(!target.join("Animations/frame-00000.png").exists());
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00002.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([4, 0, 0, 127])
+    );
+    let resource = fs::read_to_string(target.join("SpriteFrames.tres"))?;
+    assert_eq!(resource.matches("[ext_resource").count(), 3);
+    assert_eq!(resource.matches("ExtResource(\"3\")").count(), 2);
+    assert!(resource.contains("\"name\": &\"đánh\""));
+    let scene = fs::read_to_string(target.join("AnimatedSprite2D.tscn"))?;
+    assert!(scene.contains("animation = &\"idle\""));
+    assert!(scene.contains("offset = Vector2(0, -1)"));
+
+    let invalid_target = jobs::output_dir(temp.path())?;
+    let mut duplicates = clips;
+    duplicates[1].clip.name = " idle ".into();
+    let invalid = Job::GodotSpriteBatch {
+        target: invalid_target.clone(),
+        asset,
+        grid,
+        clips: duplicates,
+    };
+    assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
+    assert!(!invalid_target.join("Animations").exists());
+    Ok(())
+}
+
+#[test]
 fn batch_continues_after_missing_file_and_refuses_overwrite() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let a = temp.path().join("a.txt");

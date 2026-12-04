@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, Grid, SpriteClip},
+    media::{self, Format, Grid, NamedSpriteClip, SpriteClip},
     model,
     source::{self, MpkScanReport},
 };
@@ -139,6 +139,7 @@ pub struct Studio {
     solid_model: bool,
     grid: Grid,
     sprite_clip: SpriteClip,
+    sprite_animations: Vec<NamedSpriteClip>,
     sprite_mode: bool,
     frame: u32,
     playback: Option<(Instant, u32)>,
@@ -225,6 +226,7 @@ impl Studio {
             solid_model: true,
             grid: Grid::default(),
             sprite_clip: SpriteClip::default(),
+            sprite_animations: Vec::new(),
             sprite_mode: false,
             frame: 0,
             playback: None,
@@ -457,6 +459,7 @@ impl Studio {
         if self.focused != Some(index) {
             self.focused = Some(index);
             self.sprite_clip = SpriteClip::default();
+            self.sprite_animations.clear();
             self.request_preview();
         }
     }
@@ -570,7 +573,7 @@ impl Studio {
         }
     }
 
-    fn begin_sprites(&mut self, ctx: &egui::Context) {
+    fn begin_sprites(&mut self, ctx: &egui::Context, batch: bool) {
         let Some(index) = self.focused else {
             return;
         };
@@ -579,18 +582,85 @@ impl Studio {
             .pick_folder()
         {
             match jobs::output_dir(&parent) {
-                Ok(target) => self.start(
-                    Job::Sprites {
-                        target,
-                        asset: Box::new(self.assets[index].clone()),
-                        grid: self.grid,
-                        clip: self.sprite_clip.clone(),
-                    },
-                    ctx,
-                ),
+                Ok(target) => {
+                    let asset = Box::new(self.assets[index].clone());
+                    let grid = self.grid;
+                    let job = if batch {
+                        Job::GodotSpriteBatch {
+                            target,
+                            asset,
+                            grid,
+                            clips: self.sprite_animations.clone(),
+                        }
+                    } else {
+                        Job::Sprites {
+                            target,
+                            asset,
+                            grid,
+                            clip: self.sprite_clip.clone(),
+                        }
+                    };
+                    self.start(job, ctx);
+                }
                 Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
             }
         }
+    }
+
+    fn sprite_batch_controls(&mut self, ui: &mut egui::Ui, valid_grid: bool) -> bool {
+        let name = self.sprite_clip.name.trim();
+        let distinct = self
+            .sprite_animations
+            .iter()
+            .all(|saved| saved.clip.name != name);
+        let valid_name = !name.is_empty() && !name.chars().any(char::is_control);
+        if ui
+            .add_enabled(
+                valid_grid && valid_name && distinct,
+                egui::Button::new("Thêm vào bộ Godot"),
+            )
+            .on_disabled_hover_text(
+                "Chọn đoạn khung hợp lệ và nhập tên chuyển động chưa có trong bộ.",
+            )
+            .clicked()
+        {
+            let mut clip = self.sprite_clip.clone();
+            clip.name = name.to_owned();
+            self.sprite_animations.push(NamedSpriteClip {
+                clip,
+                fps: self.grid.fps,
+            });
+            self.sprite_clip.name.clear();
+        }
+        if self.sprite_animations.is_empty() {
+            return false;
+        }
+
+        let mut remove = None;
+        for (index, saved) in self.sprite_animations.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                let range = saved.clip.frames.map_or_else(
+                    || "Cả lưới".to_owned(),
+                    |[first, last]| format!("Khung {first}–{last}"),
+                );
+                ui.label(format!("{} · {range} · {} FPS", saved.clip.name, saved.fps));
+                if ui
+                    .small_button("Bỏ")
+                    .on_hover_text(&saved.clip.name)
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            self.sprite_animations.remove(index);
+        }
+        ui.add_enabled(
+            self.ready() && !self.sprite_animations.is_empty(),
+            egui::Button::new("Xuất bộ chuyển động Godot"),
+        )
+        .clicked()
     }
 
     fn save_settings(&mut self, ctx: &egui::Context) {
@@ -1025,6 +1095,7 @@ impl Studio {
                         });
                         ui.add_space(8.0);
                         let mut export_sprite = false;
+                        let mut export_sprite_batch = false;
                         match &self.photo {
                             Preview::Loading => {
                                 ui.spinner();
@@ -1062,15 +1133,17 @@ impl Studio {
                                 if self.sprite_mode {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label("Cột");
-                                        ui.add(
+                                        ui.add_enabled(
+                                            self.sprite_animations.is_empty(),
                                             egui::DragValue::new(&mut self.grid.columns)
                                                 .range(1..=256),
-                                        );
+                                        ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("Hàng");
-                                        ui.add(
+                                        ui.add_enabled(
+                                            self.sprite_animations.is_empty(),
                                             egui::DragValue::new(&mut self.grid.rows)
                                                 .range(1..=256),
-                                        );
+                                        ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("FPS");
                                         ui.add(
                                             egui::DragValue::new(&mut self.grid.fps).range(1..=120),
@@ -1196,6 +1269,7 @@ impl Studio {
                                             egui::Button::new("Tách khung PNG + JSON"),
                                         )
                                         .clicked();
+                                    export_sprite_batch = self.sprite_batch_controls(ui, valid_grid);
                                 }
                             }
                             Preview::Model(model) => {
@@ -1226,8 +1300,8 @@ impl Studio {
                                     });
                             }
                         }
-                        if export_sprite {
-                            self.begin_sprites(ctx);
+                        if export_sprite_batch || export_sprite {
+                            self.begin_sprites(ctx, export_sprite_batch);
                         }
                         ui.separator();
                         section(ui, "THÔNG TIN NGUỒN");
