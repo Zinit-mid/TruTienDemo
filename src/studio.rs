@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, Grid},
+    media::{self, Format, Grid, SpriteClip},
     model,
     source::{self, MpkScanReport},
 };
@@ -138,6 +138,7 @@ pub struct Studio {
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
     grid: Grid,
+    sprite_clip: SpriteClip,
     sprite_mode: bool,
     frame: u32,
     playback: Option<(Instant, u32)>,
@@ -223,6 +224,7 @@ impl Studio {
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
             grid: Grid::default(),
+            sprite_clip: SpriteClip::default(),
             sprite_mode: false,
             frame: 0,
             playback: None,
@@ -388,7 +390,9 @@ impl Studio {
                         self.focused = focused_id
                             .and_then(|id| self.assets.iter().position(|asset| asset.id == id));
                         self.rebuild = true;
+                        let keep_sprite_mode = self.sprite_mode && self.focused.is_some();
                         self.request_preview();
+                        self.sprite_mode = keep_sprite_mode;
                     }
                     Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
                 }
@@ -452,6 +456,7 @@ impl Studio {
     fn focus(&mut self, index: usize) {
         if self.focused != Some(index) {
             self.focused = Some(index);
+            self.sprite_clip = SpriteClip::default();
             self.request_preview();
         }
     }
@@ -579,6 +584,7 @@ impl Studio {
                         target,
                         asset: Box::new(self.assets[index].clone()),
                         grid: self.grid,
+                        clip: self.sprite_clip.clone(),
                     },
                     ctx,
                 ),
@@ -1070,20 +1076,46 @@ impl Studio {
                                             egui::DragValue::new(&mut self.grid.fps).range(1..=120),
                                         );
                                     });
-                                    match self.grid.frame_count(picture.size[0], picture.size[1]) {
-                                        Ok(count) => {
+                                    let range = self.grid.frame_count(picture.size[0], picture.size[1])
+                                        .and_then(|total| {
+                                            let mut limited = self.sprite_clip.frames.is_some();
+                                            let mut changed = ui.checkbox(&mut limited, "Chọn đoạn khung").changed();
+                                            if limited {
+                                                let [first, last] = self.sprite_clip.frames.get_or_insert([1, total]);
+                                                ui.horizontal(|ui| {
+                                                    ui.label("Từ khung");
+                                                    changed |= ui.add(egui::DragValue::new(first).range(1..=total)).changed();
+                                                    ui.label("Đến khung");
+                                                    changed |= ui.add(egui::DragValue::new(last).range(1..=total)).changed();
+                                                });
+                                            } else {
+                                                self.sprite_clip.frames = None;
+                                            }
+                                            changed |= ui.checkbox(&mut self.sprite_clip.play_once, "Phát một lần").changed();
+                                            if changed {
+                                                self.frame = 0;
+                                                self.playback = None;
+                                            }
+                                            self.sprite_clip.frame_range(total)
+                                        });
+                                    match range {
+                                        Ok(range) => {
+                                            let count = range.end - range.start;
                                             valid_grid = true;
                                             self.frame = self.frame.min(count - 1);
                                             if let Some((started, from)) = self.playback {
-                                                self.frame = ((from as u64
+                                                let step = u64::from(from)
                                                     + (started.elapsed().as_secs_f64()
-                                                        * self.grid.fps as f64)
-                                                        as u64)
-                                                    % count as u64)
-                                                    as u32;
-                                                ctx.request_repaint_after(Duration::from_secs_f64(
-                                                    1.0 / self.grid.fps as f64,
-                                                ));
+                                                        * f64::from(self.grid.fps)) as u64;
+                                                if self.sprite_clip.play_once && step >= u64::from(count) {
+                                                    self.frame = count - 1;
+                                                    self.playback = None;
+                                                } else {
+                                                    self.frame = (step % u64::from(count)) as u32;
+                                                    ctx.request_repaint_after(Duration::from_secs_f64(
+                                                        1.0 / f64::from(self.grid.fps),
+                                                    ));
+                                                }
                                             }
                                             ui.horizontal(|ui| {
                                                 let playing = self.playback.is_some();
@@ -1091,13 +1123,16 @@ impl Studio {
                                                     .small_button(if playing {
                                                         "Tạm dừng"
                                                     } else {
-                                                        "Phát lặp"
+                                                        "Phát"
                                                     })
                                                     .clicked()
                                                 {
                                                     self.playback = if playing {
                                                         None
                                                     } else {
+                                                        if self.sprite_clip.play_once && self.frame == count - 1 {
+                                                            self.frame = 0;
+                                                        }
                                                         Some((Instant::now(), self.frame))
                                                     };
                                                 }
@@ -1127,9 +1162,10 @@ impl Studio {
                                                 1.0 / self.grid.columns as f32,
                                                 1.0 / self.grid.rows as f32,
                                             );
+                                            let sheet_frame = range.start + self.frame;
                                             let min = egui::pos2(
-                                                (self.frame % self.grid.columns) as f32 * uv.x,
-                                                (self.frame / self.grid.columns) as f32 * uv.y,
+                                                (sheet_frame % self.grid.columns) as f32 * uv.x,
+                                                (sheet_frame / self.grid.columns) as f32 * uv.y,
                                             );
                                             area = egui::Rect::from_min_size(min, uv);
                                             size = Vec2::new(
@@ -1150,6 +1186,10 @@ impl Studio {
                                 }
                                 show_picture(ui, picture, size, area);
                                 if self.sprite_mode {
+                                    ui.add(egui::TextEdit::singleline(&mut self.sprite_clip.name)
+                                        .hint_text("Tên chuyển động")
+                                        .char_limit(160));
+                                    ui.checkbox(&mut self.sprite_clip.godot, "Tạo cảnh cho Godot 4");
                                     export_sprite = ui
                                         .add_enabled(
                                             self.ready() && valid_grid,

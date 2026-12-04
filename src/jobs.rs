@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, Asset, Group},
-    media::{self, Format, Grid},
+    media::{self, Format, Grid, SpriteClip},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+mod godot_sprite;
 
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
@@ -38,6 +40,8 @@ pub enum Job {
         target: PathBuf,
         asset: Box<Asset>,
         grid: Grid,
+        #[serde(default)]
+        clip: SpriteClip,
     },
     Hash {
         assets: Vec<Asset>,
@@ -224,8 +228,9 @@ pub fn execute(
             target,
             asset,
             grid,
+            clip,
         } => (
-            sprites(target, asset, *grid, &mut run),
+            sprites(target, asset, *grid, clip, &mut run),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -584,11 +589,23 @@ fn sprites(
     target: &Path,
     asset: &Asset,
     grid: Grid,
+    clip: &SpriteClip,
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<()> {
     run.control.check()?;
     let image = media::decode(asset)?;
-    let frames = grid.frames(image.width(), image.height())?;
+    let grid_frames = grid.frames(image.width(), image.height())?;
+    let range = clip.frame_range(grid_frames.len() as u32)?;
+    let frames = &grid_frames[range.start as usize..range.end as usize];
+    let name = match clip.name.trim() {
+        "" if clip.godot => "default",
+        "" => asset.name.as_str(),
+        name => name,
+    };
+    ensure!(
+        !clip.godot || !name.chars().any(char::is_control),
+        "Tên chuyển động chứa ký tự điều khiển"
+    );
     run.progress.total = Some(frames.len());
     let mut manifest = Vec::with_capacity(frames.len());
     let directory = prepare_folder(target, "Animations")?;
@@ -600,20 +617,32 @@ fn sprites(
         let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
             Format::Png.encode(pixels, file)
         })?;
-        manifest.push(json!({
+        let mut entry = json!({
             "index": index, "path": format!("Animations/{filename}"),
             "source_rect": [frame.x, frame.y, frame.width, frame.height],
             "pivot": [frame.width as f64 / 2.0, frame.height],
             "bounding_box": bounds, "time_seconds": index as f64 / f64::from(grid.fps),
             "duration_seconds": 1.0 / f64::from(grid.fps), "sha256": sha256,
-        }));
+        });
+        if clip.frames.is_some() {
+            entry["source_index"] = json!(range.start as usize + index);
+        }
+        manifest.push(entry);
         run.progress.done += 1;
         run.progress.bytes += bytes;
         run.change(filename);
     }
-    let value = json!({"schema_version": 1, "source": asset.origin.display(),
-        "asset_id": asset.id, "clip": asset.name, "fps": grid.fps, "frames": manifest,
+    let mut value = json!({"schema_version": 1, "source": asset.origin.display(),
+        "asset_id": asset.id, "clip": name, "fps": grid.fps, "frames": manifest,
         "columns": grid.columns, "rows": grid.rows, "order": "row-major"});
+    if clip.frames.is_some() || clip.godot || clip.play_once || !clip.name.trim().is_empty() {
+        value["loop"] = json!(!clip.play_once);
+    }
+    if clip.godot {
+        godot_sprite::write(target, name, grid.fps, !clip.play_once, frames, run.control)?;
+        value["godot"] =
+            json!({"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE});
+    }
     write_json(&target.join("manifest.json"), &value, run.control)
 }
 

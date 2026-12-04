@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.20
+# Kiểm thử v0.18.21
+
+- Linux x86_64 đã qua format, Clippy và 47 bài kiểm thử tích hợp. Fixture tách khung 3–4 qua hai hàng, đối chiếu PNG, alpha, số thứ tự khung nguồn và thời gian. Chạy lại cùng đầu ra kiểm tra tính nhất quán. Tác vụ sprite trước phiên bản này vẫn mở được và dùng toàn bộ lưới.
+- Godot 4.7.2 chạy headless đã nhập cảnh AnimatedSprite2D do tác vụ xuất sprite tạo. Kiểm tra tên tiếng Việt có dấu ngoặc kép, thứ tự và alpha hai khung, 8 FPS, chế độ phát một lần, gốc ở giữa mép dưới và gọi play().
+- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows.
+
+## Kết quả v0.18.20
 
 - Linux x86_64 đã qua format, Clippy và 46 bài kiểm thử tích hợp. Ca hồi quy kiểm tra chuyển một nhật ký quét kiểu cũ sang bản lưu riêng, giữ bản đó sau hai lần xuất, xóa tác vụ chờ khi hoàn tất, tải lại sau khi mở SQLite và thay bằng lượt quét mới.
 - Trên giao diện Linux, xuất tuần tự hai bộ MPK bằng Lần quét MPK gần nhất mà không chạy lại lượt quét. Mỗi thư mục chứa đúng một GLB và hai PNG của bộ tương ứng. Sau khi mở lại ứng dụng, hai bộ và nút xuất vẫn hiện trong nhật ký đã lưu. Bộ chọn thư mục được mô phỏng.

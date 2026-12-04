@@ -6,6 +6,7 @@ use anyhow::{bail, ensure, Context, Result};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::io::{BufWriter, Cursor, Seek, Write};
+use std::ops::Range;
 
 mod bc;
 mod ctex;
@@ -173,6 +174,27 @@ impl Default for Grid {
             rows: 1,
             fps: 10,
         }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpriteClip {
+    pub name: String,
+    /// Optional inclusive frame numbers starting at 1, in row-major order.
+    pub frames: Option<[u32; 2]>,
+    pub play_once: bool,
+    pub godot: bool,
+}
+
+impl SpriteClip {
+    pub fn frame_range(&self, count: u32) -> Result<Range<u32>> {
+        let [first, last] = self.frames.unwrap_or([1, count]);
+        ensure!(
+            first > 0 && first <= last && last <= count,
+            "Chọn đoạn khung hợp lệ từ 1 đến {count}"
+        );
+        Ok(first - 1..last)
     }
 }
 
