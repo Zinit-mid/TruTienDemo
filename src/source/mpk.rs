@@ -41,6 +41,9 @@ impl Compression {
 struct ScanBudget {
     entries: usize,
     probe_bytes: u64,
+    models: usize,
+    images: usize,
+    unidentified: usize,
 }
 
 impl Default for ScanBudget {
@@ -48,6 +51,9 @@ impl Default for ScanBudget {
         Self {
             entries: MAX_SCAN_ENTRIES,
             probe_bytes: MAX_DECODE_SCAN_BYTES,
+            models: 0,
+            images: 0,
+            unidentified: 0,
         }
     }
 }
@@ -230,11 +236,9 @@ fn scan(
     emit: &mut impl FnMut(ScanItem) -> Result<()>,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
-    let selected = archives
-        .first()
-        .filter(|_| single)
-        .map(|(number, _)| *number);
-    let mut packs = match read_index(path, selected, check) {
+    let selected = archives.first().filter(|_| single);
+    let source = selected.map_or(path, |(_, archive)| archive.as_path());
+    let mut packs = match read_index(path, selected.map(|(number, _)| *number), check) {
         Ok(packs) => packs,
         Err(error) => {
             check()?;
@@ -247,7 +251,11 @@ fn scan(
         if let Some(entries) = packs.remove(number) {
             scan_pack(archive, entries, &mut budget, emit, check)?;
             if budget.entries == 0 {
-                return report_limit(if single { archive } else { path }, budget.entries, emit);
+                emit(ScanItem::Warning(format!(
+                    "{}: đã tới giới hạn {MAX_SCAN_ENTRIES} mục cho lượt mở",
+                    source.display()
+                )))?;
+                break;
             }
         } else if single {
             return emit(ScanItem::Warning(format!(
@@ -257,27 +265,20 @@ fn scan(
         }
     }
     let missing = packs.len();
-    if missing != 0 {
+    if missing != 0 && budget.entries != 0 {
         emit(ScanItem::Warning(format!(
             "{}: thiếu {missing} phần .mpk được tham chiếu",
             path.display()
         )))?;
     }
-    Ok(())
-}
-
-fn report_limit(
-    path: &Path,
-    remaining: usize,
-    emit: &mut impl FnMut(ScanItem) -> Result<()>,
-) -> Result<()> {
-    if remaining == 0 {
-        emit(ScanItem::Warning(format!(
-            "{}: đã tới giới hạn {MAX_SCAN_ENTRIES} mục cho lượt mở",
-            path.display()
-        )))?;
-    }
-    Ok(())
+    emit(ScanItem::Info(format!(
+        "Quét MPK {} · {} mục đã lập chỉ mục · Nhận diện {} mô hình 3D, {} ảnh hoặc texture · {} mục chưa nhận diện nội dung",
+        source.display(),
+        MAX_SCAN_ENTRIES - budget.entries,
+        budget.models,
+        budget.images,
+        budget.unidentified,
+    )))
 }
 
 fn scan_pack(
@@ -407,6 +408,12 @@ fn scan_pack(
                 Some("Khối dữ liệu Messiah. Có thể xuất byte lưu trữ nguyên bản.".into());
         }
         asset.modified_ns = stamp;
+        match asset.group {
+            Group::Model => budget.models += 1,
+            Group::Image => budget.images += 1,
+            _ if matches!(ext, "" | "ezst" | "zzz4" | "zstd") => budget.unidentified += 1,
+            _ => {}
+        }
         emit(ScanItem::Asset(asset))?;
         budget.entries -= 1;
     }

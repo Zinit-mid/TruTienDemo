@@ -3182,6 +3182,12 @@ fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
         );
         assert!(summary.log.iter().any(|line| line.contains("vượt phạm vi")));
         assert!(summary.log.iter().any(|line| line.contains("thiếu 1 phần")));
+        assert!(summary
+            .log
+            .iter()
+            .any(|line| line.contains("Resources.mpkinfo")
+                && line.contains("Nhận diện 0 mô hình 3D, 1 ảnh hoặc texture")
+                && line.contains("1 mục chưa nhận diện nội dung")));
         let image = assets
             .iter()
             .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "PNG")
@@ -3308,6 +3314,14 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         .iter()
         .any(|line| line.contains("Resources.mpkinfo") && line.contains("thiếu 1 phần")));
 
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources12.MPKINFO")
+            && line.contains("2 mục đã lập chỉ mục")
+            && line.contains("Nhận diện 1 mô hình 3D, 0 ảnh hoặc texture")
+            && line.contains("1 mục chưa nhận diện nội dung")));
+
     let explicit = catalog::database(&temp.path().join("explicit.sqlite3"))?;
     let (_, shared_summary) = scan(vec![shared_index], &explicit)?;
     assert!(shared_summary
@@ -3315,8 +3329,14 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         .iter()
         .any(|line| line.contains("thiếu 1 phần")));
     assert!(ids(&catalog::assets(&explicit)?).is_empty());
-    let (assets, _) = scan(vec![numbered], &explicit)?;
+    let (assets, shard_summary) = scan(vec![numbered], &explicit)?;
     assert_eq!(ids(&assets), [3]);
+    assert!(shard_summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources123.mpk")
+            && line.contains("Nhận diện 1 mô hình 3D, 0 ảnh hoặc texture")
+            && line.contains("0 mục chưa nhận diện nội dung")));
     Ok(())
 }
 

@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.17
+
+- Nhật ký quét ghi đường dẫn từng chỉ mục hoặc gói MPK đã mở và số mục được lập chỉ mục, số mô hình 3D và ảnh hoặc texture nhận diện qua chữ ký, cùng số mục chưa nhận diện được nội dung.
+- Kéo thả thư mục hoặc mở từ dòng lệnh dùng cùng chế độ tự tìm dữ liệu game với nút + Thư mục. Khi kéo nhiều thư mục hoặc trộn thư mục và tệp, app hiện kết quả của tất cả nguồn.
+
 ## 0.18.16
 
 - Quét thư mục cài game ghép mỗi gói MPK với đúng chỉ mục MPKINFO theo tên khớp dài nhất, kể cả khi nhiều bộ trùng tiền tố. Mở MPK hoặc MPKINFO trực tiếp dùng cùng quy tắc.

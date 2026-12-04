@@ -240,10 +240,22 @@ impl Studio {
     }
 
     fn select_roots(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
-        if !roots.is_empty() && self.ready() {
+        if roots.is_empty() || !self.ready() {
+            return;
+        }
+        if self.settings.scan_all_files || !roots.iter().any(|path| path.is_dir()) {
             self.set_source_folder(None, ctx);
             self.start(Job::Scan { roots }, ctx);
+            return;
         }
+        let folder = match roots.as_slice() {
+            [root] => root.canonicalize().ok(),
+            _ => None,
+        };
+        self.set_view(View::All);
+        self.set_source_folder(folder, ctx);
+        self.filter.clear();
+        self.start(Job::ScanGame { roots }, ctx);
     }
 
     fn set_source_folder(&mut self, folder: Option<PathBuf>, ctx: &egui::Context) {
@@ -567,20 +579,7 @@ impl Studio {
                         .set_title("Chọn thư mục cài game hoặc thư mục tài nguyên")
                         .pick_folder()
                     {
-                        if self.settings.scan_all_files {
-                            self.select_roots(vec![folder], ctx);
-                        } else {
-                            self.set_view(View::All);
-                            self.set_source_folder(folder.canonicalize().ok(), ctx);
-                            self.filter.clear();
-                            self.rebuild = true;
-                            self.start(
-                                Job::ScanGame {
-                                    roots: vec![folder],
-                                },
-                                ctx,
-                            );
-                        }
+                        self.select_roots(vec![folder], ctx);
                     }
                 }
                 if ui
