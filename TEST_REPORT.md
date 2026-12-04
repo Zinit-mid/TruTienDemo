@@ -2,7 +2,8 @@
 
 - Linux x86_64 đã qua format, Clippy và 46 bài kiểm thử tích hợp. Ca hồi quy kiểm tra chuyển một nhật ký quét kiểu cũ sang bản lưu riêng, giữ bản đó sau hai lần xuất, xóa tác vụ chờ khi hoàn tất, tải lại sau khi mở SQLite và thay bằng lượt quét mới.
 - Trên giao diện Linux, xuất tuần tự hai bộ MPK bằng Lần quét MPK gần nhất mà không chạy lại lượt quét. Mỗi thư mục chứa đúng một GLB và hai PNG của bộ tương ứng. Sau khi mở lại ứng dụng, hai bộ và nút xuất vẫn hiện trong nhật ký đã lưu. Bộ chọn thư mục được mô phỏng.
-- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+- Kiểm tra CRC và SHA-256 của ZIP portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 46 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47306904808).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
 
 ## Kết quả v0.18.19
 
