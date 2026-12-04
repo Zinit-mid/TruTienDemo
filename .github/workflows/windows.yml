@@ -59,19 +59,40 @@ jobs:
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
           } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Game-Asset-Studio-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
       - name: Start the Windows app with the sprite sample
         shell: pwsh
         run: |
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "gas-desktop-test"
+          # Use a private software OpenGL driver on the VM.
+          $smoke = Join-Path $env:RUNNER_TEMP "gas-desktop-test"
+          $archive = "$smoke.7z"
+          curl.exe --fail --location --retry 2 --output $archive https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne "0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1") {
+            throw "Software OpenGL archive checksum mismatch."
+          }
+          & "$env:ProgramFiles/7-Zip/7z.exe" x $archive "-o$smoke" "x64/*.dll" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item dist/Game-Asset-Studio.exe "$smoke/x64/Game-Asset-Studio.exe"
+          $env:GALLIUM_DRIVER = "llvmpipe"
+          $env:LOCALAPPDATA = Join-Path $smoke "data"
           $sample = (Resolve-Path dist/Mau-Sprite.png).Path
-          $app = Start-Process -FilePath (Resolve-Path dist/Game-Asset-Studio.exe).Path -ArgumentList ('"' + $sample + '"') -PassThru
+          $app = Start-Process -FilePath "$smoke/x64/Game-Asset-Studio.exe" -ArgumentList ('"' + $sample + '"') -RedirectStandardError "$smoke/stderr.log" -PassThru
           try {
             $database = Join-Path $env:LOCALAPPDATA "GameAssetStudio/thu-vien.sqlite3"
             $deadline = [DateTime]::UtcNow.AddSeconds(25)
             do {
               Start-Sleep -Milliseconds 200
               $app.Refresh()
-              if ($app.HasExited) { throw "Game Asset Studio exited with code $($app.ExitCode)" }
+              if ($app.HasExited) {
+                Get-Content "$smoke/stderr.log"
+                throw "Game Asset Studio exited with code $($app.ExitCode)"
+              }
               if ($app.MainWindowHandle -ne 0 -and (Test-Path $database)) { break }
             } while ([DateTime]::UtcNow -lt $deadline)
             if ($app.MainWindowHandle -eq 0 -or !(Test-Path $database)) {
@@ -99,12 +120,6 @@ jobs:
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(5000)) { $app.Kill() }
             }
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Game-Asset-Studio-Windows-x64
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
     needs: windows
