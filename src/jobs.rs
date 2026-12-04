@@ -31,6 +31,10 @@ pub enum Job {
     ScanGame {
         roots: Vec<PathBuf>,
     },
+    ImportAtlas {
+        metadata: PathBuf,
+        target: PathBuf,
+    },
     Export {
         target: PathBuf,
         assets: Vec<Asset>,
@@ -63,6 +67,7 @@ impl Job {
         match self {
             Self::Scan { .. } => "Quét nguồn",
             Self::ScanGame { .. } => "Tự tìm dữ liệu game",
+            Self::ImportAtlas { .. } => "Nhập atlas sprite",
             Self::Export { .. } => "Xuất tài nguyên",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
@@ -124,6 +129,8 @@ pub struct Summary {
     pub log: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mpk_results: BTreeMap<usize, MpkScanReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_asset: Option<String>,
     pub cancelled: bool,
 }
 
@@ -224,9 +231,14 @@ pub fn execute(
         mpk_results: BTreeMap::new(),
         omitted: 0,
     };
+    let mut imported_asset = None;
     let (result, output) = match job {
         Job::Scan { roots } => (scan(db, roots, false, &mut run), None),
         Job::ScanGame { roots } => (scan(db, roots, true, &mut run), None),
+        Job::ImportAtlas { metadata, target } => (
+            import_atlas(db, metadata, target, &mut run).map(|id| imported_asset = Some(id)),
+            Some(target.clone()),
+        ),
         Job::Export {
             target,
             assets,
@@ -276,8 +288,69 @@ pub fn execute(
         output,
         log: run.log,
         mpk_results: run.mpk_results,
+        imported_asset,
         cancelled,
     })
+}
+
+fn import_atlas(
+    db: &Connection,
+    metadata: &Path,
+    target: &Path,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<String> {
+    ensure!(
+        fs::symlink_metadata(target)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    let target = target.canonicalize()?;
+    let control = run.control;
+    let normalized = media::atlas::normalize(
+        metadata,
+        || control.check(),
+        |index, total, name| {
+            run.progress.done = index as usize;
+            run.progress.total = Some(total as usize);
+            run.change(name.to_owned());
+        },
+    )?;
+    let dimensions = [normalized.image.width(), normalized.image.height()];
+    let sheet = target.join("Sprite-Atlas.png");
+    let (sha256, bytes) = atomic(&sheet, control, |file| {
+        Format::Png.encode(normalized.image, &mut *file)?;
+        ensure!(
+            file.metadata()?.len() <= media::READ_LIMIT,
+            "Sheet PNG phục hồi vượt giới hạn 128 MiB"
+        );
+        Ok(())
+    })?;
+    write_json(
+        &target.join("atlas-frames.json"),
+        &json!({
+            "schema_version": 1, "source": metadata, "sheet": "Sprite-Atlas.png",
+            "sha256": sha256, "grid": normalized.setup.grid, "frames": normalized.frames,
+        }),
+        control,
+    )?;
+    let mut asset = source::inspect(&sheet)?;
+    asset.detail = Some(format!(
+        "Atlas phục hồi · {} khung · {}",
+        normalized.frames.len(),
+        metadata.display()
+    ));
+    let tx = db.unchecked_transaction()?;
+    catalog::put(&tx, &asset)?;
+    if catalog::load_sprite_setup(&tx, &asset.id, dimensions)?.is_none() {
+        catalog::save_sprite_setup(&tx, &asset.id, dimensions, normalized.setup)?;
+    }
+    control.check()?;
+    tx.commit()?;
+    run.progress.bytes = bytes;
+    run.record(format!(
+        "Đã phục hồi {} khung vào Sprite-Atlas.png",
+        normalized.frames.len()
+    ));
+    Ok(asset.id)
 }
 
 fn scan(

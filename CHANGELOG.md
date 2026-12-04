@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.29
+
+- Nhập atlas TexturePacker JSON Hash hoặc JSON Array kèm một PNG. Phục hồi khung xoay 90° theo chiều kim đồng hồ và nền trong suốt đã cắt.
+- Tự mở sheet đã phục hồi khi nhập xong để xem trước, đặt tên động tác và xuất Godot. Gói Windows kèm một atlas robot mẫu.
+
 ## 0.18.28
 
 - Phát xuôi, phát ngược hoặc phát qua lại theo từng động tác sprite. Xem trước, tách PNG và cảnh Godot dùng cùng thứ tự khung.

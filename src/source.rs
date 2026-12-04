@@ -632,7 +632,7 @@ pub(crate) fn unity_dependency(asset: &Asset, relative: &str, limit: u64) -> Res
     Ok(bytes)
 }
 
-fn inspect(path: &Path) -> Result<Asset> {
+pub(crate) fn inspect(path: &Path) -> Result<Asset> {
     let mut file = open_file(path)?;
     let metadata = file.metadata()?;
     let size = metadata.len();

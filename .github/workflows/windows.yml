@@ -40,6 +40,8 @@ jobs:
           Copy-Item target/release/game-asset-studio.exe dist/Game-Asset-Studio.exe
           cargo run --release --locked --example sprite_sample -- dist/Mau-Sprite.png
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --release --locked --example atlas_sample -- dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example motion_sample -- dist/Mau-Chuyen-Dong.glb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example pck_sample -- dist/Mau-Godot.pck

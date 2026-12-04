@@ -32,6 +32,12 @@ Bật **Hiện lưới và chọn khung** để bấm trực tiếp trên sprite
 
 Chọn **Phát xuôi**, **Phát ngược** hoặc **Phát qua lại** cho từng động tác. Ví dụ, ba khung 1–3 khi phát qua lại sẽ lặp theo thứ tự **1, 2, 3, 2**. Nếu bật **Phát một lần**, app phát **1, 2, 3, 2, 1** rồi dừng. PNG xuất lẻ được đánh số theo thứ tự phát. Bộ Godot dùng lại PNG của cùng một khung, kể cả khi động tác đi qua khung đó hai lần.
 
+### Nhập atlas có khung xoay
+
+Bấm **+ Atlas**, chọn `Mau-Atlas.json` trong gói Windows và chọn thư mục đầu ra. Để thử atlas riêng, đặt JSON TexturePacker dạng **Hash** hoặc **Array** cạnh PNG có tên trong `meta.image`. App phục hồi viền trong suốt đã cắt và dựng thẳng các khung đã xoay 90° theo chiều kim đồng hồ.
+
+Sau khi nhập, app tự mở `Sprite-Atlas.png` với lưới và vùng khung đã chọn. Các khung có kích thước gốc khác nhau được căn giữa ngang và sát đáy trong ô. JSON dạng Array giữ thứ tự tệp, JSON dạng Hash xếp theo tên khung. Tệp `atlas-frames.json` cho biết tên, thứ tự và vị trí từng khung. Có thể dùng các nút phát thử, tách PNG hoặc xuất sang Godot như với sprite sheet thường. Bản này xử lý atlas chữ nhật một trang; Godot dùng gốc ở giữa mép dưới.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.

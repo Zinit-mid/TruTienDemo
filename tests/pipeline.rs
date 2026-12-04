@@ -356,6 +356,100 @@ fn sprites_export_reverse_order_and_ping_pong_endpoints() -> Result<()> {
 }
 
 #[test]
+fn texturepacker_atlas_restores_rotated_trimmed_and_untrimmed_frames() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let texture = temp.path().join("packed.png");
+    let metadata = temp.path().join("packed.json");
+    let original = RgbaImage::from_fn(2, 3, |x, y| Rgba([(x + 2 * y) as u8, 40, 80, 128]));
+    let mut packed = RgbaImage::new(4, 2);
+    image::imageops::replace(&mut packed, &image::imageops::rotate90(&original), 0, 0);
+    packed.put_pixel(3, 0, Rgba([8, 9, 10, 255]));
+    packed.save(&texture)?;
+    let original_file = fs::read(&texture)?;
+    let rotated = json!({
+        "frame": {"x":0,"y":0,"w":3,"h":2}, "rotated":true, "trimmed":true,
+        "spriteSourceSize":{"x":1,"y":1,"w":2,"h":3}, "sourceSize":{"w":4,"h":5}
+    });
+    let plain = json!({"frame":{"x":3,"y":0,"w":1,"h":2}});
+    let db = catalog::database(&temp.path().join("atlas.sqlite3"))?;
+
+    for hash in [false, true] {
+        let mut logical_rotated = rotated.clone();
+        logical_rotated["frame"]["w"] = json!(2);
+        logical_rotated["frame"]["h"] = json!(3);
+        let frames = if hash {
+            json!({"z-turned":logical_rotated, "a-plain":plain})
+        } else {
+            let mut rotated = rotated.clone();
+            rotated["filename"] = json!("z-turned");
+            let mut plain = plain.clone();
+            plain["filename"] = json!("a-plain");
+            json!([rotated, plain])
+        };
+        fs::write(
+            &metadata,
+            serde_json::to_vec(&json!({
+                "frames":frames, "meta":{"image":"packed.png","size":{"w":4,"h":2}}
+            }))?,
+        )?;
+        let target = jobs::output_dir(temp.path())?;
+        let job = Job::ImportAtlas {
+            metadata: metadata.clone(),
+            target: target.clone(),
+        };
+        let first = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+        assert_eq!(first.progress.done, 2);
+        let id = first.imported_asset.unwrap();
+        let sheet = image::open(target.join("Sprite-Atlas.png"))?.into_rgba8();
+        let size = [sheet.width(), sheet.height()];
+        let mut setup = catalog::load_sprite_setup(&db, &id, size)?.unwrap();
+        assert_eq!(setup.clip.frames, Some([1, 2]));
+        let mapping = read_json(&target.join("atlas-frames.json"))?;
+        let selected = if hash { 1 } else { 0 };
+        assert_eq!(mapping["frames"][selected]["name"], "z-turned");
+        assert_eq!(mapping["frames"][selected]["packed"]["w"], 3);
+        let cells = setup.grid.frames(size[0], size[1])?;
+        let restored = game_asset_studio::media::frame_image(&sheet, cells[selected]);
+        assert_eq!(restored.dimensions(), (4, 5));
+        assert_eq!(
+            image::imageops::crop_imm(&restored, 1, 1, 2, 3).to_image(),
+            original
+        );
+        assert_eq!(*restored.get_pixel(0, 0), Rgba([0, 0, 0, 0]));
+        let plain = game_asset_studio::media::frame_image(&sheet, cells[1 - selected]);
+        assert_eq!(*plain.get_pixel(1, 3), Rgba([8, 9, 10, 255]));
+        setup.grid.fps = 14;
+        catalog::save_sprite_setup(&db, &id, size, setup)?;
+        let retry = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+        assert_eq!(retry.imported_asset.as_deref(), Some(id.as_str()));
+        assert_eq!(
+            catalog::load_sprite_setup(&db, &id, size)?
+                .unwrap()
+                .grid
+                .fps,
+            14
+        );
+        assert_eq!(fs::read(&texture)?, original_file);
+    }
+
+    let frames = json!({"sprite": rotated});
+    for (image, x) in [("../packed.png", 0), ("packed.png", u32::MAX)] {
+        let mut bad = json!({"frames":frames,"meta":{"image":image}});
+        bad["frames"]["sprite"]["frame"]["x"] = json!(x);
+        fs::write(&metadata, serde_json::to_vec(&bad)?)?;
+        let target = jobs::output_dir(temp.path())?;
+        let job = Job::ImportAtlas {
+            metadata: metadata.clone(),
+            target: target.clone(),
+        };
+        assert!(jobs::execute(&db, &job, &Control::default(), |_| {}).is_err());
+        assert!(!target.join("Sprite-Atlas.png").exists());
+    }
+    assert_eq!(catalog::assets(&db)?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn sprite_padding_excludes_asymmetric_margins_and_gaps_from_all_exports() -> Result<()> {
     use game_asset_studio::media::{Frame, GridPadding, NamedSpriteClip, SpriteClip};
     let temp = tempfile::tempdir()?;

@@ -86,6 +86,50 @@ fn poll_until(
 }
 
 #[test]
+fn atlas_import_opens_the_restored_sheet_ready_for_sprite_export() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let metadata = temp.path().join("atlas.json");
+    image::RgbaImage::from_fn(3, 2, |x, y| image::Rgba([x as u8, y as u8, 90, 127]))
+        .save(temp.path().join("atlas.png"))?;
+    fs::write(&metadata, br#"{"frames":{"test":{"frame":{"x":0,"y":0,"w":3,"h":2},"rotated":true,"trimmed":true,"spriteSourceSize":{"x":1,"y":1,"w":2,"h":3},"sourceSize":{"w":4,"h":5}}},"meta":{"image":"atlas.png"}}"#)?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("data"));
+    studio.import_atlas(&ctx, metadata, temp.path().to_owned());
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && matches!(studio.photo, Preview::Picture(_))
+    })?;
+    assert_eq!(
+        studio.assets[studio.focused.unwrap()].name,
+        "Sprite-Atlas.png"
+    );
+    assert!(studio.sprite_mode);
+    assert_eq!(studio.sprite.clip.frames, Some([1, 1]));
+    studio.sprite.clip.godot = true;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Tách khung PNG + JSON")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let summary = studio.summary.as_ref().context("Chưa xuất sprite")?;
+    let target = summary.output.as_ref().context("Thiếu thư mục xuất")?;
+    assert!(target.join("AnimatedSprite2D.tscn").is_file());
+    let png = image::open(target.join("Animations/frame-00000.png"))?.into_rgba8();
+    assert_eq!(png.dimensions(), (4, 5));
+    assert_eq!(png.get_pixel(1, 1).0, [2, 0, 90, 127]);
+    assert_eq!(png.get_pixel(2, 3).0, [0, 1, 90, 127]);
+    validate_in_godot(
+        temp.path(),
+        target,
+        "default",
+        r#"
+        frames.get_frame_count("default") == 1
+        and frames.get_frame_texture("default", 0).get_image().get_pixel(1, 1).r8 == 2
+        and frames.get_frame_texture("default", 0).get_image().get_pixel(1, 1).a8 == 127
+        and sprite.offset == Vector2(0, -2.5)
+    "#,
+    )?;
+    Ok(())
+}
+
+#[test]
 fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let sheet = temp.path().join("sprite.png");
@@ -159,7 +203,25 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
             .0,
         [16, 100, 200, 127]
     );
-    validate_in_godot(destination, &target)?;
+    validate_in_godot(
+        destination,
+        &target,
+        "đánh",
+        r#"
+        frames.get_frame_count("idle") == 2
+        and frames.get_frame_count("đánh") == 5
+        and frames.get_animation_speed("idle") == 8
+        and frames.get_animation_speed("đánh") == 12
+        and frames.get_animation_loop("idle")
+        and not frames.get_animation_loop("đánh")
+        and frames.get_frame_texture("idle", 0) == frames.get_frame_texture("đánh", 0)
+        and frames.get_frame_texture("idle", 1).get_image().get_pixel(0, 0).r8 == 0
+        and frames.get_frame_texture("đánh", 2).get_image().get_pixel(0, 0).r8 == 48
+        and frames.get_frame_texture("đánh", 3) == frames.get_frame_texture("đánh", 1)
+        and frames.get_frame_texture("đánh", 4) == frames.get_frame_texture("đánh", 0)
+        and sprite.offset == Vector2(0, -8)
+    "#,
+    )?;
 
     drop(studio);
     let mut studio = Studio::new(&ctx, None, data);
@@ -178,7 +240,7 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
     Ok(())
 }
 
-fn validate_in_godot(project: &Path, target: &Path) -> Result<()> {
+fn validate_in_godot(project: &Path, target: &Path, clip: &str, predicates: &str) -> Result<()> {
     let Some(godot) = std::env::var_os("GAME_ASSET_STUDIO_TEST_GODOT") else {
         return Ok(());
     };
@@ -186,6 +248,7 @@ fn validate_in_godot(project: &Path, target: &Path) -> Result<()> {
         .file_name()
         .context("Thiếu thư mục cảnh")?
         .to_string_lossy();
+    let clip = serde_json::to_string(clip)?;
     fs::write(project.join("project.godot"), "config_version=5\n")?;
     fs::write(
         project.join("verify.gd"),
@@ -200,23 +263,8 @@ func _initialize():
     var sprite = packed.instantiate()
     root.add_child(sprite)
     var frames = sprite.sprite_frames
-    sprite.play("đánh")
-    var valid = (
-        frames.get_frame_count("idle") == 2
-        and frames.get_frame_count("đánh") == 5
-        and frames.get_animation_speed("idle") == 8
-        and frames.get_animation_speed("đánh") == 12
-        and frames.get_animation_loop("idle")
-        and not frames.get_animation_loop("đánh")
-        and frames.get_frame_texture("idle", 0) == frames.get_frame_texture("đánh", 0)
-        and frames.get_frame_texture("idle", 1).get_image().get_pixel(0, 0).r8 == 0
-        and frames.get_frame_texture("đánh", 2).get_image().get_pixel(0, 0).r8 == 48
-        and frames.get_frame_texture("đánh", 3) == frames.get_frame_texture("đánh", 1)
-        and frames.get_frame_texture("đánh", 4) == frames.get_frame_texture("đánh", 0)
-        and sprite.offset == Vector2(0, -8)
-        and sprite.animation == &"đánh"
-        and sprite.is_playing()
-    )
+    sprite.play({clip})
+    var valid = sprite.is_playing() and sprite.animation == &{clip} and ({predicates})
     quit(0 if valid else 1)
 "#
         ),

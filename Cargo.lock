@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.18.28"
+version = "0.18.29"
 dependencies = [
  "anyhow",
  "base64",

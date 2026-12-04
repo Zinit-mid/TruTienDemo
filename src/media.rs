@@ -8,12 +8,13 @@ use serde::{Deserialize, Serialize};
 use std::io::{BufWriter, Cursor, Seek, Write};
 use std::ops::Range;
 
+pub(crate) mod atlas;
 mod bc;
 mod ctex;
 mod messiah_texture;
 mod unity_texture;
 
-const READ_LIMIT: u64 = 128 * 1024 * 1024;
+pub(crate) const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn is_previewable_image(asset: &Asset) -> bool {
     asset.group == Group::Image

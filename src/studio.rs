@@ -374,8 +374,12 @@ impl Studio {
         }
         if let Some(result) = finished {
             self.job = None;
+            let mut imported_asset = None;
             match result {
                 Ok(summary) => {
+                    if !summary.cancelled {
+                        imported_asset.clone_from(&summary.imported_asset);
+                    }
                     let replaced_by_other_job = summary.mpk_results.is_empty();
                     let previous = self.summary.replace(summary);
                     if let Some(scan) = previous
@@ -392,6 +396,12 @@ impl Studio {
                     }
                 }
             }
+            if imported_asset.is_some() {
+                self.set_source_folder(None, ctx);
+                self.set_mpk_filter(None);
+                self.filter.clear();
+                self.set_view(View::All);
+            }
             if let Some(db) = &self.db {
                 let focused_id = self.focused.map(|i| self.assets[i].id.clone());
                 match catalog::source_folders(db) {
@@ -407,6 +417,11 @@ impl Studio {
                         let keep_sprite_mode = self.sprite_mode && self.focused.is_some();
                         self.request_preview();
                         self.sprite_mode = keep_sprite_mode;
+                        if let Some(index) = imported_asset
+                            .and_then(|id| self.assets.iter().position(|asset| asset.id == id))
+                        {
+                            self.focus(index);
+                        }
                     }
                     Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
                 }
@@ -607,6 +622,16 @@ impl Studio {
         self.choose_export_folder(self.highlighted(), self.settings.format, ctx);
     }
 
+    fn import_atlas(&mut self, ctx: &egui::Context, metadata: PathBuf, destination: PathBuf) {
+        if !self.ready() {
+            return;
+        }
+        match jobs::output_dir(&destination) {
+            Ok(target) => self.start(Job::ImportAtlas { metadata, target }, ctx),
+            Err(error) => self.message = format!("Không tạo được thư mục atlas: {error:#}"),
+        }
+    }
+
     fn choose_export_folder(&mut self, assets: Vec<Asset>, format: Format, ctx: &egui::Context) {
         if assets.is_empty() || !self.ready() {
             return;
@@ -800,6 +825,25 @@ impl Studio {
                         .pick_files()
                     {
                         self.select_roots(paths, ctx);
+                    }
+                }
+                if ui
+                    .add_enabled(ready, egui::Button::new("+ Atlas"))
+                    .on_hover_text("Nhập PNG kèm TexturePacker JSON ở cùng thư mục")
+                    .clicked()
+                {
+                    if let Some((metadata, destination)) = rfd::FileDialog::new()
+                        .set_title("Chọn JSON của atlas sprite")
+                        .add_filter("TexturePacker JSON", &["json"])
+                        .pick_file()
+                        .and_then(|metadata| {
+                            rfd::FileDialog::new()
+                                .set_title("Chọn thư mục lưu sheet đã phục hồi")
+                                .pick_folder()
+                                .map(|destination| (metadata, destination))
+                        })
+                    {
+                        self.import_atlas(ctx, metadata, destination);
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

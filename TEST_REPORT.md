@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.28
+# Kiểm thử v0.18.29
+
+- Linux x86_64 đã qua format, Clippy và 56 bài kiểm thử. Fixture JSON Hash và Array kiểm tra hai cách lưu kích thước khung xoay, vị trí pixel sau phục hồi, alpha, thứ tự, dữ liệu lỗi, ảnh nguồn giữ nguyên và lần chạy lại giữ cấu hình đã chỉnh.
+- Ca giao diện egui nhập atlas, tự mở sheet, xuất PNG và cảnh Godot. Godot 4.7.2 headless đã nạp cảnh này, phát clip và kiểm tra màu, alpha cùng gốc sprite.
+
+## Kết quả v0.18.28
 
 - Linux x86_64 đã qua format, Clippy và 54 bài kiểm thử. Kiểm tra nạp cấu hình cũ, thứ tự PNG khi phát ngược và các đoạn một, hai hoặc ba khung ở chế độ qua lại.
 - Ca giao diện egui chọn thứ tự phát từ danh sách, lưu cấu hình, xuất bộ và mở lại thư viện. Godot 4.7.2 headless đã nạp cảnh xuất và xác nhận thứ tự phát ngược, lượt qua lại phát một lần và các vị trí dùng chung PNG.
