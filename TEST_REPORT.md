@@ -1,8 +1,9 @@
 # Kiểm thử v0.18.17
 
 - Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Các bài kiểm thử MPK xác nhận thống kê khi quét thư mục và mở trực tiếp một phần MPK, gồm mô hình, ảnh, tệp chưa nhận diện và cảnh báo gói thiếu.
-- Mở giao diện Linux với thư mục mẫu, rồi mở với cả thư mục và GLB rời. Cả hai lượt dùng chế độ tự tìm, bỏ qua tệp lạ trong thư mục và ghi đúng 1 mô hình 3D, 2 ảnh hoặc texture trong bộ MPK. Chọn nguồn tự động cho trường hợp một thư mục. Chưa thao tác kéo thả trực tiếp.
-- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+- Mở giao diện Linux với thư mục mẫu, rồi mở với cả thư mục và GLB rời. Cả hai lượt dùng chế độ tự tìm, bỏ qua tệp lạ trong thư mục và ghi đúng 1 mô hình 3D, 2 ảnh hoặc texture trong bộ MPK. Chọn nguồn tự động cho trường hợp một thư mục. Kéo thả thư mục trực tiếp qua XDND trên Linux cũng tự chọn nguồn, nhận diện đúng mô hình và ảnh, bỏ qua tệp lạ.
+- Biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47294601288).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
 
 ## Kết quả v0.18.16
 
