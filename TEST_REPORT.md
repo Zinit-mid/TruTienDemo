@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.29
+# Kiểm thử v0.18.30
+
+- Linux x86_64 đã qua format, Clippy và 59 bài kiểm thử. Kiểm tra che khuất theo chiều sâu, nền trong suốt và màu texture của fixture. Xuất clip xương 8 hướng giữ mốc lấy mẫu, tư thế cuối và dải frame cho từng hướng.
+- Ca giao diện egui bấm dựng 4 hướng, tự mở sheet và xuất cả bộ. Godot 4.7.2 headless đã mở cảnh, phát động tác, đối chiếu số khung, FPS, chế độ lặp, kích thước và gốc sprite.
+
+## Kết quả v0.18.29
 
 - Linux x86_64 đã qua format, Clippy và 56 bài kiểm thử. Fixture JSON Hash và Array kiểm tra hai cách lưu kích thước khung xoay, vị trí pixel sau phục hồi, alpha, thứ tự, dữ liệu lỗi, ảnh nguồn giữ nguyên và lần chạy lại giữ cấu hình đã chỉnh.
 - Ca giao diện egui nhập atlas, tự mở sheet, xuất PNG và cảnh Godot. Godot 4.7.2 headless đã nạp cảnh này, phát clip và kiểm tra màu, alpha cùng gốc sprite.

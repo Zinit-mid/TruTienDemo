@@ -75,7 +75,7 @@ fn decode_raster(data: &[u8], format: Option<ImageFormat>) -> Result<RgbaImage> 
         .into_rgba8())
 }
 
-fn check_size(width: u32, height: u32) -> Result<()> {
+pub(crate) fn check_size(width: u32, height: u32) -> Result<()> {
     ensure!(
         (1..=8192).contains(&width) && (1..=8192).contains(&height),
         "Kích thước ảnh phải từ 1 đến 8192 pixel mỗi chiều"

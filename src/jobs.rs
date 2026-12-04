@@ -1,6 +1,7 @@
 use crate::{
     catalog::{self, Asset, Group},
-    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip},
+    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip, SpriteSetup},
+    model::{self, SpriteRenderOptions},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
@@ -35,6 +36,11 @@ pub enum Job {
         metadata: PathBuf,
         target: PathBuf,
     },
+    RenderModelSprites {
+        asset: Box<Asset>,
+        target: PathBuf,
+        options: SpriteRenderOptions,
+    },
     Export {
         target: PathBuf,
         assets: Vec<Asset>,
@@ -68,6 +74,7 @@ impl Job {
             Self::Scan { .. } => "Quét nguồn",
             Self::ScanGame { .. } => "Tự tìm dữ liệu game",
             Self::ImportAtlas { .. } => "Nhập atlas sprite",
+            Self::RenderModelSprites { .. } => "Dựng sprite 3D nhiều hướng",
             Self::Export { .. } => "Xuất tài nguyên",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
@@ -239,6 +246,15 @@ pub fn execute(
             import_atlas(db, metadata, target, &mut run).map(|id| imported_asset = Some(id)),
             Some(target.clone()),
         ),
+        Job::RenderModelSprites {
+            asset,
+            target,
+            options,
+        } => (
+            render_model_sprites(db, asset, target, *options, &mut run)
+                .map(|id| imported_asset = Some(id)),
+            Some(target.clone()),
+        ),
         Job::Export {
             target,
             assets,
@@ -316,14 +332,7 @@ fn import_atlas(
     )?;
     let dimensions = [normalized.image.width(), normalized.image.height()];
     let sheet = target.join("Sprite-Atlas.png");
-    let (sha256, bytes) = atomic(&sheet, control, |file| {
-        Format::Png.encode(normalized.image, &mut *file)?;
-        ensure!(
-            file.metadata()?.len() <= media::READ_LIMIT,
-            "Sheet PNG phục hồi vượt giới hạn 128 MiB"
-        );
-        Ok(())
-    })?;
+    let (sha256, bytes) = write_sprite_sheet(&sheet, normalized.image, control)?;
     write_json(
         &target.join("atlas-frames.json"),
         &json!({
@@ -332,24 +341,104 @@ fn import_atlas(
         }),
         control,
     )?;
-    let mut asset = source::inspect(&sheet)?;
-    asset.detail = Some(format!(
+    let detail = format!(
         "Atlas phục hồi · {} khung · {}",
         normalized.frames.len(),
         metadata.display()
-    ));
-    let tx = db.unchecked_transaction()?;
-    catalog::put(&tx, &asset)?;
-    if catalog::load_sprite_setup(&tx, &asset.id, dimensions)?.is_none() {
-        catalog::save_sprite_setup(&tx, &asset.id, dimensions, normalized.setup)?;
-    }
-    control.check()?;
-    tx.commit()?;
+    );
+    let id = register_sprite_sheet(db, &sheet, dimensions, normalized.setup, detail, control)?;
     run.progress.bytes = bytes;
     run.record(format!(
         "Đã phục hồi {} khung vào Sprite-Atlas.png",
         normalized.frames.len()
     ));
+    Ok(id)
+}
+
+fn render_model_sprites(
+    db: &Connection,
+    asset: &Asset,
+    target: &Path,
+    options: SpriteRenderOptions,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<String> {
+    let control = run.control;
+    control.check()?;
+    ensure!(
+        fs::symlink_metadata(target)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    ensure!(
+        matches!(asset.format.as_str(), "GLB" | "GLTF"),
+        "Dựng sprite hỗ trợ GLB và glTF"
+    );
+    let target = target.canonicalize()?;
+    let model = model::preview(asset)?;
+    if let Some(notice) = &model.notice {
+        run.warn(notice.clone());
+    }
+    let rendered = model::render_sprites(
+        &model,
+        options,
+        || control.check(),
+        |index, total, name| {
+            run.progress.done = index as usize;
+            run.progress.total = Some(total as usize);
+            run.change(name.to_owned());
+        },
+    )?;
+    let clip = options.clip.map(|index| &model.clips()[index].name);
+    let dimensions = [rendered.image.width(), rendered.image.height()];
+    let sheet = target.join("Sprite-3D.png");
+    let (sha256, bytes) = write_sprite_sheet(&sheet, rendered.image, control)?;
+    write_json(
+        &target.join("sprite-3d.json"),
+        &json!({
+            "schema_version": 1, "source": asset.origin.display(), "clip": clip,
+            "sheet": "Sprite-3D.png", "sha256": sha256,
+            "grid": rendered.setup.grid, "cell_size": options.size, "pitch_degrees": options.pitch_degrees,
+            "loop": options.looped, "sample_seconds": rendered.sample_seconds, "directions": rendered.directions,
+        }),
+        control,
+    )?;
+    let detail = format!("Sprite 3D · {} hướng · {}", options.directions, asset.name);
+    let id = register_sprite_sheet(db, &sheet, dimensions, rendered.setup, detail, control)?;
+    run.progress.bytes = bytes;
+    run.record(format!(
+        "Đã dựng {} khung vào Sprite-3D.png",
+        run.progress.done
+    ));
+    Ok(id)
+}
+
+fn write_sprite_sheet(path: &Path, image: RgbaImage, control: &Control) -> Result<(String, u64)> {
+    atomic(path, control, |file| {
+        Format::Png.encode(image, &mut *file)?;
+        ensure!(
+            file.metadata()?.len() <= media::READ_LIMIT,
+            "Sheet PNG vượt giới hạn 128 MiB"
+        );
+        Ok(())
+    })
+}
+
+fn register_sprite_sheet(
+    db: &Connection,
+    path: &Path,
+    dimensions: [u32; 2],
+    setup: SpriteSetup,
+    detail: String,
+    control: &Control,
+) -> Result<String> {
+    let mut asset = source::inspect(path)?;
+    asset.detail = Some(detail);
+    let tx = db.unchecked_transaction()?;
+    catalog::put(&tx, &asset)?;
+    if catalog::load_sprite_setup(&tx, &asset.id, dimensions)?.is_none() {
+        catalog::save_sprite_setup(&tx, &asset.id, dimensions, setup)?;
+    }
+    control.check()?;
+    tx.commit()?;
     Ok(asset.id)
 }
 

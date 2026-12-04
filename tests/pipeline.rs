@@ -914,6 +914,95 @@ fn same_size_source_change_invalidates_catalog_hash() -> Result<()> {
 mod rig_fixture;
 
 #[test]
+fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Result<()> {
+    use model::SpriteRenderOptions;
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("model.glb");
+    let original = rig_fixture::glb(true);
+    fs::write(&path, &original)?;
+    let db = catalog::database(&temp.path().join("render.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path.clone()], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let options = SpriteRenderOptions {
+        directions: 8,
+        size: 64,
+        fps: 2,
+        pitch_degrees: 20,
+        clip: Some(0),
+        looped: false,
+    };
+    let task = Job::RenderModelSprites {
+        asset: asset.clone(),
+        target: target.clone(),
+        options,
+    };
+    let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 40);
+    assert_eq!(fs::read(path)?, original);
+    let sheet_id = summary.imported_asset.unwrap();
+    let manifest = read_json(&target.join("sprite-3d.json"))?;
+    assert_eq!(manifest["clip"], "Lift");
+    assert_eq!(manifest["sample_seconds"], json!([0.0, 0.5, 1.0, 1.5, 2.0]));
+    assert_eq!(
+        manifest["directions"][7],
+        json!({
+            "name":"huong_315", "yaw_degrees":315, "first_frame":36, "last_frame":40
+        })
+    );
+    let sheet = image::open(target.join("Sprite-3D.png"))?.into_rgba8();
+    assert_eq!(sheet.dimensions(), (320, 512));
+    let setup =
+        catalog::load_sprite_setup(&db, &sheet_id, [sheet.width(), sheet.height()])?.unwrap();
+    let frames = setup.grid.frames(sheet.width(), sheet.height())?;
+    let cell = |index: usize| game_asset_studio::media::frame_image(&sheet, frames[index]);
+    let front = cell(0);
+    assert_eq!(*front.get_pixel(0, 0), Rgba([0; 4]));
+    assert!(front.pixels().any(|pixel| pixel.0 == [241, 43, 50, 255]));
+    assert_ne!(front, cell(2));
+    assert_ne!(front, cell(5));
+    assert!(setup.animations.iter().all(|clip| clip.clip.play_once));
+
+    let rendered_asset = catalog::assets(&db)?
+        .into_iter()
+        .find(|asset| asset.id == sheet_id)
+        .unwrap();
+    let godot = jobs::output_dir(temp.path())?;
+    let export = Job::GodotSpriteBatch {
+        target: godot.clone(),
+        asset: Box::new(rendered_asset),
+        grid: setup.grid,
+        padding: setup.padding,
+        clips: setup.animations,
+    };
+    jobs::execute(&db, &export, &Control::default(), |_| {})?;
+    let manifest = read_json(&godot.join("manifest.json"))?;
+    assert_eq!(
+        manifest["clips"][7]["source_indices"],
+        json!([35, 36, 37, 38, 39])
+    );
+    assert_eq!(manifest["clips"][7]["loop"], false);
+    assert_eq!(
+        image::open(godot.join("Animations/frame-00000.png"))?.into_rgba8(),
+        front
+    );
+
+    let invalid_output = jobs::output_dir(temp.path())?;
+    let invalid = Job::RenderModelSprites {
+        asset,
+        target: invalid_output.clone(),
+        options: SpriteRenderOptions {
+            clip: Some(99),
+            ..options
+        },
+    };
+    assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
+    assert!(!invalid_output.join("Sprite-3D.png").exists());
+    Ok(())
+}
+
+#[test]
 fn samples_skinned_poses_and_reimports_original_animation_clips() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("rig.glb");

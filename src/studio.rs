@@ -4,7 +4,7 @@ use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
     media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteOrder, SpriteSetup},
-    model,
+    model::{self, SpriteRenderOptions},
     source::{self, MpkScanReport},
 };
 use rusqlite::Connection;
@@ -142,6 +142,7 @@ pub struct Studio {
     waiting_preview: Option<(u64, Asset)>,
     preview_busy: bool,
     motion: MotionPlayer,
+    model_sprite: SpriteRenderOptions,
     camera: Camera,
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
@@ -228,6 +229,7 @@ impl Studio {
             waiting_preview: None,
             preview_busy: false,
             motion: MotionPlayer::default(),
+            model_sprite: SpriteRenderOptions::default(),
             camera: Camera::default(),
             model_renderer: gl
                 .ok_or_else(|| "Thiếu OpenGL".to_owned())
@@ -680,6 +682,30 @@ impl Studio {
                     }
                 };
                 self.start(job, ctx);
+            }
+            Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+        }
+    }
+
+    fn begin_model_sprites(&mut self, ctx: &egui::Context, parent: PathBuf) {
+        let Some(index) = self.focused else {
+            return;
+        };
+        match jobs::output_dir(&parent) {
+            Ok(target) => {
+                let options = SpriteRenderOptions {
+                    clip: self.motion.clip,
+                    looped: self.motion.repeat,
+                    ..self.model_sprite
+                };
+                self.start(
+                    Job::RenderModelSprites {
+                        asset: Box::new(self.assets[index].clone()),
+                        target,
+                        options,
+                    },
+                    ctx,
+                );
             }
             Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
         }
@@ -1250,6 +1276,7 @@ impl Studio {
                         ui.add_space(8.0);
                         let mut export_sprite = false;
                         let mut export_sprite_batch = false;
+                        let mut render_model_sprite = false;
                         let mut setup_action = None;
                         match &self.photo {
                             Preview::Loading => {
@@ -1497,6 +1524,12 @@ impl Studio {
                                 if let Some(notice) = &model.notice {
                                     ui.label(notice);
                                 }
+                                if matches!(self.assets[i].format.as_str(), "GLB" | "GLTF") {
+                                    let ready = self.ready()
+                                        && !model.lines.is_empty()
+                                        && self.motion.clip.is_none_or(|index| model.clips()[index].playable);
+                                    render_model_sprite = model_sprite_controls(ui, &mut self.model_sprite, ready);
+                                }
                                 egui::CollapsingHeader::new("Mesh, skeleton, clip và tệp phụ")
                                     .default_open(true)
                                     .show(ui, |ui| {
@@ -1515,11 +1548,15 @@ impl Studio {
                                 SpriteSetupAction::Reload(dimensions) => self.load_sprite_setup(dimensions, true),
                             }
                         }
-                        if let Some(parent) = (export_sprite_batch || export_sprite)
+                        if let Some(parent) = (export_sprite_batch || export_sprite || render_model_sprite)
                             .then(pick_sprite_folder)
                             .flatten()
                         {
-                            self.begin_sprites(ctx, export_sprite_batch, parent);
+                            if render_model_sprite {
+                                self.begin_model_sprites(ctx, parent);
+                            } else {
+                                self.begin_sprites(ctx, export_sprite_batch, parent);
+                            }
                         }
                         ui.separator();
                         section(ui, "THÔNG TIN NGUỒN");
@@ -2101,6 +2138,46 @@ impl MotionPlayer {
         }
         ui.label(format!("{:.2} / {:.2} giây", self.seconds, clip.duration));
     }
+}
+
+fn model_sprite_controls(
+    ui: &mut egui::Ui,
+    options: &mut SpriteRenderOptions,
+    ready: bool,
+) -> bool {
+    egui::CollapsingHeader::new("Sprite 2D nhiều hướng")
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Góc nhìn");
+                ui.selectable_value(&mut options.directions, 4, "4 hướng");
+                ui.selectable_value(&mut options.directions, 8, "8 hướng");
+                egui::ComboBox::from_id_salt("model-sprite-size")
+                    .selected_text(format!("{} px", options.size))
+                    .show_ui(ui, |ui| {
+                        for size in [64, 128, 256] {
+                            ui.selectable_value(&mut options.size, size, format!("{size} px"));
+                        }
+                    });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("FPS");
+                ui.add(egui::DragValue::new(&mut options.fps).range(1..=30));
+                ui.label("Góc nhìn từ trên");
+                ui.add(
+                    egui::DragValue::new(&mut options.pitch_degrees)
+                        .range(0..=60)
+                        .suffix("°"),
+                );
+            });
+            ui.add_enabled(ready, egui::Button::new("Dựng sprite từ mô hình"))
+                .on_hover_text(
+                    "Dùng tư thế gốc hoặc clip đang chọn, xuất các hướng với nền trong suốt",
+                )
+                .clicked()
+        })
+        .body_returned
+        .unwrap_or(false)
 }
 
 fn show_model(

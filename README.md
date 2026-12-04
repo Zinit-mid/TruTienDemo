@@ -38,6 +38,14 @@ Bấm **+ Atlas**, chọn `Mau-Atlas.json` trong gói Windows và chọn thư m�
 
 Sau khi nhập, app tự mở `Sprite-Atlas.png` với lưới và vùng khung đã chọn. Các khung có kích thước gốc khác nhau được căn giữa ngang và sát đáy trong ô. JSON dạng Array giữ thứ tự tệp, JSON dạng Hash xếp theo tên khung. Tệp `atlas-frames.json` cho biết tên, thứ tự và vị trí từng khung. Có thể dùng các nút phát thử, tách PNG hoặc xuất sang Godot như với sprite sheet thường. Bản này xử lý atlas chữ nhật một trang; Godot dùng gốc ở giữa mép dưới.
 
+### Tạo sprite nhiều hướng từ mô hình 3D
+
+Mở `Mau-Chuyen-Dong.glb` từ gói mẫu hoặc một GLB/glTF tương thích. Chọn **Tư thế gốc** hoặc một clip, rồi mở **Sprite 2D nhiều hướng**. Chọn **4 hướng** hoặc **8 hướng**, kích thước ô **64**, **128** hoặc **256 px**, FPS và góc nhìn từ trên. Bấm **Dựng sprite từ mô hình** và chọn thư mục lưu.
+
+App dựng `Sprite-3D.png` nền trong suốt với cùng kích thước và vị trí camera trong cả lượt. `sprite-3d.json` ghi góc xoay và các mốc thời gian. Chế độ lặp lấy mẫu từ đầu đến trước mốc kết thúc. Khi bỏ chọn **Lặp**, app lấy thêm tư thế cuối. Sau khi dựng, sheet tự mở với các động tác `huong_000`, `huong_090` hoặc những góc tương ứng. Bấm **Xuất bộ chuyển động Godot** để xuất tất cả thành một `AnimatedSprite2D.tscn`.
+
+Bộ dựng dùng phép chiếu trực giao, ánh sáng đơn giản, màu và texture màu cơ bản với bộ lọc gần nhất. Giới hạn 512 khung, 32 megapixel mỗi sheet và cùng giới hạn hình học của phần xem trước. Với mô hình hoặc động tác lớn, giảm FPS, kích thước ô hoặc số hướng.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.

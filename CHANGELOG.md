@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.30
+
+- Dựng sprite 2D 4 hoặc 8 hướng từ tư thế hoặc chuyển động GLB/glTF với nền trong suốt.
+- Tự mở sheet và tạo sẵn một động tác Godot cho mỗi hướng. JSON ghi góc nhìn, mốc thời gian và đoạn khung.
+
 ## 0.18.29
 
 - Nhập atlas TexturePacker JSON Hash hoặc JSON Array kèm một PNG. Phục hồi khung xoay 90° theo chiều kim đồng hồ và nền trong suốt đã cắt.

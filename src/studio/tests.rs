@@ -3,6 +3,9 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
 
+#[path = "../../tests/fixture/rig.rs"]
+mod rig_fixture;
+
 fn paint_inspector(
     studio: &mut Studio,
     ctx: &egui::Context,
@@ -124,6 +127,55 @@ fn atlas_import_opens_the_restored_sheet_ready_for_sprite_export() -> Result<()>
         and frames.get_frame_texture("default", 0).get_image().get_pixel(1, 1).r8 == 2
         and frames.get_frame_texture("default", 0).get_image().get_pixel(1, 1).a8 == 127
         and sprite.offset == Vector2(0, -2.5)
+    "#,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("model.glb");
+    fs::write(&source, rig_fixture::glb(true))?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("data"));
+    studio.open_inputs(vec![source], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    studio.focus(0);
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Model(_))
+    })?;
+    studio.motion.clip = Some(0);
+    studio.model_sprite.size = 64;
+    studio.model_sprite.fps = 2;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Dựng sprite từ mô hình")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && matches!(studio.photo, Preview::Picture(_))
+    })?;
+    assert_eq!(studio.assets[studio.focused.unwrap()].name, "Sprite-3D.png");
+    assert!(studio.sprite_mode);
+    assert_eq!(studio.sprite.animations.len(), 4);
+    assert_eq!(studio.sprite.clip.frames, Some([1, 4]));
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.output.as_ref())
+        .context("Chưa xuất sprite")?;
+    validate_in_godot(
+        temp.path(),
+        target,
+        "huong_000",
+        r#"
+        frames.get_frame_count("huong_000") == 4
+        and frames.get_frame_count("huong_270") == 4
+        and frames.get_animation_speed("huong_180") == 2
+        and frames.get_animation_loop("huong_090")
+        and frames.get_frame_texture("huong_000", 0).get_image().get_size() == Vector2i(64, 64)
+        and sprite.offset == Vector2(0, -32)
     "#,
     )?;
     Ok(())
