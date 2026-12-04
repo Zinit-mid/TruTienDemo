@@ -2,7 +2,8 @@
 
 - Linux x86_64 đã qua format, Clippy và 47 bài kiểm thử tích hợp. Fixture tách khung 3–4 qua hai hàng, đối chiếu PNG, alpha, số thứ tự khung nguồn và thời gian. Chạy lại cùng đầu ra kiểm tra tính nhất quán. Tác vụ sprite trước phiên bản này vẫn mở được và dùng toàn bộ lưới.
 - Godot 4.7.2 chạy headless đã nhập cảnh AnimatedSprite2D do tác vụ xuất sprite tạo. Kiểm tra tên tiếng Việt có dấu ngoặc kép, thứ tự và alpha hai khung, 8 FPS, chế độ phát một lần, gốc ở giữa mép dưới và gọi play().
-- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows.
+- Đã biên dịch chéo, kiểm tra CRC và SHA-256 của gói portable Windows x64. GitHub Actions Windows đã qua format, Clippy, 47 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47319623400).
+- Chưa xác nhận thao tác giao diện trực tiếp trên Windows. Môi trường kiểm thử cục bộ chặn việc chạy lệnh smoke test.
 
 ## Kết quả v0.18.20
 
