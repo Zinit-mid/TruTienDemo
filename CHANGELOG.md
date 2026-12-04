@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.26
+
+- Mở lại từng động tác trong bộ Godot để xem trước và chỉnh tên, đoạn khung, FPS hoặc chế độ lặp. Có thể hủy sửa để khôi phục phần xem trước.
+
 ## 0.18.25
 
 - Hiện lưới trên sprite sheet và chọn đoạn khung bằng cách bấm ô đầu, rồi ô cuối. Vùng chọn dùng chung cho xem trước, PNG và bộ chuyển động Godot.

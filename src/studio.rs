@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, GridLayout, GridPadding, NamedSpriteClip, SpriteSetup},
+    media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteSetup},
     model,
     source::{self, MpkScanReport},
 };
@@ -143,6 +143,7 @@ pub struct Studio {
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
     sprite: SpriteSetup,
+    sprite_edit: Option<SpriteClipEdit>,
     restore_sprite_on_preview: bool,
     sprite_mode: bool,
     show_sprite_grid: bool,
@@ -231,6 +232,7 @@ impl Studio {
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
             sprite: SpriteSetup::default(),
+            sprite_edit: None,
             restore_sprite_on_preview: false,
             sprite_mode: false,
             show_sprite_grid: false,
@@ -473,6 +475,7 @@ impl Studio {
         if self.focused != Some(index) {
             self.focused = Some(index);
             self.sprite = SpriteSetup::default();
+            self.sprite_edit = None;
             self.restore_sprite_on_preview = true;
             self.request_preview();
         }
@@ -497,6 +500,7 @@ impl Studio {
         match catalog::load_sprite_setup(db, id, dimensions) {
             Ok(Some(setup)) => {
                 self.sprite = setup;
+                self.sprite_edit = None;
                 self.sprite_grid_anchor = None;
                 self.sprite_mode = true;
                 self.frame = 0;
@@ -659,35 +663,61 @@ impl Studio {
     }
 
     fn sprite_batch_controls(&mut self, ui: &mut egui::Ui, valid_grid: bool) -> bool {
-        let name = self.sprite.clip.name.trim();
-        let distinct = self
+        let editing = self.sprite_edit.is_some();
+        if let Some(edit) = &self.sprite_edit {
+            ui.label(format!(
+                "Đang sửa: {}",
+                self.sprite.animations[edit.index()].clip.name
+            ));
+        }
+        let name_valid = self
             .sprite
-            .animations
-            .iter()
-            .all(|saved| saved.clip.name != name);
-        let valid_name = !name.is_empty() && !name.chars().any(char::is_control);
-        if ui
-            .add_enabled(
-                valid_grid && valid_name && distinct,
-                egui::Button::new("Thêm vào bộ Godot"),
-            )
-            .on_disabled_hover_text(
-                "Chọn đoạn khung hợp lệ và nhập tên chuyển động chưa có trong bộ.",
-            )
-            .clicked()
-        {
-            let mut clip = self.sprite.clip.clone();
-            clip.name = name.to_owned();
-            self.sprite.animations.push(NamedSpriteClip {
-                clip,
-                fps: self.sprite.grid.fps,
-            });
-            self.sprite.clip.name.clear();
+            .checked_animation_name(self.sprite_edit.as_ref())
+            .is_ok();
+        let mut apply = false;
+        let mut cancel = false;
+        ui.horizontal_wrapped(|ui| {
+            apply = ui
+                .add_enabled(
+                    valid_grid && name_valid,
+                    egui::Button::new(if editing {
+                        "Cập nhật động tác"
+                    } else {
+                        "Thêm vào bộ Godot"
+                    }),
+                )
+                .on_disabled_hover_text(
+                    "Chọn đoạn khung hợp lệ và nhập tên chưa được động tác khác sử dụng.",
+                )
+                .clicked();
+            if editing {
+                cancel = ui.small_button("Hủy sửa").clicked();
+            }
+        });
+        if apply {
+            match self.sprite.save_animation(self.sprite_edit.as_ref()) {
+                Ok(()) => {
+                    self.sprite_edit = None;
+                    ui.ctx().request_repaint();
+                }
+                Err(error) => self.message = error.to_string(),
+            }
+        }
+        if cancel {
+            if let Some(edit) = self.sprite_edit.take() {
+                edit.cancel(&mut self.sprite);
+                self.frame = 0;
+                self.playback = None;
+                self.sprite_grid_anchor = None;
+                ui.ctx().request_repaint();
+            }
         }
         if self.sprite.animations.is_empty() {
             return false;
         }
 
+        let editing = self.sprite_edit.is_some();
+        let mut edit = None;
         let mut remove = None;
         for (index, saved) in self.sprite.animations.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
@@ -697,7 +727,14 @@ impl Studio {
                 );
                 ui.label(format!("{} · {range} · {} FPS", saved.clip.name, saved.fps));
                 if ui
-                    .small_button("Bỏ")
+                    .add_enabled(!editing, egui::Button::new("Xem / Sửa").small())
+                    .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước.")
+                    .clicked()
+                {
+                    edit = Some(index);
+                }
+                if ui
+                    .add_enabled(!editing, egui::Button::new("Bỏ").small())
                     .on_hover_text(&saved.clip.name)
                     .clicked()
                 {
@@ -708,10 +745,18 @@ impl Studio {
         if let Some(index) = remove {
             self.sprite.animations.remove(index);
         }
+        if let Some(index) = edit {
+            self.sprite_edit = self.sprite.start_animation_edit(index);
+            self.frame = 0;
+            self.playback = None;
+            self.sprite_grid_anchor = None;
+            ui.ctx().request_repaint();
+        }
         ui.add_enabled(
-            self.ready() && !self.sprite.animations.is_empty(),
+            self.ready() && self.sprite_edit.is_none() && !self.sprite.animations.is_empty(),
             egui::Button::new("Xuất bộ chuyển động Godot"),
         )
+        .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
         .clicked()
     }
 
@@ -1342,15 +1387,15 @@ impl Studio {
                                         .char_limit(160));
                                     ui.horizontal_wrapped(|ui| {
                                         if ui.add_enabled(
-                                            self.ready() && valid_grid,
+                                            self.ready() && valid_grid && self.sprite_edit.is_none(),
                                             egui::Button::new("Lưu cấu hình sprite").small(),
-                                        ).clicked() {
+                                        ).on_disabled_hover_text("Khi đang sửa động tác, hãy cập nhật hoặc hủy trước khi lưu cấu hình.").clicked() {
                                             setup_action = Some(SpriteSetupAction::Save(picture.size));
                                         }
                                         if ui.add_enabled(
-                                            self.db.is_some(),
+                                            self.db.is_some() && self.sprite_edit.is_none(),
                                             egui::Button::new("Nạp cấu hình đã lưu").small(),
-                                        ).clicked() {
+                                        ).on_disabled_hover_text("Khi đang sửa động tác, hãy cập nhật hoặc hủy trước khi nạp cấu hình.").clicked() {
                                             setup_action = Some(SpriteSetupAction::Reload(picture.size));
                                         }
                                     });
