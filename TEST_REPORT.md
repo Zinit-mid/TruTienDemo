@@ -2,7 +2,8 @@
 
 - Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Fixture có texture và mô hình nằm ở các phần MPK khác nhau trong cùng bộ. Xuất Tự động tạo đúng GLB và PNG, loại mục dữ liệu chưa nhận diện và mô hình của bộ MPK khác trong cùng thư mục.
 - Bấm Xuất 3D và ảnh từ Nhật ký trên giao diện Linux với hai bộ MPK mẫu. Bộ chọn thư mục được mô phỏng. Thư mục xuất và manifest chứa đúng 1 GLB cùng 2 PNG của một bộ.
-- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+- Kiểm tra CRC và SHA-256 của ZIP portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47304588893).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
 
 ## Kết quả v0.18.18
 
