@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.19
+# Kiểm thử v0.18.20
+
+- Linux x86_64 đã qua format, Clippy và 46 bài kiểm thử tích hợp. Ca hồi quy kiểm tra chuyển một nhật ký quét kiểu cũ sang bản lưu riêng, giữ bản đó sau hai lần xuất, xóa tác vụ chờ khi hoàn tất, tải lại sau khi mở SQLite và thay bằng lượt quét mới.
+- Trên giao diện Linux, xuất tuần tự hai bộ MPK bằng Lần quét MPK gần nhất mà không chạy lại lượt quét. Mỗi thư mục chứa đúng một GLB và hai PNG của bộ tương ứng. Sau khi mở lại ứng dụng, hai bộ và nút xuất vẫn hiện trong nhật ký đã lưu. Bộ chọn thư mục được mô phỏng.
+- Kiểm tra CRC và SHA-256 của ZIP portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 46 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47306904808).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.19
 
 - Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Fixture có texture và mô hình nằm ở các phần MPK khác nhau trong cùng bộ. Xuất Tự động tạo đúng GLB và PNG, loại mục dữ liệu chưa nhận diện và mô hình của bộ MPK khác trong cùng thư mục.
 - Bấm Xuất 3D và ảnh từ Nhật ký trên giao diện Linux với hai bộ MPK mẫu. Bộ chọn thư mục được mô phỏng. Thư mục xuất và manifest chứa đúng 1 GLB cùng 2 PNG của một bộ.

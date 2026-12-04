@@ -3389,6 +3389,56 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
 }
 
 #[test]
+fn mpk_scan_history_survives_exports_and_replaces_the_older_scan() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("jobs.sqlite3");
+    let db = catalog::database(&path)?;
+    let first = temp.path().join("First.mpkinfo");
+    let second = temp.path().join("Second.mpkinfo");
+    for index in [&first, &second] {
+        fs::write(index.with_extension("mpk"), b"data")?;
+        fs::write(index, mpk_fixture::index(&[(1, 0, 4, 0)], false))?;
+    }
+    let (_, scan_summary) = scan(vec![first.clone()], &db)?;
+    // A scan from versions that saved only the latest job is promoted when replaced.
+    catalog::set_state(&db, jobs::LAST_RUN, &scan_summary)?;
+    for _ in 0..2 {
+        let assets = catalog::assets(&db)?
+            .into_iter()
+            .filter(|asset| matches!(asset.origin, Origin::Mpk(_)))
+            .collect();
+        let request = Job::Export {
+            target: jobs::output_dir(temp.path())?,
+            assets,
+            format: game_asset_studio::media::Format::Original,
+        };
+        catalog::set_state(&db, jobs::PENDING, &request)?;
+        let export = jobs::execute(&db, &request, &Control::default(), |_| {})?;
+        jobs::persist_summary(&db, &export)?;
+        assert!(catalog::get_state::<Job>(&db, jobs::PENDING)?.is_none());
+    }
+    drop(db);
+    let db = catalog::database(&path)?;
+    let remembered = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_MPK_SCAN)?.unwrap();
+    assert_eq!(
+        remembered.mpk_results.values().next().unwrap().source,
+        first.canonicalize()?
+    );
+    let latest = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_RUN)?.unwrap();
+    assert!(latest.output.is_some());
+
+    let (_, newer_scan) = scan(vec![second.clone()], &db)?;
+    jobs::persist_summary(&db, &newer_scan)?;
+    jobs::persist_summary(&db, &latest)?;
+    let remembered = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_MPK_SCAN)?.unwrap();
+    assert_eq!(
+        remembered.mpk_results.values().next().unwrap().source,
+        second.canonicalize()?
+    );
+    Ok(())
+}
+
+#[test]
 fn messiah_zzz4_previews_and_exports_inner_data_or_keeps_bad_blocks() -> Result<()> {
     use game_asset_studio::media;
     let temp = tempfile::tempdir()?;
