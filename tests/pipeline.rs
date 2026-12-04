@@ -3228,6 +3228,99 @@ fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
 }
 
 #[test]
+fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let library = temp.path().join("Games");
+    let folder = library.join("GameMau").join("Data");
+    fs::create_dir_all(&folder)?;
+    let shared_index = folder.join("Resources.mpkinfo");
+    let exact_index = folder.join("Resources12.MPKINFO");
+    let shard = folder.join("resources12.MpK");
+    let numbered = folder.join("Resources123.mpk");
+    let orphan = folder.join("Other.mpk");
+    let mesh = mpk_fixture::zzz4(&messiah_mesh_fixture::pack(
+        true,
+        [0, 1, 2, 3, 4, 5],
+        48,
+        Some(&messiah_mesh_fixture::TANGENT_FRAMES),
+    ));
+    fs::write(
+        &shared_index,
+        mpk_fixture::index(&[(1, 0, 4, 12 << 1)], false),
+    )?;
+    fs::write(
+        &exact_index,
+        mpk_fixture::index(&[(2, 0, 4, 0), (3, 0, mesh.len() as u32, 3 << 1)], true),
+    )?;
+    fs::write(&shard, b"mesh")?;
+    fs::write(&numbered, mesh)?;
+    fs::write(&orphan, b"data")?;
+
+    let db = catalog::database(&temp.path().join("folder.sqlite3"))?;
+    let summary = jobs::execute(
+        &db,
+        &Job::ScanGame {
+            roots: vec![library],
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let ids = |assets: &[Asset]| {
+        let mut ids: Vec<_> = assets
+            .iter()
+            .filter_map(|asset| match &asset.origin {
+                Origin::Mpk(entry) => Some(entry.file_id),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let assets = catalog::assets(&db)?;
+    assert_eq!(ids(&assets), [2, 3]);
+    let mesh = assets
+        .into_iter()
+        .find(|asset| asset.format == "MESSIAH MESH")
+        .unwrap();
+    let target = jobs::output_dir(temp.path())?;
+    let export = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![mesh],
+            format: game_asset_studio::media::Format::Glb,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(export.progress.warnings, 0);
+    assert_eq!(export.progress.done, 1);
+    let model_file = fs::read_dir(target.join("Models"))?.next().unwrap()?.path();
+    let glb = gltf::Gltf::open(model_file)?;
+    assert_eq!(glb.meshes().next().unwrap().primitives().count(), 2);
+    assert!(catalog::source_folders(&db)?.contains(&folder.canonicalize()?));
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Other.mpk") && line.contains("Thiếu tệp .mpkinfo")));
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources.mpkinfo") && line.contains("thiếu 1 phần")));
+
+    let explicit = catalog::database(&temp.path().join("explicit.sqlite3"))?;
+    let (_, shared_summary) = scan(vec![shared_index], &explicit)?;
+    assert!(shared_summary
+        .log
+        .iter()
+        .any(|line| line.contains("thiếu 1 phần")));
+    assert!(ids(&catalog::assets(&explicit)?).is_empty());
+    let (assets, _) = scan(vec![numbered], &explicit)?;
+    assert_eq!(ids(&assets), [3]);
+    Ok(())
+}
+
+#[test]
 fn messiah_zzz4_previews_and_exports_inner_data_or_keeps_bad_blocks() -> Result<()> {
     use game_asset_studio::media;
     let temp = tempfile::tempdir()?;

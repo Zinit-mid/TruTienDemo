@@ -118,51 +118,123 @@ fn stem(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-fn pack_number(index: &str, archive: &str) -> Option<u32> {
-    let part = archive.strip_prefix(index)?;
-    if part.is_empty() {
-        return Some(0);
-    }
-    if part.starts_with('0') || !part.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    part.parse().ok()
+#[derive(Default)]
+pub(super) struct PackSets {
+    by_archive: HashMap<PathBuf, (PathBuf, u32)>,
+    by_index: HashMap<PathBuf, Vec<(u32, PathBuf)>>,
 }
 
-pub(super) fn matching_index(archive: &Path) -> Result<(PathBuf, u32)> {
-    let base = stem(archive);
-    let parent = archive.parent().context("Thiếu thư mục MPK")?;
-    let mut selected = None;
-    for item in fs::read_dir(parent)? {
-        let item = item?;
-        let path = item.path();
-        if !item.file_type()?.is_file() || suffix(&item.file_name().to_string_lossy()) != "mpkinfo"
-        {
-            continue;
-        }
-        let name = stem(&path);
-        let Some(pack) = pack_number(&name, &base) else {
-            continue;
+impl PackSets {
+    pub(super) fn open(
+        folder: &Path,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<Self> {
+        let mut sets = Self::default();
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) => {
+                emit(ScanItem::Warning(format!("{}: {error}", folder.display())))?;
+                return Ok(sets);
+            }
         };
-        if selected
-            .as_ref()
-            .is_none_or(|(_, _, length)| name.len() > *length)
-        {
-            selected = Some((path, pack, name.len()));
+        let mut indexes = Vec::new();
+        let mut archives = Vec::new();
+        for entry in entries {
+            check()?;
+            let path = match entry.and_then(|entry| Ok((entry.file_type()?, entry.path()))) {
+                Ok((kind, path)) if kind.is_file() => path,
+                Ok(_) => continue,
+                Err(error) => {
+                    emit(ScanItem::Warning(format!("{}: {error}", folder.display())))?;
+                    continue;
+                }
+            };
+            match suffix(&path.file_name().unwrap_or_default().to_string_lossy()).as_str() {
+                "mpkinfo" => indexes.push(path),
+                "mpk" => archives.push(path),
+                _ => {}
+            }
         }
+        indexes.sort_unstable();
+        let mut by_stem = HashMap::new();
+        for index in &indexes {
+            by_stem.entry(stem(index)).or_insert(index);
+        }
+        for archive in archives {
+            check()?;
+            let name = stem(&archive);
+            let selected = by_stem.get(&name).map(|&index| (index, 0)).or_else(|| {
+                // Try the longest matching index first, allowing digits in its stem.
+                (1..name.len())
+                    .rev()
+                    .take_while(|&at| name.as_bytes()[at].is_ascii_digit())
+                    .find_map(|at| {
+                        let index = by_stem.get(&name[..at])?;
+                        let suffix = &name[at..];
+                        if suffix.starts_with('0') {
+                            return None;
+                        }
+                        Some((*index, suffix.parse().ok()?))
+                    })
+            });
+            if let Some((index, number)) = selected {
+                sets.by_archive
+                    .insert(archive.clone(), (index.clone(), number));
+                sets.by_index
+                    .entry(index.clone())
+                    .or_default()
+                    .push((number, archive));
+            }
+        }
+        for archives in sets.by_index.values_mut() {
+            archives.sort_unstable();
+        }
+        Ok(sets)
     }
-    selected
-        .map(|(path, pack, _)| (path, pack))
-        .context("Thiếu tệp .mpkinfo cùng bộ với gói MPK")
+
+    pub(super) fn scan_index(
+        &self,
+        index: &Path,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        let archives = self.by_index.get(index).map_or(&[][..], Vec::as_slice);
+        scan(index, archives, false, emit, check)
+    }
+
+    pub(super) fn scan_archive(
+        &self,
+        archive: &Path,
+        expand: bool,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        let Some((index, number)) = self.by_archive.get(archive) else {
+            return emit(ScanItem::Warning(format!(
+                "{}: Thiếu tệp .mpkinfo cùng bộ với gói MPK",
+                archive.display()
+            )));
+        };
+        if expand {
+            scan(index, &[(*number, archive.to_owned())], true, emit, check)?;
+        }
+        Ok(())
+    }
 }
 
-pub(super) fn scan(
+fn scan(
     path: &Path,
-    selection: Option<(u32, &Path)>,
+    archives: &[(u32, PathBuf)],
+    single: bool,
     emit: &mut impl FnMut(ScanItem) -> Result<()>,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
-    let mut packs = match read_index(path, selection.map(|(number, _)| number), check) {
+    let selected = archives
+        .first()
+        .filter(|_| single)
+        .map(|(number, _)| *number);
+    let mut packs = match read_index(path, selected, check) {
         Ok(packs) => packs,
         Err(error) => {
             check()?;
@@ -171,39 +243,17 @@ pub(super) fn scan(
         }
     };
     let mut budget = ScanBudget::default();
-    if let Some((number, archive)) = selection {
-        if let Some(entries) = packs.remove(&number) {
+    for (number, archive) in archives {
+        if let Some(entries) = packs.remove(number) {
             scan_pack(archive, entries, &mut budget, emit, check)?;
-        } else {
-            emit(ScanItem::Warning(format!(
+            if budget.entries == 0 {
+                return report_limit(if single { archive } else { path }, budget.entries, emit);
+            }
+        } else if single {
+            return emit(ScanItem::Warning(format!(
                 "{}: MPKINFO không có mục cho gói này",
                 archive.display()
-            )))?;
-        }
-        return report_limit(archive, budget.entries, emit);
-    }
-
-    let parent = path.parent().context("Thiếu thư mục MPKINFO")?;
-    let base = stem(path);
-    let mut archives = Vec::new();
-    for item in fs::read_dir(parent)? {
-        check()?;
-        let item = item?;
-        let archive = item.path();
-        if !item.file_type()?.is_file() || suffix(&item.file_name().to_string_lossy()) != "mpk" {
-            continue;
-        }
-        if let Some(number) = pack_number(&base, &stem(&archive)) {
-            archives.push((number, archive));
-        }
-    }
-    archives.sort_unstable();
-    for (number, archive) in archives {
-        if let Some(entries) = packs.remove(&number) {
-            scan_pack(&archive, entries, &mut budget, emit, check)?;
-            if budget.entries == 0 {
-                return report_limit(path, budget.entries, emit);
-            }
+            )));
         }
     }
     let missing = packs.len();

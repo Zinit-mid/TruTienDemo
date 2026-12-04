@@ -3,7 +3,7 @@ use crate::catalog::{
 };
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -780,6 +780,7 @@ fn scan_path(
     let entries = WalkDir::new(path).follow_links(false).into_iter();
     let mut count = 0;
     let mut reported_folders = HashSet::new();
+    let mut mpk_folders = HashMap::new();
     for item in entries.filter_entry(|entry| game.is_none() || include_game_entry(entry)) {
         check()?;
         let item = match item {
@@ -833,23 +834,19 @@ fn scan_path(
         }
         count += 1;
         match asset {
-            asset if asset.format == "MPKINFO" => {
+            asset if matches!(asset.format.as_str(), "MPKINFO" | "MPK") => {
+                let index = asset.format == "MPKINFO";
                 emit(ScanItem::Asset(asset))?;
-                mpk::scan(item.path(), None, emit, check)?;
-            }
-            asset if asset.format == "MPK" => {
-                emit(ScanItem::Asset(asset))?;
-                // The directory walk opens the matching index once for the whole set.
-                if item.depth() == 0 {
-                    match mpk::matching_index(item.path()) {
-                        Ok((index, number)) => {
-                            mpk::scan(&index, Some((number, item.path())), emit, check)?
-                        }
-                        Err(error) => emit(ScanItem::Warning(format!(
-                            "{}: {error:#}",
-                            item.path().display()
-                        )))?,
-                    }
+                let parent = item.path().parent().context("Thiếu thư mục gói MPK")?;
+                let sets = match mpk_folders.entry(parent.to_owned()) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => entry.insert(mpk::PackSets::open(parent, emit, check)?),
+                };
+                if index {
+                    sets.scan_index(item.path(), emit, check)?;
+                } else {
+                    // The directory walk opens the matching index once for the whole set.
+                    sets.scan_archive(item.path(), item.depth() == 0, emit, check)?;
                 }
             }
             asset if asset.group == Group::Archive && asset.format == "PCK" => {
