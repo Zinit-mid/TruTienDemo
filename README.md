@@ -12,7 +12,7 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
-   Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
+   Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
 
 ### Tự tìm dữ liệu từ thư mục cài game
@@ -25,7 +25,9 @@ Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn
 
 Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu nội dung của mục, sau khi giải nén nếu mục dùng ZZZ4 hoặc ZSTD tương thích.
 
-Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG, texture Messiah và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. App đọc mục có vị trí vật lý và tự giải nén khối ZZZ4 (một khối LZ4) hoặc ZSTD không mã hóa (một khung Zstandard), tối đa 64 MiB cho mỗi mục. Quá giới hạn quét thử 512 MiB mỗi lượt, hoặc gặp khối lỗi, app giữ mục tương ứng dưới dạng .zzz4 hoặc .zstd. Gói mẫu bọc texture BC1 trong một khối ZSTD để thử luồng này. EZST, bảng vá MPKDB, vị trí ảo và mô hình Messiah vẫn chưa được giải mã.
+Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG, texture Messiah và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. App đọc mục có vị trí vật lý và tự giải nén khối ZZZ4 (một khối LZ4) hoặc ZSTD không mã hóa (một khung Zstandard), tối đa 64 MiB cho mỗi mục. Quá giới hạn quét thử 512 MiB mỗi lượt, hoặc gặp khối lỗi, app giữ mục tương ứng dưới dạng .zzz4 hoặc .zstd. Gói mẫu bọc texture BC1 trong một khối ZSTD để thử luồng này. EZST, bảng vá MPKDB và vị trí ảo vẫn chưa được giải mã.
+
+Để thử mô hình tĩnh, mở **Mau-Messiah.mpkinfo**, vào **Mô hình 3D** và chọn **0000000000445566.mesh**. Chọn **GLB** hoặc **Tự động** để xuất. App đọc subtype 8 có một khối hình học, chỉ mục 16 bit, bảng subgrid 32 byte và trailer 52 byte. App kiểm tra cả hai thứ tự bộ đệm đỉnh và chỉ mục rồi chỉ chuyển đổi khi tìm được một bố cục hợp lệ. GLB giữ màu đỉnh, pháp tuyến và UV khi có. Vật liệu, xương, chuyển động và nhiều khối LOD cần bộ đọc riêng.
 
 Để xem ảnh riêng của engine, mở mục **Hình ảnh 2D** rồi chọn tệp có định dạng **MESSIAH TEXTURE**. App lấy mipmap ZSTD không mã hóa có độ phân giải lớn nhất trong tệp và hỗ trợ RGBA8, L8, A8, BC1–BC5 và BC7. Chọn **PNG** hoặc **Tự động** để lưu ảnh. Khi chỉ có khối EZST hoặc thiếu pixel cục bộ, **Nguyên bản** giữ tệp texture.
 

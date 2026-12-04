@@ -15,6 +15,8 @@ use zip::ZipArchive;
 const ASSET_LIMIT: u64 = 128 * 1024 * 1024;
 const BUFFER_LIMIT: u64 = 192 * 1024 * 1024;
 mod appearance;
+mod glb;
+mod messiah_mesh;
 mod motion;
 mod unity_mesh;
 pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
@@ -38,9 +40,31 @@ pub fn unity_mesh_glb(asset: &Asset) -> Result<Vec<u8>> {
     unity_mesh::convert(asset, &bytes).context("Không dựng được Mesh Unity. Có thể xuất nguyên bản")
 }
 
+pub(crate) fn is_messiah_mesh_header(head: &[u8]) -> bool {
+    messiah_mesh::recognizes(head)
+}
+
+pub fn is_convertible_mesh(asset: &Asset) -> bool {
+    is_unity_mesh(asset) || asset.format == "MESSIAH MESH"
+}
+
+pub fn mesh_glb(asset: &Asset) -> Result<Vec<u8>> {
+    if is_unity_mesh(asset) {
+        unity_mesh_glb(asset)
+    } else {
+        ensure!(
+            asset.format == "MESSIAH MESH",
+            "Nguồn không phải mesh được hỗ trợ"
+        );
+        let input = source::bytes(asset, ASSET_LIMIT)?;
+        messiah_mesh::convert(&asset.name, &input)
+            .context("Không dựng được mesh tĩnh Messiah. Có thể xuất nguyên bản")
+    }
+}
+
 pub fn preview(asset: &Asset) -> Result<Model> {
-    let input = if is_unity_mesh(asset) {
-        unity_mesh_glb(asset)?
+    let input = if is_convertible_mesh(asset) {
+        mesh_glb(asset)?
     } else {
         source::bytes(asset, ASSET_LIMIT)?
     };

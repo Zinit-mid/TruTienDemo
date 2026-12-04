@@ -1281,6 +1281,7 @@ impl Studio {
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
+                        ("Mesh Messiah", "Xem và xuất GLB cho mesh tĩnh subtype 8 có một khối hình học và bố cục tương thích."),
                         ("Texture Messiah", "Xem và xuất PNG cho RGBA8, L8, A8 và BC1–BC5/BC7 với mipmap ZSTD cục bộ."),
                         ("Messiah MPK", "Đọc MPKINFO v3, giải nén ZZZ4 hoặc ZSTD không mã hóa và xem các tệp tương thích."),
                         ("Godot PCK", "Quét, xem và xuất tệp rời trong PCK độc lập format 2–4 không mã hóa. Ảnh và GLB/glTF xem theo định dạng."),
@@ -1381,7 +1382,7 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
                 gpu_downscaled,
             }))
         }
-        (Group::Model, "GLB" | "GLTF" | "UNITY MESH") => {
+        (Group::Model, "GLB" | "GLTF" | "UNITY MESH" | "MESSIAH MESH") => {
             Ok(Some(Loaded::Model(model::preview(asset)?)))
         }
         (Group::Data, "JSON") => {

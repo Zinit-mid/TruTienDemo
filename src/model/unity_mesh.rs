@@ -1,7 +1,9 @@
 use crate::{catalog::Asset, source};
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use serde_json::{json, Map, Value};
-use std::{borrow::Cow, collections::HashMap};
+use serde_json::{json, Map};
+use std::collections::HashMap;
+
+use super::glb::MeshGlb;
 
 mod materials;
 mod skin;
@@ -272,13 +274,11 @@ pub(super) fn convert(asset: &Asset, bytes: &[u8]) -> Result<Vec<u8>> {
         }
         primitives.push(primitive);
     }
-    glb.finish(
-        asset,
-        if name.is_empty() { &asset.name } else { name },
-        primitives,
-        skin,
-        materials,
-    )
+    let mut document =
+        MeshGlb::document(if name.is_empty() { &asset.name } else { name }, primitives);
+    skin.add_to_document(asset, &mut glb, &mut document);
+    materials.add_to_document(&mut document);
+    glb.finish(document)
 }
 
 fn transformed_uv(
@@ -340,59 +340,6 @@ fn read_streamed_vertices(asset: &Asset, reader: &mut Reader<'_>, year: u32) -> 
     );
     source::unity_resource_stream(asset, path, offset, size, super::ASSET_LIMIT)
         .context("Không đọc được dữ liệu đỉnh Mesh Unity")
-}
-
-#[derive(Default)]
-struct MeshGlb {
-    bin: Vec<u8>,
-    views: Vec<Value>,
-    accessors: Vec<Value>,
-}
-
-impl MeshGlb {
-    fn accessor(&mut self, start: usize, target: Option<u32>, mut value: Value) -> usize {
-        value["bufferView"] = json!(self.views.len());
-        let mut view = json!({"buffer":0,"byteOffset":start,"byteLength":self.bin.len()-start});
-        if let Some(target) = target {
-            view["target"] = json!(target);
-        }
-        self.views.push(view);
-        let index = self.accessors.len();
-        self.accessors.push(value);
-        index
-    }
-
-    fn finish(
-        mut self,
-        asset: &Asset,
-        name: &str,
-        primitives: Vec<Value>,
-        skin: skin::Skin,
-        materials: materials::SurfaceMaterials,
-    ) -> Result<Vec<u8>> {
-        let mut data = json!({
-            "asset":{"version":"2.0","generator":"Game Asset Studio"},
-            "meshes":[{"name":name,"primitives":primitives}],
-            "nodes":[{"name":name,"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
-        });
-        skin.add_to_document(asset, &mut self, &mut data);
-        materials.add_to_document(&mut data);
-        data["buffers"] = json!([{"byteLength":self.bin.len()}]);
-        data["bufferViews"] = json!(self.views);
-        data["accessors"] = json!(self.accessors);
-        let glb = gltf::binary::Glb {
-            header: gltf::binary::Header {
-                magic: *b"glTF",
-                version: 2,
-                length: 0,
-            },
-            json: Cow::Owned(serde_json::to_vec(&data)?),
-            bin: Some(Cow::Owned(self.bin)),
-        };
-        let mut bytes = Vec::new();
-        glb.to_writer(&mut bytes)?;
-        Ok(bytes)
-    }
 }
 
 fn half(bits: u16) -> f32 {

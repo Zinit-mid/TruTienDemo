@@ -1,3 +1,5 @@
+#[path = "../tests/fixture/messiah_mesh.rs"]
+mod messiah_mesh;
 #[path = "../tests/fixture/messiah_texture.rs"]
 mod messiah_texture;
 #[path = "../tests/fixture/mpk.rs"]
@@ -23,8 +25,11 @@ fn main() -> anyhow::Result<()> {
         }],
     );
     let texture = messiah_texture::zstd(&texture);
+    let mesh = mpk::zzz4(&messiah_mesh::pack(true, [0, 1, 2, 3, 4, 5]));
     let mut archive = png.clone();
     archive.extend(&texture);
+    let mesh_offset = archive.len() as u32;
+    archive.extend(&mesh);
     std::fs::write(folder.join("Mau-Messiah.mpk"), archive)?;
     let data = b"Mau du lieu tu tao";
     std::fs::write(folder.join("Mau-Messiah1.mpk"), data)?;
@@ -35,6 +40,7 @@ fn main() -> anyhow::Result<()> {
                 (0x8091aabb00112233, 0, png.len() as u32, 0),
                 (0x123456, 0, data.len() as u32, 2),
                 (0x887766, png.len() as u32, texture.len() as u32, 0),
+                (0x445566, mesh_offset, mesh.len() as u32, 0),
             ],
             false,
         ),

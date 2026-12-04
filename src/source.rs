@@ -69,6 +69,13 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
     if head.starts_with(b"GST2") {
         return (Group::Image, "CTEX", Some("Texture bên trong Godot 4. Xem và chuyển đổi PNG, WebP, pixel 8-bit và BC1–BC5/BC7 được hỗ trợ."));
     }
+    if crate::model::is_messiah_mesh_header(head) {
+        return (
+            Group::Model,
+            "MESSIAH MESH",
+            Some("Mesh tĩnh Messiah subtype 8. App thử đọc bố cục hình học khi xem hoặc xuất GLB."),
+        );
+    }
     if crate::media::is_messiah_texture(head) {
         return (Group::Image, "MESSIAH TEXTURE", Some("Texture Messiah. Xem và xuất PNG với mipmap ZSTD cục bộ và kiểu pixel được hỗ trợ."));
     }

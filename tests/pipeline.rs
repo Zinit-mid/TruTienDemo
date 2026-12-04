@@ -3381,3 +3381,93 @@ fn messiah_mpk_decodes_zstd_entries_and_preserves_invalid_frames() -> Result<()>
     }
     Ok(())
 }
+
+#[path = "fixture/messiah_mesh.rs"]
+mod messiah_mesh_fixture;
+
+#[test]
+fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()> {
+    use game_asset_studio::media;
+    let temp = tempfile::tempdir()?;
+    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5]);
+    let compressed = mpk_fixture::zzz4(&mesh);
+    let mpk = temp.path().join("Static.mpk");
+    fs::write(&mpk, &compressed)?;
+    fs::write(
+        temp.path().join("Static.mpkinfo"),
+        mpk_fixture::index(&[(0x445566, 0, compressed.len() as u32, 0)], false),
+    )?;
+    let loose = temp.path().join("IndexLast.mesh");
+    fs::write(
+        &loose,
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5]),
+    )?;
+    let invalid = temp.path().join("BadSubgrid.mesh");
+    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6]);
+    fs::write(&invalid, &invalid_bytes)?;
+    let rig = temp.path().join("Skeleton.mesh");
+    let mut rig_data = mesh.clone();
+    rig_data[8..12].copy_from_slice(&1u32.to_le_bytes());
+    fs::write(&rig, rig_data)?;
+
+    let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
+    let (assets, _) = scan(vec![mpk, loose, invalid, rig], &db)?;
+    let bundled = assets
+        .iter()
+        .find(|a| matches!(a.origin, Origin::Mpk(_)))
+        .unwrap();
+    let loose = assets.iter().find(|a| a.name == "IndexLast.mesh").unwrap();
+    assert_eq!(bundled.name, "0000000000445566.mesh");
+    for asset in [bundled, loose] {
+        assert_eq!(asset.format, "MESSIAH MESH");
+        let preview = model::preview(asset)?;
+        assert_eq!(preview.surface_pose(None, 0.0, false).surfaces.len(), 2);
+        let glb = gltf::Gltf::from_slice(&model::mesh_glb(asset)?)?;
+        let meshes: Vec<_> = glb.meshes().collect();
+        assert_eq!(meshes.len(), 1);
+        for (i, primitive) in meshes[0].primitives().enumerate() {
+            let reader = primitive.reader(|_| glb.blob.as_deref());
+            let positions: Vec<_> = reader.read_positions().unwrap().collect();
+            assert_eq!(positions.len(), 6);
+            assert_eq!(positions[0], [-2., -1., 0.]);
+            let normals: Vec<_> = reader.read_normals().unwrap().collect();
+            assert!(normals[0][2] > 0.99);
+            let uv: Vec<_> = reader.read_tex_coords(0).unwrap().into_f32().collect();
+            assert_eq!(uv[2], [0.5, 0.0]);
+            let colors: Vec<_> = reader.read_colors(0).unwrap().into_rgba_u8().collect();
+            assert_eq!(colors[0], [230, 65, 45, 255]);
+            let indices: Vec<_> = reader.read_indices().unwrap().into_u32().collect();
+            let first = (i * 3) as u32;
+            assert_eq!(indices, [first, first + 1, first + 2]);
+        }
+    }
+    let rig = assets.iter().find(|a| a.name == "Skeleton.mesh").unwrap();
+    assert_eq!(rig.group, Group::Unknown);
+    let invalid = assets.iter().find(|a| a.name == "BadSubgrid.mesh").unwrap();
+    assert!(model::mesh_glb(invalid).is_err());
+    let target = jobs::output_dir(temp.path())?;
+    let summary = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![bundled.clone(), invalid.clone()],
+            format: media::Format::Auto,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(summary.progress.done, 2);
+    let glb_name = format!("{}-0000000000445566.glb", &bundled.id[..20]);
+    assert_eq!(
+        gltf::Gltf::open(target.join("Models").join(glb_name))?
+            .meshes()
+            .len(),
+        1
+    );
+    let original = format!("{}-BadSubgrid.mesh", &invalid.id[..20]);
+    assert_eq!(
+        fs::read(target.join("Models").join(original))?,
+        invalid_bytes
+    );
+    Ok(())
+}

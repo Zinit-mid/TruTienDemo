@@ -400,7 +400,7 @@ enum ExportData {
 }
 
 fn output_format(asset: &Asset, requested: Format) -> Format {
-    let mesh = crate::model::is_unity_mesh(asset);
+    let mesh = crate::model::is_convertible_mesh(asset);
     let image = media::is_previewable_image(asset);
     match requested {
         Format::Auto if mesh => Format::Glb,
@@ -414,7 +414,7 @@ fn output_format(asset: &Asset, requested: Format) -> Format {
 fn export_data(asset: &Asset, format: Format) -> Result<ExportData> {
     match format {
         Format::Original => Ok(ExportData::Original),
-        Format::Glb => Ok(ExportData::Mesh(crate::model::unity_mesh_glb(asset)?)),
+        Format::Glb => Ok(ExportData::Mesh(crate::model::mesh_glb(asset)?)),
         _ => Ok(ExportData::Image(media::decode(asset)?)),
     }
 }

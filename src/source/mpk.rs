@@ -316,6 +316,7 @@ fn scan_pack(
         let extension = match ext {
             "" => "bin".to_owned(),
             "MESSIAH TEXTURE" => "texture".to_owned(),
+            "MESSIAH MESH" => "mesh".to_owned(),
             _ => ext.to_ascii_lowercase(),
         };
         let name = format!("{:016x}.{extension}", entry.id);

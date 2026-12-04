@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.12
+
+- Xem và xuất GLB cho mesh tĩnh Messiah subtype 8 có một khối hình học tương thích. Giữ chỉ mục, subgrid, pháp tuyến, màu đỉnh và UV khi có.
+- Thêm mesh tĩnh hai subgrid vào gói MPK mẫu. Bố cục không xác minh được vẫn có thể xuất nguyên bản.
+
 ## 0.18.11
 
 - Giải nén mục ZSTD không mã hóa trong MPK, kể cả khi nội dung bên trong là texture Messiah có mipmap ZSTD.

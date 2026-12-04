@@ -16,7 +16,9 @@
 
 Ứng dụng dùng phông hệ điều hành khi khả dụng. Biểu tượng được tạo cho dự án. Bản đầu chưa kèm Blender, FFmpeg, AssetRipper, FModel, CUE4Parse hoặc công cụ ngoài. Lựa chọn adapter sau khi có bundle hợp lệ và kiểm tra CLI, giấy phép và dữ liệu cần trao đổi.
 
-## Tài liệu tham khảo MPK và texture Messiah
+## Tài liệu tham khảo MPK và tài nguyên Messiah
+
+- [Ghi chú cấu trúc mesh Messiah của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/blob/main/docs/messiah-mesh.md).
 
 - [Bố cục texture và mã kiểu pixel của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/tree/main/texture/src).
 - [ruzstd 0.8.2](https://crates.io/crates/ruzstd) (MIT) giải nén khung Zstandard và dùng twox-hash 2.1.5 (MIT) để đối chiếu checksum.
