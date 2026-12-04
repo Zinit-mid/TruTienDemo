@@ -2,6 +2,8 @@
 
 - Linux x86_64. Format, Clippy và 40 bài kiểm thử tích hợp đã qua.
 - Mở phần MPK trực tiếp, quét mục ZSTD và xác nhận đọc ảnh đúng RGBA cũng như xuất PNG nguyên byte. Khối sai checksum hoặc thừa byte được lưu dưới dạng .zstd. Các mục tiếp theo vẫn đọc đúng vị trí.
+- Đã dùng CLI zstd để kiểm tra hai lớp nén trong texture mẫu. Giao diện Linux/Xvfb hiển thị đúng pixel đỏ và xanh sau khi mở gói mẫu đã đóng gói.
+- GitHub Actions Windows x64 đã qua format, Clippy, 40 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47235662406).
 - Chưa mở giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
 
 ## Kết quả v0.18.10
