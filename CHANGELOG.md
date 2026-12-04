@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.20
+
+- Nhật ký giữ riêng lần quét MPK gần nhất sau khi xuất hoặc chạy tác vụ khác. Dùng mục Lần quét MPK gần nhất để quay lại mở hoặc xuất từng bộ mà không cần quét lại.
+- Kết quả quét đã lưu giữ nguyên các nút mở và xuất sau khi khởi động lại ứng dụng. Tác vụ gần nhất vẫn hiện kết quả và đường dẫn đầu ra.
+
 ## 0.18.19
 
 - Thêm nút Xuất 3D và ảnh ngay tại từng bộ MPK trong Nhật ký. Chọn thư mục đích một lần để xuất các mô hình và ảnh đã nhận diện của bộ đó.

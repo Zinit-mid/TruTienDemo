@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
+pub const LAST_MPK_SCAN: &str = "last_mpk_scan";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Job {
@@ -175,6 +176,21 @@ pub fn output_dir(parent: &Path) -> Result<PathBuf> {
         .prefix("GameAssets-")
         .tempdir_in(parent)?
         .keep())
+}
+
+pub fn persist_summary(db: &Connection, summary: &Summary) -> Result<()> {
+    let transaction = db.unchecked_transaction()?;
+    if summary.mpk_results.is_empty() {
+        if let Some(previous) = catalog::get_state::<Summary>(&transaction, LAST_RUN)?
+            .filter(|previous| !previous.mpk_results.is_empty())
+        {
+            catalog::set_state(&transaction, LAST_MPK_SCAN, &previous)?;
+        }
+    }
+    catalog::set_state(&transaction, LAST_RUN, summary)?;
+    catalog::remove_state(&transaction, PENDING)?;
+    transaction.commit()?;
+    Ok(())
 }
 
 pub fn execute(

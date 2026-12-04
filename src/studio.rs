@@ -146,6 +146,8 @@ pub struct Studio {
     suspended: Option<Job>,
     progress: Progress,
     summary: Option<Summary>,
+    last_mpk_scan: Option<Summary>,
+    show_mpk_scan: bool,
     message: String,
 }
 
@@ -174,6 +176,7 @@ impl Studio {
         let mut source_folders = BTreeSet::new();
         let mut settings = Settings::default();
         let mut summary = None;
+        let mut last_mpk_scan = None;
         let mut suspended = None;
         if let Some(connection) = &db {
             let loaded = (|| -> anyhow::Result<()> {
@@ -181,6 +184,7 @@ impl Studio {
                 source_folders = catalog::source_folders(connection)?;
                 settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
                 summary = catalog::get_state(connection, jobs::LAST_RUN)?;
+                last_mpk_scan = catalog::get_state(connection, jobs::LAST_MPK_SCAN)?;
                 suspended = catalog::get_state(connection, jobs::PENDING)?;
                 Ok(())
             })();
@@ -227,6 +231,8 @@ impl Studio {
             suspended,
             progress: Progress::default(),
             summary,
+            last_mpk_scan,
+            show_mpk_scan: false,
             message,
         }
     }
@@ -319,10 +325,7 @@ impl Studio {
                     let _ = tx.send(TaskEvent::Progress(progress));
                     context.request_repaint();
                 })?;
-                let transaction = db.unchecked_transaction()?;
-                catalog::set_state(&transaction, jobs::LAST_RUN, &summary)?;
-                catalog::remove_state(&transaction, jobs::PENDING)?;
-                transaction.commit()?;
+                jobs::persist_summary(&db, &summary)?;
                 Ok(summary)
             })();
             let _ = tx.send(TaskEvent::Done(result.map_err(|err| format!("{err:#}"))));
@@ -356,7 +359,16 @@ impl Studio {
         if let Some(result) = finished {
             self.job = None;
             match result {
-                Ok(summary) => self.summary = Some(summary),
+                Ok(summary) => {
+                    let replaced_by_other_job = summary.mpk_results.is_empty();
+                    let previous = self.summary.replace(summary);
+                    if let Some(scan) = previous
+                        .filter(|summary| replaced_by_other_job && !summary.mpk_results.is_empty())
+                    {
+                        self.last_mpk_scan = Some(scan);
+                    }
+                    self.show_mpk_scan = false;
+                }
                 Err(error) => {
                     self.message = error;
                     if let Some(db) = &self.db {
@@ -788,6 +800,7 @@ impl Studio {
                     })
                     .inner;
                 if show_log {
+                    self.show_mpk_scan = false;
                     self.set_view(View::Log);
                 }
             } else {
@@ -1232,7 +1245,23 @@ impl Studio {
                 let mut open = None;
                 let mut export = None;
                 let ready = self.ready();
-                if let Some(summary) = &self.summary {
+                if self.last_mpk_scan.is_some()
+                    && self
+                        .summary
+                        .as_ref()
+                        .is_some_and(|summary| summary.mpk_results.is_empty())
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut self.show_mpk_scan, false, "Tác vụ gần nhất");
+                        ui.selectable_value(&mut self.show_mpk_scan, true, "Lần quét MPK gần nhất");
+                    });
+                }
+                let summary = if self.show_mpk_scan {
+                    &self.last_mpk_scan
+                } else {
+                    &self.summary
+                };
+                if let Some(summary) = summary {
                     ui.label(RichText::new(&summary.title).strong());
                     ui.label(format!(
                         "{} mục · {} cảnh báo · {}",
@@ -1253,7 +1282,7 @@ impl Studio {
                     if summary.log.is_empty() {
                         ui.label("Không có cảnh báo cho tác vụ này.");
                     }
-                    egui::ScrollArea::vertical().show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt(("job-log", self.show_mpk_scan)).show(ui, |ui| {
                         for (index, log) in summary.log.iter().enumerate() {
                             ui.label(log);
                             if let Some(report) = summary.mpk_results.get(&index) {
