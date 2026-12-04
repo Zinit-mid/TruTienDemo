@@ -1,4 +1,4 @@
-pub fn pack(indices_first: bool, indices: [u16; 6]) -> Vec<u8> {
+pub fn pack(indices_first: bool, indices: [u16; 6], subgrid_size: usize) -> Vec<u8> {
     let mut bytes = b".MESSIAH\x08\0\0\0".to_vec();
     bytes.extend(2u16.to_le_bytes()); // Identifier
     bytes.extend(2u16.to_le_bytes()); // Subgrid count
@@ -12,7 +12,7 @@ pub fn pack(indices_first: bool, indices: [u16; 6]) -> Vec<u8> {
         bytes.extend(value.to_le_bytes());
     }
     for start in [0u32, 3] {
-        bytes.extend([0; 16]);
+        bytes.resize(bytes.len() + subgrid_size.saturating_sub(16), 0xa1);
         for value in [start, 3, start, 3] {
             bytes.extend(value.to_le_bytes());
         }
