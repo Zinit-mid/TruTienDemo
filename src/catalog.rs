@@ -1,4 +1,5 @@
-use anyhow::{bail, Result};
+use crate::media::SpriteSetup;
+use anyhow::{bail, ensure, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -306,6 +307,43 @@ pub fn set_state<T: Serialize>(db: &Connection, key: &str, value: &T) -> Result<
 pub fn remove_state(db: &Connection, key: &str) -> Result<()> {
     db.execute("DELETE FROM state WHERE key=?1", [key])?;
     Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+struct SavedSpriteSetup {
+    dimensions: [u32; 2],
+    setup: SpriteSetup,
+}
+
+pub fn save_sprite_setup(
+    db: &Connection,
+    asset_id: &str,
+    dimensions: [u32; 2],
+    setup: SpriteSetup,
+) -> Result<()> {
+    setup.validate(dimensions)?;
+    set_state(
+        db,
+        &format!("sprite_setup:{asset_id}"),
+        &SavedSpriteSetup { dimensions, setup },
+    )
+}
+
+pub fn load_sprite_setup(
+    db: &Connection,
+    asset_id: &str,
+    dimensions: [u32; 2],
+) -> Result<Option<SpriteSetup>> {
+    let Some(saved) = get_state::<SavedSpriteSetup>(db, &format!("sprite_setup:{asset_id}"))?
+    else {
+        return Ok(None);
+    };
+    ensure!(
+        saved.dimensions == dimensions,
+        "Kích thước ảnh đã thay đổi. Hãy chỉnh lại lưới và lưu cấu hình mới."
+    );
+    saved.setup.validate(dimensions)?;
+    Ok(Some(saved.setup))
 }
 
 pub fn backup(db: &Connection, destination: &Path) -> Result<PathBuf> {

@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip},
+    media::{self, Format, GridPadding, NamedSpriteClip, SpriteSetup},
     model,
     source::{self, MpkScanReport},
 };
@@ -112,6 +112,11 @@ enum Preview {
 
 type PreviewEvent = (u64, Result<Option<Loaded>, String>);
 
+enum SpriteSetupAction {
+    Save([u32; 2]),
+    Reload([u32; 2]),
+}
+
 pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
@@ -137,10 +142,8 @@ pub struct Studio {
     camera: Camera,
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
-    grid: Grid,
-    grid_padding: GridPadding,
-    sprite_clip: SpriteClip,
-    sprite_animations: Vec<NamedSpriteClip>,
+    sprite: SpriteSetup,
+    restore_sprite_on_preview: bool,
     sprite_mode: bool,
     frame: u32,
     playback: Option<(Instant, u32)>,
@@ -225,10 +228,8 @@ impl Studio {
                 .and_then(Renderer::new)
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
-            grid: Grid::default(),
-            grid_padding: GridPadding::default(),
-            sprite_clip: SpriteClip::default(),
-            sprite_animations: Vec::new(),
+            sprite: SpriteSetup::default(),
+            restore_sprite_on_preview: false,
             sprite_mode: false,
             frame: 0,
             playback: None,
@@ -407,20 +408,26 @@ impl Studio {
             if serial != self.serial {
                 continue;
             }
+            let restore_sprite = std::mem::take(&mut self.restore_sprite_on_preview);
             self.photo = match result {
                 Ok(Some(Loaded::Picture {
                     size,
                     preview,
                     gpu_downscaled,
-                })) => Preview::Picture(Picture {
-                    size,
-                    texture: ctx.load_texture(
-                        "asset-preview",
-                        preview,
-                        egui::TextureOptions::NEAREST,
-                    ),
-                    gpu_downscaled,
-                }),
+                })) => {
+                    if restore_sprite {
+                        self.load_sprite_setup(size, false);
+                    }
+                    Preview::Picture(Picture {
+                        size,
+                        texture: ctx.load_texture(
+                            "asset-preview",
+                            preview,
+                            egui::TextureOptions::NEAREST,
+                        ),
+                        gpu_downscaled,
+                    })
+                }
                 Ok(Some(Loaded::Model(model))) => Preview::Model(model),
                 Ok(Some(Loaded::Text(text))) => Preview::Text(text),
                 Ok(None) => Preview::None,
@@ -460,10 +467,43 @@ impl Studio {
     fn focus(&mut self, index: usize) {
         if self.focused != Some(index) {
             self.focused = Some(index);
-            self.grid_padding = GridPadding::default();
-            self.sprite_clip = SpriteClip::default();
-            self.sprite_animations.clear();
+            self.sprite = SpriteSetup::default();
+            self.restore_sprite_on_preview = true;
             self.request_preview();
+        }
+    }
+
+    fn save_sprite_setup(&mut self, dimensions: [u32; 2]) {
+        let (Some(db), Some(index)) = (&self.db, self.focused) else {
+            return;
+        };
+        let id = &self.assets[index].id;
+        self.message = match catalog::save_sprite_setup(db, id, dimensions, self.sprite.clone()) {
+            Ok(()) => "Đã lưu cấu hình sprite cho ảnh này.".to_owned(),
+            Err(error) => format!("Không lưu được cấu hình sprite: {error:#}"),
+        };
+    }
+
+    fn load_sprite_setup(&mut self, dimensions: [u32; 2], manual: bool) {
+        let (Some(db), Some(index)) = (&self.db, self.focused) else {
+            return;
+        };
+        let id = &self.assets[index].id;
+        match catalog::load_sprite_setup(db, id, dimensions) {
+            Ok(Some(setup)) => {
+                self.sprite = setup;
+                self.sprite_mode = true;
+                self.frame = 0;
+                self.playback = None;
+                if manual {
+                    self.message = "Đã nạp cấu hình sprite đã lưu.".to_owned();
+                }
+            }
+            Ok(None) if manual => {
+                self.message = "Ảnh này chưa có cấu hình sprite đã lưu.".to_owned();
+            }
+            Ok(None) => {}
+            Err(error) => self.message = format!("Không nạp được cấu hình sprite: {error:#}"),
         }
     }
 
@@ -587,22 +627,22 @@ impl Studio {
             match jobs::output_dir(&parent) {
                 Ok(target) => {
                     let asset = Box::new(self.assets[index].clone());
-                    let grid = self.grid;
+                    let grid = self.sprite.grid;
                     let job = if batch {
                         Job::GodotSpriteBatch {
                             target,
                             asset,
                             grid,
-                            padding: self.grid_padding,
-                            clips: self.sprite_animations.clone(),
+                            padding: self.sprite.padding,
+                            clips: self.sprite.animations.clone(),
                         }
                     } else {
                         Job::Sprites {
                             target,
                             asset,
                             grid,
-                            padding: self.grid_padding,
-                            clip: self.sprite_clip.clone(),
+                            padding: self.sprite.padding,
+                            clip: self.sprite.clip.clone(),
                         }
                     };
                     self.start(job, ctx);
@@ -613,9 +653,10 @@ impl Studio {
     }
 
     fn sprite_batch_controls(&mut self, ui: &mut egui::Ui, valid_grid: bool) -> bool {
-        let name = self.sprite_clip.name.trim();
+        let name = self.sprite.clip.name.trim();
         let distinct = self
-            .sprite_animations
+            .sprite
+            .animations
             .iter()
             .all(|saved| saved.clip.name != name);
         let valid_name = !name.is_empty() && !name.chars().any(char::is_control);
@@ -629,20 +670,20 @@ impl Studio {
             )
             .clicked()
         {
-            let mut clip = self.sprite_clip.clone();
+            let mut clip = self.sprite.clip.clone();
             clip.name = name.to_owned();
-            self.sprite_animations.push(NamedSpriteClip {
+            self.sprite.animations.push(NamedSpriteClip {
                 clip,
-                fps: self.grid.fps,
+                fps: self.sprite.grid.fps,
             });
-            self.sprite_clip.name.clear();
+            self.sprite.clip.name.clear();
         }
-        if self.sprite_animations.is_empty() {
+        if self.sprite.animations.is_empty() {
             return false;
         }
 
         let mut remove = None;
-        for (index, saved) in self.sprite_animations.iter().enumerate() {
+        for (index, saved) in self.sprite.animations.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
                 let range = saved.clip.frames.map_or_else(
                     || "Cả lưới".to_owned(),
@@ -659,10 +700,10 @@ impl Studio {
             });
         }
         if let Some(index) = remove {
-            self.sprite_animations.remove(index);
+            self.sprite.animations.remove(index);
         }
         ui.add_enabled(
-            self.ready() && !self.sprite_animations.is_empty(),
+            self.ready() && !self.sprite.animations.is_empty(),
             egui::Button::new("Xuất bộ chuyển động Godot"),
         )
         .clicked()
@@ -1101,6 +1142,7 @@ impl Studio {
                         ui.add_space(8.0);
                         let mut export_sprite = false;
                         let mut export_sprite_batch = false;
+                        let mut setup_action = None;
                         match &self.photo {
                             Preview::Loading => {
                                 ui.spinner();
@@ -1139,32 +1181,32 @@ impl Studio {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label("Cột");
                                         ui.add_enabled(
-                                            self.sprite_animations.is_empty(),
-                                            egui::DragValue::new(&mut self.grid.columns)
+                                            self.sprite.animations.is_empty(),
+                                            egui::DragValue::new(&mut self.sprite.grid.columns)
                                                 .range(1..=256),
                                         ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("Hàng");
                                         ui.add_enabled(
-                                            self.sprite_animations.is_empty(),
-                                            egui::DragValue::new(&mut self.grid.rows)
+                                            self.sprite.animations.is_empty(),
+                                            egui::DragValue::new(&mut self.sprite.grid.rows)
                                                 .range(1..=256),
                                         ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("FPS");
                                         ui.add(
-                                            egui::DragValue::new(&mut self.grid.fps).range(1..=120),
+                                            egui::DragValue::new(&mut self.sprite.grid.fps).range(1..=120),
                                         );
                                     });
-                                    if sprite_padding_controls(ui, &mut self.grid_padding, !self.sprite_animations.is_empty()) {
+                                    if sprite_padding_controls(ui, &mut self.sprite.padding, !self.sprite.animations.is_empty()) {
                                         self.frame = 0;
                                         self.playback = None;
                                     }
-                                    let range = self.grid.layout(picture.size[0], picture.size[1], self.grid_padding)
+                                    let range = self.sprite.grid.layout(picture.size[0], picture.size[1], self.sprite.padding)
                                         .and_then(|layout| {
                                             let total = layout.frame_count();
-                                            let mut limited = self.sprite_clip.frames.is_some();
+                                            let mut limited = self.sprite.clip.frames.is_some();
                                             let mut changed = ui.checkbox(&mut limited, "Chọn đoạn khung").changed();
                                             if limited {
-                                                let [first, last] = self.sprite_clip.frames.get_or_insert([1, total]);
+                                                let [first, last] = self.sprite.clip.frames.get_or_insert([1, total]);
                                                 ui.horizontal(|ui| {
                                                     ui.label("Từ khung");
                                                     changed |= ui.add(egui::DragValue::new(first).range(1..=total)).changed();
@@ -1172,14 +1214,14 @@ impl Studio {
                                                     changed |= ui.add(egui::DragValue::new(last).range(1..=total)).changed();
                                                 });
                                             } else {
-                                                self.sprite_clip.frames = None;
+                                                self.sprite.clip.frames = None;
                                             }
-                                            changed |= ui.checkbox(&mut self.sprite_clip.play_once, "Phát một lần").changed();
+                                            changed |= ui.checkbox(&mut self.sprite.clip.play_once, "Phát một lần").changed();
                                             if changed {
                                                 self.frame = 0;
                                                 self.playback = None;
                                             }
-                                            Ok((layout, self.sprite_clip.frame_range(total)?))
+                                            Ok((layout, self.sprite.clip.frame_range(total)?))
                                         });
                                     match range {
                                         Ok((layout, range)) => {
@@ -1189,14 +1231,14 @@ impl Studio {
                                             if let Some((started, from)) = self.playback {
                                                 let step = u64::from(from)
                                                     + (started.elapsed().as_secs_f64()
-                                                        * f64::from(self.grid.fps)) as u64;
-                                                if self.sprite_clip.play_once && step >= u64::from(count) {
+                                                        * f64::from(self.sprite.grid.fps)) as u64;
+                                                if self.sprite.clip.play_once && step >= u64::from(count) {
                                                     self.frame = count - 1;
                                                     self.playback = None;
                                                 } else {
                                                     self.frame = (step % u64::from(count)) as u32;
                                                     ctx.request_repaint_after(Duration::from_secs_f64(
-                                                        1.0 / f64::from(self.grid.fps),
+                                                        1.0 / f64::from(self.sprite.grid.fps),
                                                     ));
                                                 }
                                             }
@@ -1213,7 +1255,7 @@ impl Studio {
                                                     self.playback = if playing {
                                                         None
                                                     } else {
-                                                        if self.sprite_clip.play_once && self.frame == count - 1 {
+                                                        if self.sprite.clip.play_once && self.frame == count - 1 {
                                                             self.frame = 0;
                                                         }
                                                         Some((Instant::now(), self.frame))
@@ -1261,10 +1303,24 @@ impl Studio {
                                 }
                                 show_picture(ui, picture, size, area);
                                 if self.sprite_mode {
-                                    ui.add(egui::TextEdit::singleline(&mut self.sprite_clip.name)
+                                    ui.add(egui::TextEdit::singleline(&mut self.sprite.clip.name)
                                         .hint_text("Tên chuyển động")
                                         .char_limit(160));
-                                    ui.checkbox(&mut self.sprite_clip.godot, "Tạo cảnh cho Godot 4");
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.add_enabled(
+                                            self.ready() && valid_grid,
+                                            egui::Button::new("Lưu cấu hình sprite").small(),
+                                        ).clicked() {
+                                            setup_action = Some(SpriteSetupAction::Save(picture.size));
+                                        }
+                                        if ui.add_enabled(
+                                            self.db.is_some(),
+                                            egui::Button::new("Nạp cấu hình đã lưu").small(),
+                                        ).clicked() {
+                                            setup_action = Some(SpriteSetupAction::Reload(picture.size));
+                                        }
+                                    });
+                                    ui.checkbox(&mut self.sprite.clip.godot, "Tạo cảnh cho Godot 4");
                                     export_sprite = ui
                                         .add_enabled(
                                             self.ready() && valid_grid,
@@ -1300,6 +1356,12 @@ impl Studio {
                                                 ui.monospace(catalog::pretty(&model.information));
                                             });
                                     });
+                            }
+                        }
+                        if let Some(action) = setup_action {
+                            match action {
+                                SpriteSetupAction::Save(dimensions) => self.save_sprite_setup(dimensions),
+                                SpriteSetupAction::Reload(dimensions) => self.load_sprite_setup(dimensions, true),
                             }
                         }
                         if export_sprite_batch || export_sprite {

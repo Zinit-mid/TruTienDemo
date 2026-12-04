@@ -420,6 +420,63 @@ fn sprite_padding_excludes_asymmetric_margins_and_gaps_from_all_exports() -> Res
 }
 
 #[test]
+fn sprite_setup_is_saved_per_asset_and_survives_reopening() -> Result<()> {
+    use game_asset_studio::media::{GridPadding, NamedSpriteClip, SpriteClip, SpriteSetup};
+
+    let temp = tempfile::tempdir()?;
+    let db_path = temp.path().join("sprite-presets.sqlite3");
+    let db = catalog::database(&db_path)?;
+    let setup = SpriteSetup {
+        grid: Grid {
+            columns: 2,
+            rows: 2,
+            fps: 16,
+        },
+        padding: GridPadding {
+            left: 1,
+            right: 3,
+            top: 2,
+            bottom: 1,
+            gap_x: 2,
+            gap_y: 2,
+        },
+        clip: SpriteClip {
+            name: "run".into(),
+            frames: Some([2, 3]),
+            godot: true,
+            ..Default::default()
+        },
+        animations: vec![NamedSpriteClip {
+            clip: SpriteClip {
+                name: "attack".into(),
+                frames: Some([3, 4]),
+                play_once: true,
+                ..Default::default()
+            },
+            fps: 12,
+        }],
+    };
+    catalog::save_sprite_setup(&db, "sprite-a", [12, 13], setup.clone())?;
+    catalog::save_sprite_setup(&db, "sprite-b", [8, 8], SpriteSetup::default())?;
+    assert!(catalog::load_sprite_setup(&db, "sprite-not-saved", [12, 13])?.is_none());
+    assert!(catalog::load_sprite_setup(&db, "sprite-a", [12, 14]).is_err());
+
+    let mut invalid = setup.clone();
+    invalid.animations[0].clip.frames = Some([3, 6]);
+    assert!(catalog::save_sprite_setup(&db, "sprite-a", [12, 13], invalid).is_err());
+    drop(db);
+
+    let reopened = catalog::database(&db_path)?;
+    let saved = catalog::load_sprite_setup(&reopened, "sprite-a", [12, 13])?.unwrap();
+    assert_eq!(serde_json::to_value(saved)?, serde_json::to_value(setup)?);
+    let other = catalog::load_sprite_setup(&reopened, "sprite-b", [8, 8])?.unwrap();
+    assert!(other.animations.is_empty());
+    assert!(!other.clip.godot);
+    assert_eq!(other.padding, GridPadding::default());
+    Ok(())
+}
+
+#[test]
 fn batch_continues_after_missing_file_and_refuses_overwrite() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let a = temp.path().join("a.txt");

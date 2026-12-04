@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.23
+# Kiểm thử v0.18.24
+
+- Windows x64 đã qua format, Clippy và 50 bài kiểm thử tích hợp. Kiểm tra lưu riêng cấu hình cho hai ảnh, đóng/mở lại SQLite, phát hiện kích thước nguồn thay đổi và từ chối đoạn khung lỗi mà vẫn giữ cấu hình đã lưu.
+- Kiểm tra bổ sung với Studio và egui mô phỏng trên Windows. Chọn ảnh, chờ xem trước tải xong, xác nhận tự nạp lưới và danh sách động tác, thay FPS rồi nạp lại thủ công. Kiểm tra lưu thiết lập mới và đọc lại sau khi mở thư viện. Chưa thử bằng thao tác chuột trên cửa sổ ứng dụng.
+- GitHub Actions Windows đã qua format, Clippy, 50 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47327168058).
+
+## Kết quả v0.18.23
 
 - Windows x64 đã qua format, Clippy và 49 bài kiểm thử tích hợp. Kiểm tra viền bất đối xứng, khoảng đệm cả hai trục, kích thước sai, độ trong suốt, tọa độ nguồn và Job từ bản cũ dùng mặc định bằng 0. Cả xuất một clip và xuất bộ Godot đều bỏ đúng viền và khoảng đệm.
 - Godot 4.7.2 headless trên Windows mở cảnh từ bộ cắt có viền. Hai khung trích từ hai hàng đúng kích thước 3 × 4, màu và alpha. Gốc sprite ở giữa mép dưới. Chưa thử thao tác qua giao diện Game Asset Studio.

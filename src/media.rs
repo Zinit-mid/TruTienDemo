@@ -204,6 +204,28 @@ pub struct NamedSpriteClip {
     pub fps: u32,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SpriteSetup {
+    pub grid: Grid,
+    pub padding: GridPadding,
+    pub clip: SpriteClip,
+    pub animations: Vec<NamedSpriteClip>,
+}
+
+impl SpriteSetup {
+    pub(crate) fn validate(&self, [width, height]: [u32; 2]) -> Result<()> {
+        let count = self.grid.layout(width, height, self.padding)?.frame_count();
+        self.clip.frame_range(count)?;
+        for saved in &self.animations {
+            saved
+                .clip
+                .frame_range(count)
+                .with_context(|| format!("Đoạn khung của chuyển động {}", saved.clip.name))?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub x: u32,
