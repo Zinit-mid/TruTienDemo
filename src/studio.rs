@@ -528,8 +528,11 @@ impl Studio {
     }
 
     fn begin_export(&mut self, ctx: &egui::Context) {
-        let assets = self.highlighted();
-        if assets.is_empty() {
+        self.choose_export_folder(self.highlighted(), self.settings.format, ctx);
+    }
+
+    fn choose_export_folder(&mut self, assets: Vec<Asset>, format: Format, ctx: &egui::Context) {
+        if assets.is_empty() || !self.ready() {
             return;
         }
         if let Some(parent) = rfd::FileDialog::new()
@@ -541,7 +544,7 @@ impl Studio {
                     Job::Export {
                         target,
                         assets,
-                        format: self.settings.format,
+                        format,
                     },
                     ctx,
                 ),
@@ -1227,6 +1230,8 @@ impl Studio {
         match self.view {
             View::Log => {
                 let mut open = None;
+                let mut export = None;
+                let ready = self.ready();
                 if let Some(summary) = &self.summary {
                     ui.label(RichText::new(&summary.title).strong());
                     ui.label(format!(
@@ -1263,6 +1268,14 @@ impl Studio {
                                     {
                                         open = Some((report.clone(), Group::Image));
                                     }
+                                    if (report.models > 0 || report.images > 0)
+                                        && ui
+                                            .add_enabled(ready, egui::Button::new("Xuất 3D và ảnh").small())
+                                            .on_hover_text("Xuất mô hình và ảnh thuộc bộ này. Dùng GLB hoặc PNG khi hỗ trợ, giữ định dạng gốc khi cần.")
+                                            .clicked()
+                                    {
+                                        export = Some(report.visual_assets(&self.assets).cloned().collect());
+                                    }
                                 });
                             }
                             ui.separator();
@@ -1276,6 +1289,9 @@ impl Studio {
                     self.set_mpk_filter(Some(report));
                     self.filter.clear();
                     self.set_view(View::Group(group));
+                }
+                if let Some(assets) = export {
+                    self.choose_export_folder(assets, Format::Auto, ctx);
                 }
             }
             View::Settings => {

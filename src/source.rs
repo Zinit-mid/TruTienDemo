@@ -273,6 +273,12 @@ impl MpkScanReport {
     pub fn contains(&self, asset: &Asset) -> bool {
         matches!(&asset.origin, Origin::Mpk(entry) if self.archives.contains(&entry.archive))
     }
+
+    pub fn visual_assets<'a>(&'a self, assets: &'a [Asset]) -> impl Iterator<Item = &'a Asset> {
+        assets.iter().filter(|asset| {
+            matches!(asset.group, Group::Model | Group::Image) && self.contains(asset)
+        })
+    }
 }
 
 impl std::fmt::Display for MpkScanReport {

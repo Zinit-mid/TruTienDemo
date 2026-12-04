@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.19
+
+- Thêm nút Xuất 3D và ảnh ngay tại từng bộ MPK trong Nhật ký. Chọn thư mục đích một lần để xuất các mô hình và ảnh đã nhận diện của bộ đó.
+- Dùng chế độ Tự động. Mesh tương thích xuất GLB, ảnh và texture tương thích xuất PNG. Tệp phù hợp dạng gốc được giữ nguyên. Nhật ký và manifest ghi lý do nếu chuyển đổi thất bại.
+
 ## 0.18.18
 
 - Mở mô hình 3D hoặc ảnh và texture ngay từ dòng kết quả MPK trong Nhật ký tác vụ. Bộ lọc chỉ lấy tài nguyên trong các phần MPK thuộc bộ đã chọn, kể cả khi có nhiều bộ cùng thư mục.
