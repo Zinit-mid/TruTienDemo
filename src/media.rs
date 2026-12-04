@@ -212,7 +212,68 @@ pub struct SpriteSetup {
     pub animations: Vec<NamedSpriteClip>,
 }
 
+pub struct SpriteClipEdit {
+    index: usize,
+    previous: NamedSpriteClip,
+}
+
+impl SpriteClipEdit {
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    pub fn cancel(self, setup: &mut SpriteSetup) {
+        setup.clip = self.previous.clip;
+        setup.grid.fps = self.previous.fps;
+    }
+}
+
 impl SpriteSetup {
+    pub fn start_animation_edit(&mut self, index: usize) -> Option<SpriteClipEdit> {
+        let saved = self.animations.get(index)?;
+        let previous = NamedSpriteClip {
+            clip: std::mem::replace(&mut self.clip, saved.clip.clone()),
+            fps: std::mem::replace(&mut self.grid.fps, saved.fps),
+        };
+        Some(SpriteClipEdit { index, previous })
+    }
+
+    pub fn checked_animation_name(&self, editing: Option<&SpriteClipEdit>) -> Result<&str> {
+        let name = self.clip.name.trim();
+        ensure!(
+            !name.is_empty() && !name.chars().any(char::is_control),
+            "Nhập tên chuyển động hợp lệ"
+        );
+        ensure!(
+            !self.animations.iter().enumerate().any(|(index, saved)| {
+                editing.is_none_or(|edit| edit.index != index) && saved.clip.name.trim() == name
+            }),
+            "Tên chuyển động đã có trong bộ"
+        );
+        Ok(name)
+    }
+
+    pub fn save_animation(&mut self, editing: Option<&SpriteClipEdit>) -> Result<()> {
+        let name = self.checked_animation_name(editing)?.to_owned();
+        let mut clip = self.clip.clone();
+        clip.name = name;
+        let saved = NamedSpriteClip {
+            clip,
+            fps: self.grid.fps,
+        };
+        if let Some(edit) = editing {
+            let previous = self
+                .animations
+                .get_mut(edit.index)
+                .context("Không tìm thấy chuyển động cần sửa")?;
+            *previous = saved;
+        } else {
+            self.animations.push(saved);
+            self.clip.name.clear();
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self, [width, height]: [u32; 2]) -> Result<()> {
         let count = self.grid.layout(width, height, self.padding)?.frame_count();
         self.clip.frame_range(count)?;

@@ -526,6 +526,66 @@ fn sprite_grid_hit_testing_excludes_margins_gaps_and_outer_edges() -> Result<()>
 }
 
 #[test]
+fn editing_sprite_animation_preserves_order_and_can_restore_the_draft() -> Result<()> {
+    use game_asset_studio::media::SpriteSetup;
+
+    let mut setup = SpriteSetup::default();
+    for (name, frames, fps) in [
+        ("idle", [1, 2], 8),
+        ("run", [3, 6], 12),
+        ("attack", [7, 10], 16),
+    ] {
+        setup.clip.name = name.into();
+        setup.clip.frames = Some(frames);
+        setup.grid.fps = fps;
+        setup.save_animation(None)?;
+    }
+
+    setup.clip.name = "draft".into();
+    setup.clip.frames = Some([2, 5]);
+    setup.grid.fps = 10;
+    assert!(setup.start_animation_edit(3).is_none());
+    let draft = serde_json::to_value(&setup)?;
+
+    let edit = setup.start_animation_edit(1).expect("run is in the set");
+    assert_eq!(setup.clip.name, "run");
+    assert_eq!(setup.clip.frames, Some([3, 6]));
+    assert_eq!(setup.grid.fps, 12);
+    setup.clip.name = "temporary".into();
+    setup.grid.fps = 20;
+    edit.cancel(&mut setup);
+    assert_eq!(serde_json::to_value(&setup)?, draft);
+
+    let edit = setup.start_animation_edit(1).expect("run is in the set");
+    assert_eq!(setup.checked_animation_name(Some(&edit))?, "run");
+    setup.clip.name = " idle ".into();
+    assert!(setup.save_animation(Some(&edit)).is_err());
+    assert_eq!(
+        serde_json::to_value(&setup.animations)?,
+        draft["animations"]
+    );
+
+    setup.clip.name = " chạy ".into();
+    setup.clip.frames = Some([4, 6]);
+    setup.clip.play_once = true;
+    setup.grid.fps = 18;
+    setup.save_animation(Some(&edit))?;
+    assert_eq!(setup.animations.len(), 3);
+    let saved = &setup.animations[1];
+    assert_eq!(saved.clip.name, "chạy");
+    assert_eq!(saved.clip.frames, Some([4, 6]));
+    assert!(saved.clip.play_once);
+    assert_eq!(saved.fps, 18);
+    for index in [0, 2] {
+        assert_eq!(
+            serde_json::to_value(&setup.animations[index])?,
+            draft["animations"][index]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn batch_continues_after_missing_file_and_refuses_overwrite() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let a = temp.path().join("a.txt");
