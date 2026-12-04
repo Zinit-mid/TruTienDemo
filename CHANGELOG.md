@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.22
+
+- Gom nhiều chuyển động từ cùng một sprite sheet vào một cảnh Godot 4. Mỗi động tác có tên, đoạn khung, FPS và chế độ lặp riêng.
+- Các động tác dùng chung khung sẽ tham chiếu cùng một PNG. Manifest của bộ chuyển động dùng schema 2.
+
 ## 0.18.21
 
 - Tách một đoạn khung từ lưới sprite, đặt tên chuyển động, xem trước phát một lần hoặc lặp và xuất PNG trong suốt kèm JSON.
