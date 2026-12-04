@@ -2,7 +2,9 @@
 
 - Linux x86_64 đã qua format, Clippy và 44 bài kiểm thử tích hợp, gồm toàn bộ hồi quy Unity và MPK.
 - Mesh tĩnh Messiah bọc ZZZ4 trong mẫu có luồng T4H_B4H. Fixture xác nhận bộ đệm trước hoặc sau chỉ mục, vector tiếp tuyến đơn vị và vuông góc pháp tuyến, hai dấu binormal và giữ nguyên hình học khi luồng tiếp tuyến lỗi.
-- Chưa thử trên bản cài Where Winds Meet thực tế.
+- Godot 4.7.2 nhập GLB xuất từ gói mẫu và đọc đúng hai dấu tiếp tuyến +1 và −1. Vector tiếp tuyến đơn vị và vuông góc với pháp tuyến.
+- Biên dịch chéo và kiểm tra gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 44 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47282655054).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
 
 ## Kết quả v0.18.14
 
