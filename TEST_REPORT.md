@@ -3,6 +3,8 @@
 - Linux x86_64. Format, Clippy và 41 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận mesh tĩnh có hai subgrid đọc được từ MPK bọc ZZZ4 và tệp rời với chỉ mục trước hoặc sau đỉnh. GLB giữ vị trí, chỉ mục, màu đỉnh, pháp tuyến và UV đã kiểm tra.
 - Mesh sai chỉ mục không dựng GLB. Xuất Tự động giữ đúng byte gốc. Đối tượng xương Messiah subtype 1 không bị nhận nhầm thành mesh.
+- Godot 4.7.2 mở GLB xuất từ gói MPK mẫu. Cả hai bề mặt có hình học, màu đỉnh, pháp tuyến và UV.
+- Đã biên dịch chéo Windows PE32+ x64 và kiểm tra gói ZIP portable.
 - Chưa chạy giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
 
 ## Kết quả v0.18.11
