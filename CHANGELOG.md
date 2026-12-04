@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.16
+
+- Quét thư mục cài game ghép mỗi gói MPK với đúng chỉ mục MPKINFO theo tên khớp dài nhất, kể cả khi nhiều bộ trùng tiền tố. Mở MPK hoặc MPKINFO trực tiếp dùng cùng quy tắc.
+- Nhật ký báo tên gói MPK thiếu chỉ mục ngay khi quét thư mục cha. Các bộ có chỉ mục vẫn được quét tiếp.
+
 ## 0.18.15
 
 - Xuất thuộc tính TANGENT của mesh tĩnh Messiah từ luồng T4H_B4H. Chuẩn hóa tiếp tuyến và tính dấu theo binormal.

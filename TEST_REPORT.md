@@ -1,4 +1,13 @@
-# Kiểm thử v0.18.15
+# Kiểm thử v0.18.16
+
+- Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp.
+- Quét từ thư mục cha chứa game mẫu tìm đúng hai gói MPK trong thư mục Data, gồm một tên khớp hoàn toàn và một tên khớp theo tiền tố dài nhất. Gói thiếu chỉ mục và chỉ mục tham chiếu phần không có đều có cảnh báo. Mở riêng chỉ mục và phần MPK dùng cùng cách ghép.
+- Xuất GLB từ mesh MPK được tìm thấy trong lượt quét thư mục. GLB đọc lại được với hai subgrid.
+- Mở ứng dụng trên Linux với một thư mục cha chứa bộ Messiah trong ZIP portable. App lập chỉ mục đúng mesh trong gói mẫu và lưu cảnh báo cho gói MPK thiếu chỉ mục.
+- Đã biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47290240152).
+- Chưa thử giao diện trực tiếp trên Windows hoặc với bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.15
 
 - Linux x86_64 đã qua format, Clippy và 44 bài kiểm thử tích hợp, gồm toàn bộ hồi quy Unity và MPK.
 - Mesh tĩnh Messiah bọc ZZZ4 trong mẫu có luồng T4H_B4H. Fixture xác nhận bộ đệm trước hoặc sau chỉ mục, vector tiếp tuyến đơn vị và vuông góc pháp tuyến, hai dấu binormal và giữ nguyên hình học khi luồng tiếp tuyến lỗi.
