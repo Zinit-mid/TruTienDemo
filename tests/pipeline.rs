@@ -89,6 +89,7 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
             target: target.clone(),
             asset: Box::new(asset.clone()),
             grid,
+            clip: Default::default(),
         },
         &Control::default(),
         |_| {},
@@ -124,6 +125,83 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
         *image::open(converted)?.into_rgba8().get_pixel(0, 0),
         Rgba([255, 0, 0, 128])
     );
+    Ok(())
+}
+
+#[test]
+fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
+    use game_asset_studio::media::SpriteClip;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet.png");
+    let sheet = RgbaImage::from_fn(6, 4, |x, y| Rgba([x as u8 / 2, y as u8 / 2, 42, 127]));
+    sheet.save(&path)?;
+    let db = catalog::database(&temp.path().join("sprite.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let target = jobs::output_dir(temp.path())?;
+    let request = Job::Sprites {
+        target: target.clone(),
+        asset: Box::new(assets.pop().unwrap()),
+        grid: Grid {
+            columns: 3,
+            rows: 2,
+            fps: 8,
+        },
+        clip: SpriteClip {
+            name: "Chém \"mạnh\"".to_owned(),
+            frames: Some([3, 4]),
+            play_once: true,
+            godot: true,
+        },
+    };
+    let mut old_job = serde_json::to_value(&request)?;
+    old_job["Sprites"].as_object_mut().unwrap().remove("clip");
+    let Job::Sprites { clip, .. } = serde_json::from_value(old_job)? else {
+        unreachable!()
+    };
+    assert_eq!(clip.frame_range(6)?, 0..6);
+    assert!(!clip.godot);
+    for frames in [Some([0, 1]), Some([3, 2]), Some([5, 7])] {
+        assert!(SpriteClip {
+            frames,
+            ..SpriteClip::default()
+        }
+        .frame_range(6)
+        .is_err());
+    }
+
+    for _ in 0..2 {
+        let summary = jobs::execute(&db, &request, &Control::default(), |_| {})?;
+        assert_eq!(summary.progress.done, 2);
+    }
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["clip"], json!("Chém \"mạnh\""));
+    assert_eq!(manifest["loop"], json!(false));
+    assert_eq!(manifest["frames"].as_array().unwrap().len(), 2);
+    assert_eq!(manifest["frames"][0]["source_rect"], json!([4, 0, 2, 2]));
+    assert_eq!(manifest["frames"][1]["source_rect"], json!([0, 2, 2, 2]));
+    assert_eq!(manifest["frames"][0]["source_index"], 2);
+    assert_eq!(manifest["frames"][1]["time_seconds"], 0.125);
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00000.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([2, 0, 42, 127])
+    );
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00001.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([0, 1, 42, 127])
+    );
+    let tres =
+        fs::read_to_string(target.join(manifest["godot"]["sprite_frames"].as_str().unwrap()))?;
+    assert!(tres.contains("Animations/frame-00001.png"));
+    assert!(!tres.contains("Animations/frame-00002.png"));
+    assert!(tres.contains("\"loop\": false"));
+    assert!(tres.contains("\"speed\": 8.0"));
+    let scene = fs::read_to_string(target.join(manifest["godot"]["scene"].as_str().unwrap()))?;
+    assert!(scene.contains("path=\"SpriteFrames.tres\""));
+    assert!(scene.contains("offset = Vector2(0, -1)"));
     Ok(())
 }
 

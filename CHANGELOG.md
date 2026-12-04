@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.21
+
+- Tách một đoạn khung từ lưới sprite, đặt tên chuyển động, xem trước phát một lần hoặc lặp và xuất PNG trong suốt kèm JSON.
+- Tùy chọn xuất SpriteFrames và cảnh AnimatedSprite2D cho Godot 4. Cảnh giữ tên clip, FPS, chế độ lặp và gốc ở giữa mép dưới.
+
 ## 0.18.20
 
 - Nhật ký giữ riêng lần quét MPK gần nhất sau khi xuất hoặc chạy tác vụ khác. Dùng mục Lần quét MPK gần nhất để quay lại mở hoặc xuất từng bộ mà không cần quét lại.

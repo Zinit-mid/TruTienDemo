@@ -10,10 +10,17 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 1. Bấm **+ Thư mục** rồi chọn thư mục cài game. Bấm **+ Tệp / Gói** để chọn trực tiếp tài nguyên. Bạn cũng có thể kéo tệp và thư mục vào cửa sổ.
 2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
-3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
+3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS, rồi xem trước hoặc xuất từng đoạn chuyển động theo hướng dẫn bên dưới.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
    Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
+
+### Xuất chuyển động 2D từ sprite sheet
+
+1. Mở ảnh lưới đều và bật **Xem chuyển động theo lưới sprite**. Nhập số hàng, số cột và FPS.
+2. Bật **Chọn đoạn khung** và nhập khoảng khung cần dùng. App đếm từ 1, từ trái sang phải rồi xuống hàng. Ví dụ, sheet 2 hàng × 4 cột có thể xuất khung 1–4 thành `idle` và khung 5–8 thành `run` trong hai lượt. Nhập **Tên chuyển động** và bật **Phát một lần** cho đòn đánh hoặc hiệu ứng nếu cần.
+3. Bấm **Tách khung PNG + JSON**. PNG giữ alpha. `manifest.json` lưu tên, FPS, thời gian, pivot ở giữa mép dưới và vùng pixel có nội dung. Khi chọn đoạn khung, trường `source_index` là chỉ số khung gốc bắt đầu từ 0.
+4. Với Godot 4, bật **Tạo cảnh cho Godot 4** trước khi xuất. Chép cả thư mục đầu ra vào dự án rồi kéo `AnimatedSprite2D.tscn` vào cảnh 2D. `SpriteFrames.tres` giữ tham chiếu tương đối đến thư mục `Animations`, tên clip, FPS và chế độ lặp. Node đã đặt gốc ở giữa mép dưới. Có thể gọi `play()` trong game để chạy clip.
 
 ### Tự tìm dữ liệu từ thư mục cài game
 
