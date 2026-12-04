@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, Asset, Group},
-    media::{self, Format, Grid, NamedSpriteClip, SpriteClip},
+    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
@@ -41,12 +41,16 @@ pub enum Job {
         asset: Box<Asset>,
         grid: Grid,
         #[serde(default)]
+        padding: GridPadding,
+        #[serde(default)]
         clip: SpriteClip,
     },
     GodotSpriteBatch {
         target: PathBuf,
         asset: Box<Asset>,
         grid: Grid,
+        #[serde(default)]
+        padding: GridPadding,
         clips: Vec<NamedSpriteClip>,
     },
     Hash {
@@ -235,18 +239,20 @@ pub fn execute(
             target,
             asset,
             grid,
+            padding,
             clip,
         } => (
-            sprites(target, asset, *grid, clip, &mut run),
+            sprites(target, asset, *grid, *padding, clip, &mut run),
             Some(target.clone()),
         ),
         Job::GodotSpriteBatch {
             target,
             asset,
             grid,
+            padding,
             clips,
         } => (
-            godot_sprite_batch(target, asset, *grid, clips, &mut run),
+            godot_sprite_batch(target, asset, *grid, *padding, clips, &mut run),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -605,12 +611,13 @@ fn sprites(
     target: &Path,
     asset: &Asset,
     grid: Grid,
+    padding: GridPadding,
     clip: &SpriteClip,
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<()> {
     run.control.check()?;
     let image = media::decode(asset)?;
-    let grid_frames = grid.frames(image.width(), image.height())?;
+    let grid_frames = grid.frames_with_padding(image.width(), image.height(), padding)?;
     let range = clip.frame_range(grid_frames.len() as u32)?;
     let frames = &grid_frames[range.start as usize..range.end as usize];
     let name = match clip.name.trim() {
@@ -639,6 +646,9 @@ fn sprites(
     let mut value = json!({"schema_version": 1, "source": asset.origin.display(),
         "asset_id": asset.id, "clip": name, "fps": grid.fps, "frames": manifest,
         "columns": grid.columns, "rows": grid.rows, "order": "row-major"});
+    if padding != GridPadding::default() {
+        value["padding"] = json!(padding);
+    }
     if clip.frames.is_some() || clip.godot || clip.play_once || !clip.name.trim().is_empty() {
         value["loop"] = json!(!clip.play_once);
     }
@@ -661,13 +671,14 @@ fn godot_sprite_batch(
     target: &Path,
     asset: &Asset,
     grid: Grid,
+    padding: GridPadding,
     clips: &[NamedSpriteClip],
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<()> {
     run.control.check()?;
     ensure!(!clips.is_empty(), "Cần ít nhất một chuyển động");
     let image = media::decode(asset)?;
-    let frames = grid.frames(image.width(), image.height())?;
+    let frames = grid.frames_with_padding(image.width(), image.height(), padding)?;
     let mut names = BTreeSet::new();
     let mut animations = Vec::with_capacity(clips.len());
     for named in clips {
@@ -713,12 +724,15 @@ fn godot_sprite_batch(
             })
         })
         .collect();
-    let manifest = json!({
+    let mut manifest = json!({
         "schema_version": 2, "source": asset.origin.display(), "asset_id": asset.id,
         "rows": grid.rows, "columns": grid.columns, "order": "row-major",
         "frames": exported, "clips": clips,
         "godot": {"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE},
     });
+    if padding != GridPadding::default() {
+        manifest["padding"] = json!(padding);
+    }
     write_json(&target.join("manifest.json"), &manifest, run.control)
 }
 

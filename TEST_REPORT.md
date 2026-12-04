@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.22
+# Kiểm thử v0.18.23
+
+- Windows x64 đã qua format, Clippy và 49 bài kiểm thử tích hợp. Kiểm tra viền bất đối xứng, khoảng đệm cả hai trục, kích thước sai, độ trong suốt, tọa độ nguồn và Job từ bản cũ dùng mặc định bằng 0. Cả xuất một clip và xuất bộ Godot đều bỏ đúng viền và khoảng đệm.
+- Godot 4.7.2 headless trên Windows mở cảnh từ bộ cắt có viền. Hai khung trích từ hai hàng đúng kích thước 3 × 4, màu và alpha. Gốc sprite ở giữa mép dưới. Chưa thử thao tác qua giao diện Game Asset Studio.
+- GitHub Actions Windows đã qua format, Clippy, 49 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47325136609).
+
+## Kết quả v0.18.22
 
 - Windows x64 đã qua format, Clippy và 48 bài kiểm thử. Ca hồi quy kiểm tra hai chuyển động dùng chung khung, thứ tự khung, alpha, FPS, chế độ lặp, tên trùng và chạy lại với cùng thư mục đích. Đặt thư mục tạm của bộ kiểm thử trong workspace để môi trường cục bộ cho phép đổi tên tệp nguyên tử.
 - Godot 4.7.2 headless trên Windows mở cảnh do tác vụ xuất tạo, chuyển từ idle sang attack, kiểm tra FPS, vòng lặp, gốc sprite, alpha và hai clip dùng cùng texture. Chưa kiểm tra thao tác giao diện Game Asset Studio trên Windows.

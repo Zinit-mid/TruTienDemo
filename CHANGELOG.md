@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.23
+
+- Cắt sprite sheet có viền ngoài bất đối xứng và khoảng đệm giữa các ô. Xem trước, PNG và cảnh Godot dùng cùng tọa độ cắt theo ảnh nguồn.
+- Manifest ghi cấu hình viền và khoảng cách khi được dùng. Tác vụ tạo từ các phiên bản cũ mặc định dùng lưới không có viền hay khoảng đệm.
+
 ## 0.18.22
 
 - Gom nhiều chuyển động từ cùng một sprite sheet vào một cảnh Godot 4. Mỗi động tác có tên, đoạn khung, FPS và chế độ lặp riêng.

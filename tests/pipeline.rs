@@ -89,6 +89,7 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
             target: target.clone(),
             asset: Box::new(asset.clone()),
             grid,
+            padding: Default::default(),
             clip: Default::default(),
         },
         &Control::default(),
@@ -146,6 +147,7 @@ fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
             rows: 2,
             fps: 8,
         },
+        padding: Default::default(),
         clip: SpriteClip {
             name: "Chém \"mạnh\"".to_owned(),
             frames: Some([3, 4]),
@@ -154,12 +156,15 @@ fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
         },
     };
     let mut old_job = serde_json::to_value(&request)?;
-    old_job["Sprites"].as_object_mut().unwrap().remove("clip");
-    let Job::Sprites { clip, .. } = serde_json::from_value(old_job)? else {
+    let old_fields = old_job["Sprites"].as_object_mut().unwrap();
+    old_fields.remove("clip");
+    old_fields.remove("padding");
+    let Job::Sprites { clip, padding, .. } = serde_json::from_value(old_job)? else {
         unreachable!()
     };
     assert_eq!(clip.frame_range(6)?, 0..6);
     assert!(!clip.godot);
+    assert_eq!(padding, Default::default());
     for frames in [Some([0, 1]), Some([3, 2]), Some([5, 7])] {
         assert!(SpriteClip {
             frames,
@@ -243,6 +248,7 @@ fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Res
         target: target.clone(),
         asset: asset.clone(),
         grid,
+        padding: Default::default(),
         clips: clips.clone(),
     };
     for _ in 0..2 {
@@ -282,10 +288,134 @@ fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Res
         target: invalid_target.clone(),
         asset,
         grid,
+        padding: Default::default(),
         clips: duplicates,
     };
     assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
     assert!(!invalid_target.join("Animations").exists());
+    Ok(())
+}
+
+#[test]
+fn sprite_padding_excludes_asymmetric_margins_and_gaps_from_all_exports() -> Result<()> {
+    use game_asset_studio::media::{Frame, GridPadding, NamedSpriteClip, SpriteClip};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet-with-gaps.png");
+    let grid = Grid {
+        columns: 2,
+        rows: 2,
+        fps: 8,
+    };
+    let padding = GridPadding {
+        left: 1,
+        right: 3,
+        top: 2,
+        bottom: 1,
+        gap_x: 2,
+        gap_y: 2,
+    };
+    let layout = grid.layout(12, 13, padding)?;
+    assert_eq!(layout.frame_count(), 4);
+    assert_eq!(
+        layout.frame(0),
+        Some(Frame {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4
+        })
+    );
+    assert_eq!(
+        layout.frame(3),
+        Some(Frame {
+            x: 6,
+            y: 8,
+            width: 3,
+            height: 4
+        })
+    );
+    assert_eq!(layout.frame(4), None);
+    assert!(grid.layout(11, 13, padding).is_err());
+    assert!(grid.layout(5, 13, padding).is_err());
+    assert!(grid
+        .layout(
+            12,
+            13,
+            GridPadding {
+                top: u32::MAX,
+                ..padding
+            }
+        )
+        .is_err());
+
+    let mut sheet = RgbaImage::from_pixel(12, 13, Rgba([255, 0, 255, 255]));
+    for (index, (x, y)) in [(1, 2), (6, 2), (1, 8), (6, 8)].into_iter().enumerate() {
+        for dy in 0..4 {
+            for dx in 0..3 {
+                sheet.put_pixel(
+                    x + dx,
+                    y + dy,
+                    Rgba([index as u8 + 1, dx as u8, dy as u8, 127]),
+                );
+            }
+        }
+    }
+    sheet.save(&path)?;
+    let db = catalog::database(&temp.path().join("padded.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let clip = SpriteClip {
+        name: "attack".into(),
+        frames: Some([2, 3]),
+        ..Default::default()
+    };
+    let task = Job::Sprites {
+        target: target.clone(),
+        asset: asset.clone(),
+        grid,
+        padding,
+        clip: clip.clone(),
+    };
+    let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 2);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["padding"], json!(padding));
+    assert_eq!(manifest["frames"][0]["source_rect"], json!([6, 2, 3, 4]));
+    assert_eq!(manifest["frames"][1]["source_rect"], json!([1, 8, 3, 4]));
+    let output = image::open(target.join("Animations/frame-00001.png"))?.to_rgba8();
+    assert_eq!(output.dimensions(), (3, 4));
+    assert_eq!(*output.get_pixel(2, 3), Rgba([3, 2, 3, 127]));
+
+    let batch_root = jobs::output_dir(temp.path())?;
+    let batch = Job::GodotSpriteBatch {
+        target: batch_root.clone(),
+        asset,
+        grid,
+        padding,
+        clips: vec![
+            NamedSpriteClip { clip, fps: 8 },
+            NamedSpriteClip {
+                clip: SpriteClip {
+                    name: "run".into(),
+                    frames: Some([3, 4]),
+                    ..Default::default()
+                },
+                fps: 10,
+            },
+        ],
+    };
+    let summary = jobs::execute(&db, &batch, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 3);
+    let manifest = read_json(&batch_root.join("manifest.json"))?;
+    assert_eq!(manifest["padding"], json!(padding));
+    assert_eq!(manifest["frames"][2]["source_rect"], json!([6, 8, 3, 4]));
+    assert_eq!(
+        *image::open(batch_root.join("Animations/frame-00003.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([4, 0, 0, 127])
+    );
     Ok(())
 }
 
