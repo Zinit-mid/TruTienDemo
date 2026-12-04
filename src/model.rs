@@ -22,6 +22,18 @@ mod unity_mesh;
 pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
 pub use motion::{Clip, Pose, Surface, SurfaceVertex};
 
+fn half_to_f32(bits: u16) -> f32 {
+    let value = u32::from(bits);
+    let sign = (value & 0x8000) << 16;
+    let fraction = value & 1023;
+    let exponent = (value >> 10) & 31;
+    match exponent {
+        0 => f32::from_bits(sign | (fraction as f32 * 2.0_f32.powi(-24)).to_bits()),
+        31 => f32::from_bits(sign | 0x7f80_0000 | (fraction << 13)),
+        _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
+    }
+}
+
 pub struct Model {
     pub information: Value,
     pub lines: Vec<[[f32; 3]; 2]>,

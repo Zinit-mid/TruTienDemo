@@ -1,4 +1,4 @@
-use super::{half, Channel, MeshGlb, Reader, Stream};
+use super::{half_to_f32, Channel, MeshGlb, Reader, Stream};
 use crate::{catalog::Asset, source};
 use anyhow::{bail, ensure, Result};
 use glam::{Mat4, Vec3};
@@ -119,7 +119,7 @@ impl Skin {
                 let value = &vertices[weight_at + slot * weight_size..][..weight_size];
                 let weight = match weights.format {
                     0 => f32::from_le_bytes(value.try_into()?),
-                    1 => half(u16::from_le_bytes(value.try_into()?)),
+                    1 => half_to_f32(u16::from_le_bytes(value.try_into()?)),
                     2 => f32::from(value[0]) / 255.0,
                     _ => f32::from(u16::from_le_bytes(value.try_into()?)) / 65535.0,
                 };

@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.14
+# Kiểm thử v0.18.15
+
+- Linux x86_64 đã qua format, Clippy và 44 bài kiểm thử tích hợp, gồm toàn bộ hồi quy Unity và MPK.
+- Mesh tĩnh Messiah bọc ZZZ4 trong mẫu có luồng T4H_B4H. Fixture xác nhận bộ đệm trước hoặc sau chỉ mục, vector tiếp tuyến đơn vị và vuông góc pháp tuyến, hai dấu binormal và giữ nguyên hình học khi luồng tiếp tuyến lỗi.
+- Chưa thử trên bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.14
 
 - Dựa trên bản sửa 0.18.13, commit 7a5b3b2. Linux x86_64 đã qua format, Clippy và 43 bài kiểm thử tích hợp, gồm hồi quy Unity và giải nén ZSTD của bản nền.
 - Mesh tĩnh mẫu dùng bản ghi subgrid 16, 32 và 48 byte đều giữ hai subgrid, vị trí, pháp tuyến, UV và màu đỉnh khi xuất GLB. Bảng lệch căn chỉnh, bản ghi quá giới hạn và chỉ mục sai bị từ chối.

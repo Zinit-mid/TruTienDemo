@@ -3513,7 +3513,7 @@ mod messiah_mesh_fixture;
 fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()> {
     use game_asset_studio::media;
     let temp = tempfile::tempdir()?;
-    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 48);
+    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 48, None);
     let compressed = mpk_fixture::zzz4(&mesh);
     let mpk = temp.path().join("Static.mpk");
     fs::write(&mpk, &compressed)?;
@@ -3524,25 +3524,25 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     let loose = temp.path().join("IndexLast.mesh");
     fs::write(
         &loose,
-        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 32),
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 32, None),
     )?;
     let invalid = temp.path().join("BadSubgrid.mesh");
-    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6], 24);
+    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6], 24, None);
     fs::write(&invalid, &invalid_bytes)?;
     let short = temp.path().join("CompactSubgrid.mesh");
     fs::write(
         &short,
-        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 16),
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 16, None),
     )?;
     let unaligned = temp.path().join("BadTableSize.mesh");
     fs::write(
         &unaligned,
-        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 21),
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 21, None),
     )?;
     let overlong = temp.path().join("UnexpectedExtraData.mesh");
     fs::write(
         &overlong,
-        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 132),
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 132, None),
     )?;
     let rig = temp.path().join("Skeleton.mesh");
     let mut rig_data = mesh.clone();
@@ -3672,5 +3672,57 @@ fn messiah_mpk_streams_large_zstd_entries_and_keeps_truncated_frames() -> Result
         .find(|asset| asset.name == "0000000000000001.zstd")
         .unwrap();
     assert_eq!(game_asset_studio::source::bytes(kept, 1 << 20)?, truncated);
+    Ok(())
+}
+
+#[test]
+fn messiah_mesh_exports_normalized_tangents_and_skips_invalid_frames() -> Result<()> {
+    use messiah_mesh_fixture::{pack, TANGENT_FRAMES};
+    let temp = tempfile::tempdir()?;
+    let mut nonfinite = TANGENT_FRAMES;
+    nonfinite[1][0] = 0x7e00;
+    let mut mixed = TANGENT_FRAMES;
+    mixed[0] = mixed[3];
+    let mut zero_bitangent = TANGENT_FRAMES;
+    zero_bitangent[5][5] = 0;
+    let mut paths = Vec::new();
+    for (i, frames) in [TANGENT_FRAMES, nonfinite, mixed, zero_bitangent]
+        .iter()
+        .enumerate()
+    {
+        let path = temp.path().join(format!("tangent-{i}.mesh"));
+        fs::write(
+            &path,
+            pack(i.is_multiple_of(2), [0, 1, 2, 3, 4, 5], 48, Some(frames)),
+        )?;
+        paths.push(path);
+    }
+    let db = catalog::database(&temp.path().join("tangent.sqlite3"))?;
+    let (assets, _) = scan(paths, &db)?;
+    assert_eq!(assets.len(), 4);
+    for asset in assets {
+        let pre = model::preview(&asset)?;
+        assert_eq!(pre.surface_pose(None, 0.0, false).surfaces.len(), 2);
+        let glb = gltf::Gltf::from_slice(&model::mesh_glb(&asset)?)?;
+        let mesh = glb.meshes().next().unwrap();
+        for primitive in mesh.primitives() {
+            let reader = primitive.reader(|_| glb.blob.as_deref());
+            let tangent = reader.read_tangents();
+            if asset.name != "tangent-0.mesh" {
+                assert!(tangent.is_none());
+                continue;
+            }
+            let tangents: Vec<_> = tangent.unwrap().collect();
+            let normals: Vec<_> = reader.read_normals().unwrap().collect();
+            assert_eq!(tangents.len(), 6);
+            for (i, ([x, y, z, sign], normal)) in tangents.into_iter().zip(normals).enumerate() {
+                let axis = glam::Vec3::new(x, y, z);
+                assert!((axis.length() - 1.).abs() < 1e-5);
+                assert!(axis.dot(glam::Vec3::from_array(normal)).abs() < 1e-5);
+                assert!(x > 0.99);
+                assert_eq!(sign, if i < 3 { 1. } else { -1. });
+            }
+        }
+    }
     Ok(())
 }

@@ -25,7 +25,12 @@ fn main() -> anyhow::Result<()> {
         }],
     );
     let texture = messiah_texture::zstd(&texture);
-    let mesh = mpk::zzz4(&messiah_mesh::pack(true, [0, 1, 2, 3, 4, 5], 48));
+    let mesh = mpk::zzz4(&messiah_mesh::pack(
+        true,
+        [0, 1, 2, 3, 4, 5],
+        48,
+        Some(&messiah_mesh::TANGENT_FRAMES),
+    ));
     let mut archive = png.clone();
     archive.extend(&texture);
     let mesh_offset = archive.len() as u32;
