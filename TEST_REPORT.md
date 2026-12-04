@@ -1,8 +1,9 @@
 # Kiểm thử v0.18.18
 
 - Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Fixture MPK xác nhận bộ lọc không lấy mô hình của bộ khác trong cùng thư mục và chỉ lấy đúng phần đã mở khi chọn tệp MPK lẻ. Nhật ký trước bản 0.18.18 vẫn đọc được và nhật ký mới giữ đúng dòng cùng bộ MPK sau khi lưu và đọc lại.
-- Trên giao diện Linux, hai bộ MPK mẫu cùng thư mục có hai mesh. Bấm Mở mô hình 3D trong Nhật ký chỉ hiện một mesh của bộ đã chọn. Bỏ lọc gói hiện lại cả hai. Bấm Mở ảnh và texture hiện đúng hai ảnh của bộ được chọn.
-- Biên dịch chéo Windows x64 thành công. Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+- Trên giao diện Linux, hai bộ MPK mẫu cùng thư mục có hai mesh. Bấm Mở mô hình 3D trong Nhật ký chỉ hiện một mesh của bộ đã chọn. Bỏ lọc gói hiện lại cả hai. Bấm Mở ảnh và texture hiện đúng hai ảnh của bộ được chọn. Mở lại ứng dụng không chạy lượt quét mới và các nút trong nhật ký đã lưu vẫn hoạt động.
+- Biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47302584914).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
 
 ## Kết quả v0.18.17
 
