@@ -3250,15 +3250,34 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         48,
         Some(&messiah_mesh_fixture::TANGENT_FRAMES),
     ));
+    let texture = messiah_texture_fixture::pack(
+        18,
+        5,
+        3,
+        &[messiah_texture_fixture::Mip {
+            width: 5,
+            height: 3,
+            pixels: &messiah_texture_fixture::BC1_BLOCKS,
+            encrypted: false,
+        }],
+    );
+    let base = [b"mesh".as_slice(), &texture].concat();
     fs::write(
         &shared_index,
         mpk_fixture::index(&[(1, 0, 4, 12 << 1)], false),
     )?;
     fs::write(
         &exact_index,
-        mpk_fixture::index(&[(2, 0, 4, 0), (3, 0, mesh.len() as u32, 3 << 1)], true),
+        mpk_fixture::index(
+            &[
+                (2, 0, 4, 0),
+                (3, 0, mesh.len() as u32, 3 << 1),
+                (5, 4, texture.len() as u32, 0),
+            ],
+            true,
+        ),
     )?;
-    fs::write(&shard, b"mesh")?;
+    fs::write(&shard, base)?;
     fs::write(&numbered, &mesh)?;
     fs::write(folder.join("Extra.mpk"), &mesh)?;
     fs::write(
@@ -3288,7 +3307,7 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         ids
     };
     let assets = catalog::assets(&db)?;
-    assert_eq!(ids(&assets), [2, 3, 4]);
+    assert_eq!(ids(&assets), [2, 3, 4, 5]);
     let mut persisted = serde_json::to_value(&summary)?;
     let reopened: jobs::Summary = serde_json::from_value(persisted.clone())?;
     let (line, report) = reopened
@@ -3298,32 +3317,34 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         .unwrap();
     assert_eq!(reopened.log[*line], report.to_string());
     assert_eq!(report.archives.len(), 2);
-    let scoped: Vec<_> = assets
-        .into_iter()
-        .filter(|asset| report.contains(asset))
-        .collect();
-    assert_eq!(ids(&scoped), [2, 3]);
+    let scoped: Vec<_> = report.visual_assets(&assets).cloned().collect();
+    assert_eq!(ids(&scoped), [3, 5]);
     persisted.as_object_mut().unwrap().remove("mpk_results");
     assert!(serde_json::from_value::<jobs::Summary>(persisted)?
         .mpk_results
         .is_empty());
-    let mesh = scoped
-        .into_iter()
-        .find(|asset| asset.format == "MESSIAH MESH")
-        .unwrap();
     let target = jobs::output_dir(temp.path())?;
     let export = jobs::execute(
         &db,
         &Job::Export {
             target: target.clone(),
-            assets: vec![mesh],
-            format: game_asset_studio::media::Format::Glb,
+            assets: scoped,
+            format: game_asset_studio::media::Format::Auto,
         },
         &Control::default(),
         |_| {},
     )?;
     assert_eq!(export.progress.warnings, 0);
-    assert_eq!(export.progress.done, 1);
+    assert_eq!(export.progress.done, 2);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let entries = manifest["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries
+        .iter()
+        .all(|entry| entry["error"].is_null() && entry["fallback"].is_null()));
+    let image_file = fs::read_dir(target.join("Images"))?.next().unwrap()?.path();
+    assert_eq!(image_file.extension().unwrap(), "png");
+    assert_eq!(image::open(image_file)?.to_rgba8().dimensions(), (5, 3));
     let model_file = fs::read_dir(target.join("Models"))?.next().unwrap()?.path();
     let glb = gltf::Gltf::open(model_file)?;
     assert_eq!(glb.meshes().next().unwrap().primitives().count(), 2);
@@ -3341,8 +3362,8 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         .log
         .iter()
         .any(|line| line.contains("Resources12.MPKINFO")
-            && line.contains("2 mục đã lập chỉ mục")
-            && line.contains("Nhận diện 1 mô hình 3D, 0 ảnh hoặc texture")
+            && line.contains("3 mục đã lập chỉ mục")
+            && line.contains("Nhận diện 1 mô hình 3D, 1 ảnh hoặc texture")
             && line.contains("1 mục chưa nhận diện nội dung")));
 
     let explicit = catalog::database(&temp.path().join("explicit.sqlite3"))?;
