@@ -18,6 +18,7 @@
 
 ## Tài liệu tham khảo MPK và tài nguyên Messiah
 
+- [Quy ước tiếp tuyến glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes).
 - [Ghi chú cấu trúc mesh Messiah của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/blob/main/docs/messiah-mesh.md).
 
 - [Bố cục texture và mã kiểu pixel của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/tree/main/texture/src).

@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.15
+
+- Xuất thuộc tính TANGENT của mesh tĩnh Messiah từ luồng T4H_B4H. Chuẩn hóa tiếp tuyến và tính dấu theo binormal.
+- Mesh có dữ liệu tiếp tuyến không hợp lệ vẫn xem và xuất được hình học. Gói MPK mẫu chứa hai subgrid với hai dấu tiếp tuyến.
+
 ## 0.18.14
 
 - Đọc bảng subgrid của mesh tĩnh Messiah với bản ghi 16–128 byte căn chỉnh 4 byte. Tính độ dài từ bố cục tệp và kiểm tra phạm vi chỉ mục trước khi xuất GLB.
