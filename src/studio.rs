@@ -1232,6 +1232,7 @@ impl Studio {
                                                     self.sprite.clip.frames = Some([first.min(index) + 1, first.max(index) + 1]);
                                                     self.frame = index - first.min(index);
                                                     self.playback = None;
+                                                    ctx.request_repaint();
                                                 }
                                             }
                                             let mut limited = self.sprite.clip.frames.is_some();
