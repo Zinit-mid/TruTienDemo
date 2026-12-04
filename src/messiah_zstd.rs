@@ -4,8 +4,31 @@ use std::io::Read;
 
 const HEADER_SIZE: usize = 8;
 const MAX_ZSTD_WINDOW: u64 = 64 * 1024 * 1024;
+const CHUNK_SIZE: usize = 64 * 1024;
 
 pub(crate) fn decode(block: &[u8], expected: usize) -> Result<Vec<u8>> {
+    let mut output = Vec::with_capacity(expected);
+    decode_with(block, expected, |chunk| output.extend_from_slice(chunk))?;
+    Ok(output)
+}
+
+/// Validates and decodes a Messiah ZSTD block from `input`, handing the output to `sink`
+/// in pieces so callers that only need a prefix never hold the whole result.
+pub(crate) fn decode_with(
+    mut input: impl Read,
+    expected: usize,
+    mut sink: impl FnMut(&[u8]),
+) -> Result<()> {
+    // Block header, frame magic, descriptor and the largest frame content size field.
+    let mut prefix = [0; HEADER_SIZE + 5 + 8];
+    let mut filled = 0;
+    while filled < prefix.len() {
+        match input.read(&mut prefix[filled..])? {
+            0 => break,
+            read => filled += read,
+        }
+    }
+    let block = &prefix[..filled];
     ensure!(
         block.len() >= HEADER_SIZE && block.starts_with(b"ZSTD"),
         "Đầu khối ZSTD thiếu hoặc không hợp lệ"
@@ -45,16 +68,22 @@ pub(crate) fn decode(block: &[u8], expected: usize) -> Result<Vec<u8>> {
         "Cửa sổ Zstandard vượt giới hạn 64 MiB"
     );
 
-    let mut decoder = StreamingDecoder::new(frame).context("Mở khung Zstandard")?;
+    let mut decoder = StreamingDecoder::new(frame.chain(input)).context("Mở khung Zstandard")?;
     let size = decoder.decoder.content_size();
     ensure!(
         size == 0 || size == expected as u64,
         "Kích thước khung Zstandard không khớp"
     );
-    let mut pixels = vec![0; expected];
-    decoder.read_exact(&mut pixels)?;
+    let mut buffer = vec![0; expected.min(CHUNK_SIZE)];
+    let mut remaining = expected;
+    while remaining != 0 {
+        let read = decoder.read(&mut buffer[..remaining.min(CHUNK_SIZE)])?;
+        ensure!(read != 0, "Khung Zstandard bị cắt ngắn");
+        sink(&buffer[..read]);
+        remaining -= read;
+    }
     ensure!(
-        decoder.read(&mut [0])? == 0 && decoder.get_ref().is_empty(),
+        decoder.read(&mut [0])? == 0 && decoder.get_mut().read(&mut [0])? == 0,
         "Khung Zstandard có dữ liệu thừa"
     );
     if let Some(checksum) = decoder.decoder.get_checksum_from_data() {
@@ -63,5 +92,5 @@ pub(crate) fn decode(block: &[u8], expected: usize) -> Result<Vec<u8>> {
             "Checksum Zstandard không khớp"
         );
     }
-    Ok(pixels)
+    Ok(())
 }

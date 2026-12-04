@@ -251,17 +251,26 @@ fn scan_pack(
     let stamp = modified_ns(&metadata);
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut pack_head = [0; 4];
-    let wrapped_pack = archive_size >= 4 && {
-        reader.read_exact(&mut pack_head)?;
-        reader.seek_relative(-4)?;
+    let wrapped_pack = if archive_size >= 4 {
+        if let Err(error) = reader.read_exact(&mut pack_head) {
+            emit(ScanItem::Warning(format!(
+                "{}: không đọc được gói: {error}",
+                archive.display()
+            )))?;
+            return Ok(());
+        }
         &pack_head == b"EZST"
+    } else {
+        false
     };
     entries.sort_unstable_by_key(|entry| (entry.offset, entry.id, entry.size));
     let mut rejected = 0usize;
     let mut unknown = 0usize;
     let mut undecoded = 0usize;
+    let mut unreadable = 0usize;
     let mut previous = None;
-    let mut position = 0;
+    // None after a failed read, so the next entry seeks from the start of the file.
+    let mut position = Some(if archive_size >= 4 { 4 } else { 0 });
     for entry in entries {
         check()?;
         if budget.entries == 0 {
@@ -276,28 +285,35 @@ fn scan_pack(
             continue;
         }
         previous = Some(key);
-        reader.seek_relative(entry.offset as i64 - position as i64)?;
         let mut head = [0; HEAD_SIZE];
         let head = &mut head[..entry.size.min(HEAD_SIZE as u64) as usize];
-        reader.read_exact(head)?;
-        position = entry.offset + head.len() as u64;
+        let read = match position {
+            Some(position) => reader.seek_relative(entry.offset as i64 - position as i64),
+            None => reader.seek(SeekFrom::Start(entry.offset)).map(drop),
+        }
+        .and_then(|()| reader.read_exact(head));
+        if read.is_err() {
+            position = None;
+            unreadable += 1;
+            continue;
+        }
+        position = Some(entry.offset + head.len() as u64);
 
         let compression = Compression::detect(head);
         let decoded = if compression.is_some() {
-            let data = probe_compressed(&mut reader, entry, head, position, budget)?;
-            if data.is_none() {
+            let probe = probe_compressed(&mut reader, entry, head, budget);
+            if probe.moved {
+                position = None;
+            }
+            if probe.decoded.is_none() {
                 undecoded += 1;
             }
-            data
+            probe.decoded
         } else {
             None
         };
-        let (head, size, stored_size) = if let Some(data) = &decoded {
-            (
-                &data[..data.len().min(HEAD_SIZE)],
-                data.len() as u64,
-                Some(entry.size),
-            )
+        let (head, size, stored_size) = if let Some((inner, size)) = &decoded {
+            (&inner[..], *size, Some(entry.size))
         } else {
             (&head[..], entry.size, None)
         };
@@ -356,6 +372,12 @@ fn scan_pack(
             archive.display()
         )))?;
     }
+    if unreadable != 0 {
+        emit(ScanItem::Warning(format!(
+            "{}: bỏ qua {unreadable} mục không đọc được từ đĩa",
+            archive.display()
+        )))?;
+    }
     if rejected != 0 {
         emit(ScanItem::Warning(format!(
             "{}: bỏ qua {rejected} mục trùng hoặc vượt phạm vi gói",
@@ -379,7 +401,22 @@ fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
     Ok(size)
 }
 
-fn decode_entry(mut input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+fn decode_entry(input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+    let mut decoded = Vec::with_capacity(expected);
+    decode_entry_with(input, stored_size, expected, |chunk| {
+        decoded.extend_from_slice(chunk)
+    })?;
+    Ok(decoded)
+}
+
+/// Decodes a ZZZ4/ZSTD entry and streams the output to `sink`. ZSTD is decoded without
+/// buffering the block; LZ4 blocks need the whole input and output in memory.
+fn decode_entry_with(
+    mut input: impl Read,
+    stored_size: u64,
+    expected: usize,
+    mut sink: impl FnMut(&[u8]),
+) -> Result<()> {
     let mut header = [0; BLOCK_HEADER_SIZE];
     input.read_exact(&mut header)?;
     let codec = Compression::detect(&header).context("Kiểu khối nén MPK đã thay đổi")?;
@@ -387,43 +424,73 @@ fn decode_entry(mut input: impl Read, stored_size: u64, expected: usize) -> Resu
         decoded_size(&header, stored_size)? == expected,
         "Kích thước khối nén MPK đã thay đổi"
     );
-    let mut compressed = vec![0; stored_size as usize];
-    compressed[..BLOCK_HEADER_SIZE].copy_from_slice(&header);
-    input.read_exact(&mut compressed[BLOCK_HEADER_SIZE..])?;
+    let mut body = input.take(stored_size - BLOCK_HEADER_SIZE as u64);
     match codec {
         Compression::Lz4 => {
+            let mut compressed = Vec::with_capacity(stored_size as usize - BLOCK_HEADER_SIZE);
+            body.read_to_end(&mut compressed)?;
+            ensure!(
+                compressed.len() as u64 == stored_size - BLOCK_HEADER_SIZE as u64,
+                "Khối ZZZ4 bị cắt ngắn"
+            );
             let mut decoded = vec![0; expected];
-            let written =
-                lz4_flex::block::decompress_into(&compressed[BLOCK_HEADER_SIZE..], &mut decoded)
-                    .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
+            let written = lz4_flex::block::decompress_into(&compressed, &mut decoded)
+                .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
             ensure!(
                 written == expected,
                 "Kích thước sau khi giải nén ZZZ4 không khớp"
             );
-            Ok(decoded)
+            sink(&decoded);
+            Ok(())
         }
-        Compression::Zstandard => crate::messiah_zstd::decode(&compressed, expected),
+        Compression::Zstandard => {
+            crate::messiah_zstd::decode_with(header.as_slice().chain(&mut body), expected, sink)?;
+            ensure!(body.limit() == 0, "Khối ZSTD ngắn hơn kích thước lưu");
+            Ok(())
+        }
     }
 }
 
+struct Probe {
+    /// First bytes of the decoded data and its full size.
+    decoded: Option<(Vec<u8>, u64)>,
+    /// The reader is no longer right after the entry head.
+    moved: bool,
+}
+
+/// Checks the whole compressed entry but keeps only the head of its output.
 fn probe_compressed(
     reader: &mut (impl Read + Seek),
     entry: Entry,
     head: &[u8],
-    position: u64,
     budget: &mut ScanBudget,
-) -> Result<Option<Vec<u8>>> {
+) -> Probe {
+    let skipped = Probe {
+        decoded: None,
+        moved: false,
+    };
     let Ok(expected) = decoded_size(head, entry.size) else {
-        return Ok(None);
+        return skipped;
     };
     let Some(remaining) = budget.probe_bytes.checked_sub(entry.size + expected as u64) else {
-        return Ok(None);
+        return skipped;
     };
     budget.probe_bytes = remaining;
-    reader.seek(SeekFrom::Start(entry.offset))?;
-    let decoded = decode_entry(&mut *reader, entry.size, expected).ok();
-    reader.seek(SeekFrom::Start(position))?;
-    Ok(decoded)
+    let mut inner = Vec::with_capacity(HEAD_SIZE);
+    let decoded = reader
+        .seek(SeekFrom::Start(entry.offset))
+        .map_err(anyhow::Error::from)
+        .and_then(|_| {
+            decode_entry_with(&mut *reader, entry.size, expected, |chunk| {
+                let wanted = HEAD_SIZE - inner.len();
+                inner.extend_from_slice(&chunk[..chunk.len().min(wanted)]);
+            })
+        })
+        .is_ok();
+    Probe {
+        decoded: decoded.then_some((inner, expected as u64)),
+        moved: true,
+    }
 }
 
 pub(super) fn read_entry(

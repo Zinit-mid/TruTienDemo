@@ -3595,3 +3595,55 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn messiah_mpk_streams_large_zstd_entries_and_keeps_truncated_frames() -> Result<()> {
+    // Raw-block Zstandard frame with a 4-byte content size, split at the 128 KiB block limit.
+    fn zstd(data: &[u8]) -> Vec<u8> {
+        let size = data.len() as u32;
+        let mut bytes = b"ZSTD".to_vec();
+        bytes.extend(size.to_le_bytes());
+        bytes.extend([0x28, 0xb5, 0x2f, 0xfd, 0xa0]);
+        bytes.extend(size.to_le_bytes());
+        let mut blocks = data.chunks(128 * 1024).peekable();
+        while let Some(block) = blocks.next() {
+            let last = u32::from(blocks.peek().is_none());
+            bytes.extend(&(((block.len() as u32) << 3) | last).to_le_bytes()[..3]);
+            bytes.extend(block);
+        }
+        bytes
+    }
+
+    let temp = tempfile::tempdir()?;
+    let pack = temp.path().join("Resource.mpk");
+    let data: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let good = zstd(&data);
+    let truncated = good[..good.len() - 10].to_vec();
+    let mut bytes = Vec::new();
+    let mut records = Vec::new();
+    for (index, entry) in [good.as_slice(), &truncated].into_iter().enumerate() {
+        records.push((index as u64, bytes.len() as u32, entry.len() as u32, 0));
+        bytes.extend(entry);
+    }
+    fs::write(&pack, bytes)?;
+    fs::write(
+        temp.path().join("Resource.mpkinfo"),
+        mpk_fixture::index(&records, false),
+    )?;
+    let db = catalog::database(&temp.path().join("catalog.sqlite3"))?;
+    let (assets, summary) = scan(vec![pack], &db)?;
+    assert!(summary.log.iter().any(|line| line.contains("giữ nguyên 1")));
+    let decoded = assets
+        .iter()
+        .find(|asset| asset.name == "0000000000000000.bin")
+        .unwrap();
+    assert_eq!(decoded.size, data.len() as u64);
+    assert!(decoded.detail.as_deref().unwrap().contains("ZSTD"));
+    assert_eq!(game_asset_studio::source::bytes(decoded, 1 << 20)?, data);
+    let kept = assets
+        .iter()
+        .find(|asset| asset.name == "0000000000000001.zstd")
+        .unwrap();
+    assert_eq!(game_asset_studio::source::bytes(kept, 1 << 20)?, truncated);
+    Ok(())
+}

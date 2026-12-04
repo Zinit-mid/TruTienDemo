@@ -1,5 +1,14 @@
 # Thay đổi
 
+## 0.18.13
+
+- Báo lý do khi bỏ clip, track hoặc cây xương cảnh của Mesh Unity. Lý do hiện trong cảnh báo tác vụ xuất và `asset.extras.gameAssetStudioNotes` của GLB.
+- Giữ clip khi có track cho đối tượng không phải xương, kể cả đường dẫn rỗng của gốc animation. Chỉ bỏ các track đó.
+- Xương có Transform cha là xương cha dùng tư thế trong cảnh làm tư thế nghỉ, nên clip không còn bị bỏ khi tư thế cảnh khác bind pose.
+- Mesh dùng chung bởi nhiều SkinnedMeshRenderer lấy cây xương của renderer đầu tiên thay vì rơi về bind pose. Báo số AnimationClip bị bỏ vì vượt 4 MiB hoặc giới hạn 64 clip.
+- Quét MPK giải nén mục ZSTD theo luồng và chỉ giữ phần đầu để nhận diện, không còn giữ toàn bộ dữ liệu trong bộ nhớ.
+- Lỗi đọc đĩa ở một mục hoặc một gói MPK chỉ bỏ qua mục đó và ghi cảnh báo, không dừng cả lượt quét.
+
 ## 0.18.12
 
 - Xem và xuất GLB cho mesh tĩnh Messiah subtype 8 có một khối hình học tương thích. Giữ chỉ mục, subgrid, pháp tuyến, màu đỉnh và UV khi có.

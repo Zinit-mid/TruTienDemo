@@ -1,4 +1,12 @@
-# Kiểm thử v0.18.12
+# Kiểm thử v0.18.13
+
+- Linux x86_64. Format, Clippy và 43 bài kiểm thử tích hợp đã qua.
+- Đưa thay đổi của PR #2 lên 0.18.12: kiểm tra lý do bỏ clip trong cảnh báo xuất của các bộ mẫu Legacy, Dense, Streamed, Euler và quaternion nén. Clip có track xương lạ giữ phần khớp, track đường dẫn rỗng bị bỏ riêng, Forearm đặt khác bind pose vẫn phát đủ ba track, Mesh dùng chung hai renderer chọn renderer đầu tiên.
+- Mục MPK ZSTD 200.000 byte gồm hai khối được nhận diện, đọc lại đúng từng byte qua nhiều lượt giải nén 64 KiB. Khung bị cắt ngắn được giữ nguyên dạng .zstd.
+- Chưa có kiểm thử tự động cho lỗi đọc đĩa giữa lượt quét vì khó tạo ổn định trên hệ tệp thường.
+- Chưa chạy GitHub Actions Windows và giao diện trên Windows cho bản này.
+
+## Kết quả v0.18.12
 
 - Linux x86_64. Format, Clippy và 41 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận mesh tĩnh có hai subgrid đọc được từ MPK bọc ZZZ4 và tệp rời với chỉ mục trước hoặc sau đỉnh. GLB giữ vị trí, chỉ mục, màu đỉnh, pháp tuyến và UV đã kiểm tra.
