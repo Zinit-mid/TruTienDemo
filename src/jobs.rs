@@ -1,7 +1,7 @@
 use crate::{
     catalog::{self, Asset, Group},
     media::{self, Format, Grid},
-    source::{self, ScanItem},
+    source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
 use image::{Rgba, RgbaImage};
@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -106,6 +106,8 @@ pub struct Summary {
     pub progress: Progress,
     pub output: Option<PathBuf>,
     pub log: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mpk_results: BTreeMap<usize, MpkScanReport>,
     pub cancelled: bool,
 }
 
@@ -133,6 +135,7 @@ struct Run<'a, F> {
     last_update: Option<Instant>,
     progress: Progress,
     log: Vec<String>,
+    mpk_results: BTreeMap<usize, MpkScanReport>,
     omitted: usize,
 }
 
@@ -148,13 +151,17 @@ impl<F: FnMut(Progress)> Run<'_, F> {
             (self.notify)(self.progress.clone());
         }
     }
-    fn record(&mut self, message: String) {
-        if self.log.len() < 1000 {
+    fn record(&mut self, message: String) -> Option<usize> {
+        let index = if self.log.len() < 1000 {
+            let index = self.log.len();
             self.log.push(message.clone());
+            Some(index)
         } else {
             self.omitted += 1;
-        }
+            None
+        };
         self.change(message);
+        index
     }
 
     fn warn(&mut self, message: String) {
@@ -183,6 +190,7 @@ pub fn execute(
         last_update: None,
         progress: Progress::default(),
         log: Vec::new(),
+        mpk_results: BTreeMap::new(),
         omitted: 0,
     };
     let (result, output) = match job {
@@ -224,6 +232,7 @@ pub fn execute(
         progress: run.progress,
         output,
         log: run.log,
+        mpk_results: run.mpk_results,
         cancelled,
     })
 }
@@ -258,7 +267,14 @@ fn scan(
                     }
                 }
                 ScanItem::Warning(warning) => run.warn(warning),
-                ScanItem::Info(message) => run.record(message),
+                ScanItem::Info(message) => {
+                    run.record(message);
+                }
+                ScanItem::MpkReport(report) => {
+                    if let Some(index) = run.record(report.to_string()) {
+                        run.mpk_results.insert(index, report);
+                    }
+                }
                 ScanItem::SourceFolder(folder) => {
                     folders.insert(folder);
                 }

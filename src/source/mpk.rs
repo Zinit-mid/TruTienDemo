@@ -1,8 +1,10 @@
-use super::{detect, identified, modified_ns, open_file, open_stamped, suffix, ScanItem};
+use super::{
+    detect, identified, modified_ns, open_file, open_stamped, suffix, MpkScanReport, ScanItem,
+};
 use crate::catalog::{Group, MpkOrigin, Origin};
 use anyhow::{ensure, Context, Result};
 use md5::{Digest, Md5};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -247,9 +249,14 @@ fn scan(
         }
     };
     let mut budget = ScanBudget::default();
+    let mut indexed_archives = BTreeSet::new();
     for (number, archive) in archives {
         if let Some(entries) = packs.remove(number) {
+            let before = budget.entries;
             scan_pack(archive, entries, &mut budget, emit, check)?;
+            if budget.entries < before {
+                indexed_archives.insert(archive.clone());
+            }
             if budget.entries == 0 {
                 emit(ScanItem::Warning(format!(
                     "{}: đã tới giới hạn {MAX_SCAN_ENTRIES} mục cho lượt mở",
@@ -271,14 +278,14 @@ fn scan(
             path.display()
         )))?;
     }
-    emit(ScanItem::Info(format!(
-        "Quét MPK {} · {} mục đã lập chỉ mục · Nhận diện {} mô hình 3D, {} ảnh hoặc texture · {} mục chưa nhận diện nội dung",
-        source.display(),
-        MAX_SCAN_ENTRIES - budget.entries,
-        budget.models,
-        budget.images,
-        budget.unidentified,
-    )))
+    emit(ScanItem::MpkReport(MpkScanReport {
+        source: source.to_owned(),
+        archives: indexed_archives,
+        indexed: MAX_SCAN_ENTRIES - budget.entries,
+        models: budget.models,
+        images: budget.images,
+        unidentified: budget.unidentified,
+    }))
 }
 
 fn scan_pack(

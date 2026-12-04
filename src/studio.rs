@@ -4,7 +4,8 @@ use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
     media::{self, Format, Grid},
-    model, source,
+    model,
+    source::{self, MpkScanReport},
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,7 @@ pub struct Studio {
     startup_error: Option<String>,
     assets: Vec<Asset>,
     source_folders: BTreeSet<PathBuf>,
+    mpk_filter: Option<MpkScanReport>,
     view: View,
     visible: Vec<usize>,
     rebuild: bool,
@@ -195,6 +197,7 @@ impl Studio {
             startup_error,
             assets,
             source_folders,
+            mpk_filter: None,
             view: View::All,
             visible: Vec::new(),
             rebuild: true,
@@ -243,6 +246,9 @@ impl Studio {
         if roots.is_empty() || !self.ready() {
             return;
         }
+        if self.mpk_filter.is_some() {
+            self.set_mpk_filter(None);
+        }
         if self.settings.scan_all_files || !roots.iter().any(|path| path.is_dir()) {
             self.set_source_folder(None, ctx);
             self.start(Job::Scan { roots }, ctx);
@@ -261,12 +267,25 @@ impl Studio {
     fn set_source_folder(&mut self, folder: Option<PathBuf>, ctx: &egui::Context) {
         if self.settings.source_folder != folder {
             self.settings.source_folder = folder;
-            self.selected.clear();
-            self.focused = None;
-            self.request_preview();
-            self.rebuild = true;
+            self.set_mpk_filter(None);
             self.save_settings(ctx);
         }
+    }
+
+    fn set_mpk_filter(&mut self, report: Option<MpkScanReport>) {
+        self.mpk_filter = report;
+        self.selected.clear();
+        self.focused = None;
+        self.request_preview();
+        self.rebuild = true;
+    }
+
+    fn in_source(&self, asset: &Asset) -> bool {
+        asset.in_source_folder(self.settings.source_folder.as_deref())
+            && self
+                .mpk_filter
+                .as_ref()
+                .is_none_or(|report| report.contains(asset))
     }
 
     fn ready(&self) -> bool {
@@ -431,14 +450,9 @@ impl Studio {
         }
         let query = self.filter.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
-        let folder = self.settings.source_folder.as_deref();
         let mut hashes = HashMap::new();
         if self.view == View::Duplicates {
-            for asset in self
-                .assets
-                .iter()
-                .filter(|asset| asset.in_source_folder(folder))
-            {
+            for asset in self.assets.iter().filter(|asset| self.in_source(asset)) {
                 if let Some(hash) = &asset.sha256 {
                     *hashes.entry(hash.as_str()).or_insert(0) += 1;
                 }
@@ -449,7 +463,7 @@ impl Studio {
             .iter()
             .enumerate()
             .filter_map(|(index, asset)| {
-                if !asset.in_source_folder(folder) {
+                if !self.in_source(asset) {
                     return None;
                 }
                 let in_view = match self.view {
@@ -459,8 +473,13 @@ impl Studio {
                         .as_deref()
                         .is_some_and(|v| hashes.get(v).copied().unwrap_or(0) > 1),
                     View::Group(group) => {
-                        asset.group() == group
-                            || (group == Group::Animation && asset.group() == Group::Image)
+                        let displayed_group = if self.mpk_filter.is_some() {
+                            asset.group
+                        } else {
+                            asset.group()
+                        };
+                        displayed_group == group
+                            || (group == Group::Animation && displayed_group == Group::Image)
                     }
                     _ => true,
                 };
@@ -493,17 +512,16 @@ impl Studio {
     }
 
     fn highlighted(&self) -> Vec<Asset> {
-        let folder = self.settings.source_folder.as_deref();
         if self.selected.is_empty() {
             self.focused
                 .map(|index| &self.assets[index])
-                .filter(|asset| asset.in_source_folder(folder))
+                .filter(|asset| self.in_source(asset))
                 .map(|asset| vec![asset.clone()])
                 .unwrap_or_default()
         } else {
             self.assets
                 .iter()
-                .filter(|asset| self.selected.contains(&asset.id) && asset.in_source_folder(folder))
+                .filter(|asset| self.selected.contains(&asset.id) && self.in_source(asset))
                 .cloned()
                 .collect()
         }
@@ -832,6 +850,24 @@ impl Studio {
         ui.heading(self.view.title());
         ui.add_space(5.0);
         self.source_folder_picker(ctx, ui);
+        if let Some(report) = &self.mpk_filter {
+            let clear = ui
+                .horizontal_wrapped(|ui| {
+                    let source = &report.source;
+                    let name = source
+                        .file_name()
+                        .unwrap_or(source.as_os_str())
+                        .to_string_lossy();
+                    ui.label(format!("Gói đang lọc: {name}"))
+                        .on_hover_text(source.display().to_string());
+                    ui.small_button("Bỏ lọc gói").clicked()
+                })
+                .inner;
+            if clear {
+                self.set_mpk_filter(None);
+            }
+        }
+
         ui.horizontal(|ui| {
             let search =
                 egui::TextEdit::singleline(&mut self.filter).hint_text("Tên, định dạng hoặc nguồn");
@@ -1190,6 +1226,7 @@ impl Studio {
         ui.add_space(12.0);
         match self.view {
             View::Log => {
+                let mut open = None;
                 if let Some(summary) = &self.summary {
                     ui.label(RichText::new(&summary.title).strong());
                     ui.label(format!(
@@ -1212,13 +1249,33 @@ impl Studio {
                         ui.label("Không có cảnh báo cho tác vụ này.");
                     }
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        for log in &summary.log {
+                        for (index, log) in summary.log.iter().enumerate() {
                             ui.label(log);
+                            if let Some(report) = summary.mpk_results.get(&index) {
+                                ui.horizontal_wrapped(|ui| {
+                                    if report.models > 0
+                                        && ui.small_button("Mở mô hình 3D").clicked()
+                                    {
+                                        open = Some((report.clone(), Group::Model));
+                                    }
+                                    if report.images > 0
+                                        && ui.small_button("Mở ảnh và texture").clicked()
+                                    {
+                                        open = Some((report.clone(), Group::Image));
+                                    }
+                                });
+                            }
                             ui.separator();
                         }
                     });
                 } else {
                     ui.label("Chưa có tác vụ hoàn tất.");
+                }
+                if let Some((report, group)) = open {
+                    self.set_source_folder(report.source.parent().map(PathBuf::from), ctx);
+                    self.set_mpk_filter(Some(report));
+                    self.filter.clear();
+                    self.set_view(View::Group(group));
                 }
             }
             View::Settings => {

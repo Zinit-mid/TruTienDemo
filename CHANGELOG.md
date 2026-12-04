@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.18
+
+- Mở mô hình 3D hoặc ảnh và texture ngay từ dòng kết quả MPK trong Nhật ký tác vụ. Bộ lọc chỉ lấy tài nguyên trong các phần MPK thuộc bộ đã chọn, kể cả khi có nhiều bộ cùng thư mục.
+- Hiện tên bộ đang lọc phía trên danh sách để bỏ lọc khi cần. Nút trong Nhật ký còn dùng được sau khi mở lại app nếu lượt quét vẫn là tác vụ gần nhất.
+
 ## 0.18.17
 
 - Nhật ký quét ghi đường dẫn từng chỉ mục hoặc gói MPK đã mở và số mục được lập chỉ mục, số mô hình 3D và ảnh hoặc texture nhận diện qua chữ ký, cùng số mục chưa nhận diện được nội dung.
