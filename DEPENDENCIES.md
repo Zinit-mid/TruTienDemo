@@ -20,6 +20,7 @@
 
 - [Bố cục texture và mã kiểu pixel của Zhincore](https://github.com/Zhincore/wwm-messiah-tools/tree/main/texture/src).
 - [ruzstd 0.8.2](https://crates.io/crates/ruzstd) (MIT) giải nén khung Zstandard và dùng twox-hash 2.1.5 (MIT) để đối chiếu checksum.
+- [Cấu trúc khối ZSTD không mã hóa của Messiah](https://github.com/Zhincore/wwm-messiah-tools/blob/main/texture/src/ezst.rs).
 - [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html) mô tả đầu khung Zstandard và kích thước cửa sổ.
 
 - [Cấu trúc khối ZZZ4 trong tài liệu rustydemon-mpk](https://docs.rs/rustydemon-mpk/latest/rustydemon_mpk/).

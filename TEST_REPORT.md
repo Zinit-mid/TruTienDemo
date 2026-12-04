@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.10
+# Kiểm thử v0.18.11
+
+- Linux x86_64. Format, Clippy và 40 bài kiểm thử tích hợp đã qua.
+- Mở phần MPK trực tiếp, quét mục ZSTD và xác nhận đọc ảnh đúng RGBA cũng như xuất PNG nguyên byte. Khối sai checksum hoặc thừa byte được lưu dưới dạng .zstd. Các mục tiếp theo vẫn đọc đúng vị trí.
+- Chưa mở giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
+
+## Kết quả v0.18.10
 
 - Linux x86_64. Format, Clippy và 39 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận texture Messiah bên trong mục MPK bọc ZZZ4 được nhận diện, ảnh BC1 5×3 giữ màu ở cạnh block và xuất PNG thành công.

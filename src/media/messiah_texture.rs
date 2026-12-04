@@ -1,14 +1,11 @@
 use super::{bc::BlockFormat, check_size};
 use anyhow::{bail, ensure, Context, Result};
 use image::RgbaImage;
-use ruzstd::decoding::StreamingDecoder;
-use std::io::Read;
 
 const HEADER_SIZE: usize = 40;
 const MIP_HEADER_SIZE: usize = 16;
 const BLOCK_HEADER_SIZE: usize = 8;
 const TRAILER_SIZE: usize = 16;
-const MAX_ZSTD_WINDOW: u64 = 64 * 1024 * 1024;
 
 enum Pixels {
     Rgba,
@@ -134,63 +131,7 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
     } else {
         "Texture Messiah thiếu pixel cục bộ. Có thể xuất nguyên bản"
     })?;
-    format.image(decode_zstd(block, size)?, w, h)
-}
-
-fn decode_zstd(block: &[u8], expected: usize) -> Result<Vec<u8>> {
-    ensure!(
-        u32_at(block, 4) as usize == expected,
-        "Kích thước khai báo của khối ZSTD không khớp"
-    );
-    let frame = &block[BLOCK_HEADER_SIZE..];
-    ensure!(
-        frame.len() >= 6 && frame.starts_with(b"\x28\xb5\x2f\xfd"),
-        "Thiếu khung Zstandard hợp lệ"
-    );
-    let descriptor = frame[4];
-    ensure!(descriptor & 3 == 0, "Khung Zstandard yêu cầu từ điển");
-    // RFC 8878: a single segment uses its content size as the window.
-    let window = if descriptor & 0x20 == 0 {
-        let base = 1u64 << (10 + (frame[5] >> 3));
-        base + (base / 8) * u64::from(frame[5] & 7)
-    } else {
-        let field_bytes = 1 << (descriptor >> 6);
-        let field = frame
-            .get(5..5 + field_bytes)
-            .context("Đầu khung Zstandard bị cắt ngắn")?;
-        let mut bytes = [0; 8];
-        bytes[..field_bytes].copy_from_slice(field);
-        let size = u64::from_le_bytes(bytes) + if field_bytes == 2 { 256 } else { 0 };
-        ensure!(
-            size == expected as u64,
-            "Kích thước trong khung Zstandard không khớp"
-        );
-        size
-    };
-    ensure!(
-        window <= MAX_ZSTD_WINDOW,
-        "Cửa sổ Zstandard vượt giới hạn 64 MiB"
-    );
-
-    let mut decoder = StreamingDecoder::new(frame).context("Mở khung Zstandard")?;
-    let size = decoder.decoder.content_size();
-    ensure!(
-        size == 0 || size == expected as u64,
-        "Kích thước khung Zstandard không khớp"
-    );
-    let mut pixels = vec![0; expected];
-    decoder.read_exact(&mut pixels)?;
-    ensure!(
-        decoder.read(&mut [0])? == 0 && decoder.get_ref().is_empty(),
-        "Khung Zstandard có dữ liệu thừa"
-    );
-    if let Some(checksum) = decoder.decoder.get_checksum_from_data() {
-        ensure!(
-            decoder.decoder.get_calculated_checksum() == Some(checksum),
-            "Checksum Zstandard không khớp"
-        );
-    }
-    Ok(pixels)
+    format.image(crate::messiah_zstd::decode(block, size)?, w, h)
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> u32 {

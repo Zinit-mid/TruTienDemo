@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.11
+
+- Giải nén mục ZSTD không mã hóa trong MPK, kể cả khi nội dung bên trong là texture Messiah có mipmap ZSTD.
+- Kiểm tra kích thước và checksum khi có. Khối lỗi, thừa byte hoặc vượt giới hạn vẫn xuất được ở dạng lưu trữ.
+
 ## 0.18.10
 
 - Nhận diện texture 2D Messiah trong MPK hoặc ở dạng tệp rời. Xem trước và xuất PNG từ mipmap ZSTD không mã hóa, hỗ trợ RGBA8, L8, A8, BC1–BC5 và BC7.

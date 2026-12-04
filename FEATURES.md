@@ -11,7 +11,7 @@
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |
 | Texture 2D Messiah | Chữ ký 02 02 02 01 | Mipmap ZSTD không mã hóa lớn nhất, RGBA8, L8, A8 và BC1–BC5/BC7 | PNG, WebP, TGA, JPEG hoặc nguyên tệp texture |
-| Messiah MPKINFO v3 và MPK | Tìm chỉ mục cùng bộ, tách phần theo số và đặt tên bằng mã tệp | Xem tệp rời và tệp nén ZZZ4 có định dạng bên trong được hỗ trợ | Xuất nội dung đã giải nén hoặc lưu byte gốc của khối chưa đọc được |
+| Messiah MPKINFO v3 và MPK | Tìm chỉ mục cùng bộ, tách phần theo số và đặt tên bằng mã tệp | Xem tệp rời và mục nén ZZZ4 hoặc ZSTD có định dạng bên trong được hỗ trợ | Xuất nội dung đã giải nén hoặc lưu byte gốc của khối chưa đọc được |
 | Godot PCK độc lập format 2–4 | Chữ ký, phiên bản Godot, số mục và tên nguồn res:// | Xem ảnh và GLB/glTF theo khả năng định dạng | Từng tệp nguyên bản hoặc chuyển định dạng ảnh đã hỗ trợ |
 | UnityFS format 6–8 | Phiên bản Unity, phiên bản gói, số mục và đường dẫn | Xem ảnh và GLB/glTF khi gói chứa trực tiếp các tệp đó | Tệp nguyên bản, gồm SerializedFile, hoặc PNG/WebP nếu định dạng ảnh được hỗ trợ |
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |

@@ -11,8 +11,32 @@ const RECORD_SIZE: usize = 20;
 const MAX_RECORDS: usize = 5_000_000;
 const HEAD_SIZE: usize = 40;
 const MAX_SCAN_ENTRIES: usize = 100_000;
-const MAX_ZZZ4_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_ZZZ4_SCAN_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_COMPRESSED_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_DECODE_SCAN_BYTES: u64 = 512 * 1024 * 1024;
+const BLOCK_HEADER_SIZE: usize = 8;
+
+#[derive(Clone, Copy)]
+enum Compression {
+    Lz4,
+    Zstandard,
+}
+
+impl Compression {
+    fn detect(head: &[u8]) -> Option<Self> {
+        match head.get(..4)? {
+            b"ZZZ4" => Some(Self::Lz4),
+            b"ZSTD" => Some(Self::Zstandard),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Lz4 => "ZZZ4",
+            Self::Zstandard => "ZSTD",
+        }
+    }
+}
 
 struct ScanBudget {
     entries: usize,
@@ -23,7 +47,7 @@ impl Default for ScanBudget {
     fn default() -> Self {
         Self {
             entries: MAX_SCAN_ENTRIES,
-            probe_bytes: MAX_ZZZ4_SCAN_BYTES,
+            probe_bytes: MAX_DECODE_SCAN_BYTES,
         }
     }
 }
@@ -258,8 +282,9 @@ fn scan_pack(
         reader.read_exact(head)?;
         position = entry.offset + head.len() as u64;
 
-        let decoded = if head.starts_with(b"ZZZ4") {
-            let data = probe_zzz4(&mut reader, entry, head, position, budget)?;
+        let compression = Compression::detect(head);
+        let decoded = if compression.is_some() {
+            let data = probe_compressed(&mut reader, entry, head, position, budget)?;
             if data.is_none() {
                 undecoded += 1;
             }
@@ -279,6 +304,7 @@ fn scan_pack(
         let ext = match head {
             [b'E', b'Z', b'S', b'T', ..] => "ezst",
             [b'Z', b'Z', b'Z', b'4', ..] => "zzz4",
+            [b'Z', b'S', b'T', b'D', ..] => "zstd",
             [b'B', b'K', b'H', b'D', ..] => "bnk",
             _ => detect(head, "").1,
         };
@@ -304,11 +330,12 @@ fn scan_pack(
         if ext == "bnk" {
             asset.group = Group::Audio;
         }
-        if stored_size.is_some() {
-            asset.detail = Some(
-                "Mục MPK đã giải nén từ ZZZ4. Xuất theo định dạng của dữ liệu bên trong.".into(),
-            );
-        } else if matches!(ext, "ezst" | "zzz4") {
+        if let Some(codec) = compression.filter(|_| stored_size.is_some()) {
+            asset.detail = Some(format!(
+                "Mục MPK đã giải nén từ {}. Xuất theo định dạng của dữ liệu bên trong.",
+                codec.name()
+            ));
+        } else if matches!(ext, "ezst" | "zzz4" | "zstd") {
             asset.detail =
                 Some("Khối dữ liệu Messiah. Có thể xuất byte lưu trữ nguyên bản.".into());
         }
@@ -318,7 +345,7 @@ fn scan_pack(
     }
     if undecoded != 0 {
         emit(ScanItem::Warning(format!(
-            "{}: giữ nguyên {undecoded} mục ZZZ4 hỏng hoặc vượt giới hạn giải nén",
+            "{}: giữ nguyên {undecoded} mục ZZZ4/ZSTD hỏng hoặc vượt giới hạn giải nén",
             archive.display()
         )))?;
     }
@@ -337,47 +364,55 @@ fn scan_pack(
     Ok(())
 }
 
-fn zzz4_size(head: &[u8], stored_size: u64) -> Result<usize> {
+fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
     ensure!(
-        head.len() >= 8 && head.starts_with(b"ZZZ4"),
-        "Đầu khối ZZZ4 thiếu hoặc không hợp lệ"
+        head.len() >= BLOCK_HEADER_SIZE,
+        "Đầu khối nén MPK bị cắt ngắn"
     );
     let size = word(head, 4) as usize;
     ensure!(
-        (9..=MAX_ZZZ4_BYTES).contains(&stored_size)
-            && (1..=MAX_ZZZ4_BYTES).contains(&(size as u64)),
-        "Kích thước khối ZZZ4 vượt giới hạn hoặc rỗng"
+        (9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size)
+            && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(size as u64)),
+        "Kích thước khối nén MPK vượt giới hạn hoặc rỗng"
     );
     Ok(size)
 }
 
-fn decode_zzz4(mut input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
-    let mut header = [0; 8];
+fn decode_entry(mut input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+    let mut header = [0; BLOCK_HEADER_SIZE];
     input.read_exact(&mut header)?;
+    let codec = Compression::detect(&header).context("Kiểu khối nén MPK đã thay đổi")?;
     ensure!(
-        zzz4_size(&header, stored_size)? == expected,
-        "Kích thước ZZZ4 đã thay đổi"
+        decoded_size(&header, stored_size)? == expected,
+        "Kích thước khối nén MPK đã thay đổi"
     );
-    let mut compressed = vec![0; stored_size as usize - header.len()];
-    input.read_exact(&mut compressed)?;
-    let mut decoded = vec![0; expected];
-    let written = lz4_flex::block::decompress_into(&compressed, &mut decoded)
-        .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
-    ensure!(
-        written == expected,
-        "Kích thước sau khi giải nén ZZZ4 không khớp"
-    );
-    Ok(decoded)
+    let mut compressed = vec![0; stored_size as usize];
+    compressed[..BLOCK_HEADER_SIZE].copy_from_slice(&header);
+    input.read_exact(&mut compressed[BLOCK_HEADER_SIZE..])?;
+    match codec {
+        Compression::Lz4 => {
+            let mut decoded = vec![0; expected];
+            let written =
+                lz4_flex::block::decompress_into(&compressed[BLOCK_HEADER_SIZE..], &mut decoded)
+                    .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
+            ensure!(
+                written == expected,
+                "Kích thước sau khi giải nén ZZZ4 không khớp"
+            );
+            Ok(decoded)
+        }
+        Compression::Zstandard => crate::messiah_zstd::decode(&compressed, expected),
+    }
 }
 
-fn probe_zzz4(
+fn probe_compressed(
     reader: &mut (impl Read + Seek),
     entry: Entry,
     head: &[u8],
     position: u64,
     budget: &mut ScanBudget,
 ) -> Result<Option<Vec<u8>>> {
-    let Ok(expected) = zzz4_size(head, entry.size) else {
+    let Ok(expected) = decoded_size(head, entry.size) else {
         return Ok(None);
     };
     let Some(remaining) = budget.probe_bytes.checked_sub(entry.size + expected as u64) else {
@@ -385,7 +420,7 @@ fn probe_zzz4(
     };
     budget.probe_bytes = remaining;
     reader.seek(SeekFrom::Start(entry.offset))?;
-    let decoded = decode_zzz4(&mut *reader, entry.size, expected).ok();
+    let decoded = decode_entry(&mut *reader, entry.size, expected).ok();
     reader.seek(SeekFrom::Start(position))?;
     Ok(decoded)
 }
@@ -405,8 +440,11 @@ pub(super) fn read_entry(
     file.seek(SeekFrom::Start(entry.offset))?;
     let mut input = file.take(stored_size);
     if entry.stored_size.is_some() {
-        ensure!(size <= MAX_ZZZ4_BYTES, "Mục ZZZ4 vượt giới hạn giải nén");
-        let decoded = decode_zzz4(input, stored_size, size as usize)?;
+        ensure!(
+            size <= MAX_COMPRESSED_ENTRY_BYTES,
+            "Mục MPK vượt giới hạn giải nén"
+        );
+        let decoded = decode_entry(input, stored_size, size as usize)?;
         run(&mut decoded.as_slice())
     } else {
         run(&mut input)

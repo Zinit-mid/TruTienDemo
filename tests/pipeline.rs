@@ -3318,3 +3318,66 @@ fn messiah_textures_preview_and_export_largest_available_zstd_mip() -> Result<()
     assert_eq!(fs::read(original)?, payload);
     Ok(())
 }
+
+#[test]
+fn messiah_mpk_decodes_zstd_entries_and_preserves_invalid_frames() -> Result<()> {
+    use game_asset_studio::media;
+    let temp = tempfile::tempdir()?;
+    let pack = temp.path().join("Resource.mpk");
+    let mut png = std::io::Cursor::new(Vec::new());
+    media::Format::Png.encode(
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([8, 145, 251, 190])),
+        &mut png,
+    )?;
+    let png = png.into_inner();
+    let good = messiah_texture_fixture::zstd(&png);
+    let mut bad = good.clone();
+    bad[12] |= 4;
+    bad.extend([0; 4]);
+    let mut trailing = good.clone();
+    trailing.push(0);
+    let raw = b"plain-to-check-next-offset";
+    let mut bytes = Vec::new();
+    let mut records = Vec::new();
+    for (index, data) in [good.as_slice(), &bad, &trailing, raw]
+        .into_iter()
+        .enumerate()
+    {
+        records.push((index as u64, bytes.len() as u32, data.len() as u32, 0));
+        bytes.extend(data);
+    }
+    fs::write(&pack, bytes)?;
+    fs::write(
+        temp.path().join("Resource.mpkinfo"),
+        mpk_fixture::index(&records, false),
+    )?;
+    let db = catalog::database(&temp.path().join("catalog.sqlite3"))?;
+    let (assets, summary) = scan(vec![pack], &db)?;
+    assert!(summary.log.iter().any(|line| line.contains("giữ nguyên 2")));
+    let image = assets.iter().find(|asset| asset.format == "PNG").unwrap();
+    assert!(image.detail.as_deref().unwrap().contains("ZSTD"));
+    assert_eq!(media::decode(image)?.get_pixel(0, 0).0, [8, 145, 251, 190]);
+    let target = jobs::output_dir(temp.path())?;
+    let export = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: vec![image.clone()],
+            format: media::Format::Original,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(export.progress.warnings, 0);
+    let filename = format!("{}-{}", &image.id[..20], image.name);
+    assert_eq!(fs::read(target.join("Images").join(filename))?, png);
+    for (name, expected) in [
+        ("0000000000000001.zstd", bad.as_slice()),
+        ("0000000000000002.zstd", trailing.as_slice()),
+        ("0000000000000003.bin", raw.as_slice()),
+    ] {
+        let asset = assets.iter().find(|asset| asset.name == name).unwrap();
+        assert_eq!(game_asset_studio::source::bytes(asset, 1024)?, expected);
+    }
+    Ok(())
+}

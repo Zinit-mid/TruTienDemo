@@ -22,6 +22,7 @@ fn main() -> anyhow::Result<()> {
             encrypted: false,
         }],
     );
+    let texture = messiah_texture::zstd(&texture);
     let mut archive = png.clone();
     archive.extend(&texture);
     std::fs::write(folder.join("Mau-Messiah.mpk"), archive)?;

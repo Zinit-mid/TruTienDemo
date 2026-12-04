@@ -23,9 +23,9 @@ Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn
 
 ### Đọc gói MPK của Messiah
 
-Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu nội dung của mục, sau khi giải nén nếu mục dùng ZZZ4 tương thích.
+Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu nội dung của mục, sau khi giải nén nếu mục dùng ZZZ4 hoặc ZSTD tương thích.
 
-Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG, texture Messiah và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. App đọc mục có vị trí vật lý và tự giải nén khối ZZZ4 gồm một khối LZ4, tối đa 64 MiB cho mỗi mục. Quá giới hạn quét thử 512 MiB mỗi lượt, hoặc gặp khối lỗi, app giữ mục tương ứng dưới dạng .zzz4. EZST, bảng vá MPKDB, vị trí ảo và mô hình Messiah vẫn chưa được giải mã.
+Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG, texture Messiah và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. App đọc mục có vị trí vật lý và tự giải nén khối ZZZ4 (một khối LZ4) hoặc ZSTD không mã hóa (một khung Zstandard), tối đa 64 MiB cho mỗi mục. Quá giới hạn quét thử 512 MiB mỗi lượt, hoặc gặp khối lỗi, app giữ mục tương ứng dưới dạng .zzz4 hoặc .zstd. Gói mẫu bọc texture BC1 trong một khối ZSTD để thử luồng này. EZST, bảng vá MPKDB, vị trí ảo và mô hình Messiah vẫn chưa được giải mã.
 
 Để xem ảnh riêng của engine, mở mục **Hình ảnh 2D** rồi chọn tệp có định dạng **MESSIAH TEXTURE**. App lấy mipmap ZSTD không mã hóa có độ phân giải lớn nhất trong tệp và hỗ trợ RGBA8, L8, A8, BC1–BC5 và BC7. Chọn **PNG** hoặc **Tự động** để lưu ảnh. Khi chỉ có khối EZST hoặc thiếu pixel cục bộ, **Nguyên bản** giữ tệp texture.
 
