@@ -298,6 +298,61 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
     Ok(())
 }
 
+#[test]
+fn model_sprite_anchor_control_exports_selected_root_motion() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("root.glb");
+    fs::write(&source, rig_fixture::root_motion_glb())?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("data"));
+    studio.open_inputs(vec![source], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    studio.focus(0);
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Model(_))
+    })?;
+    studio.motion.clip = Some(0);
+    studio.motion.repeat = false;
+    studio.model_sprite.size = 64;
+    studio.model_sprite.fps = 2;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Tắt")?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "RigRoot (#1)")?;
+    assert_eq!(studio.model_sprite.anchor_node, Some(1));
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Dựng sprite từ mô hình")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && matches!(studio.photo, Preview::Picture(_))
+    })?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.output.as_ref())
+        .context("Chưa xuất sprite")?;
+    let manifest: Value = serde_json::from_slice(&fs::read(target.join("sprite-3d.json"))?)?;
+    assert_eq!(manifest["anchor_node"]["index"], 1);
+    assert_eq!(manifest["root_motion_xz"][4], serde_json::json!([4.0, 3.0]));
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.output.as_ref())
+        .context("Chưa xuất bộ Godot")?;
+    validate_in_godot(
+        temp.path(),
+        target,
+        "huong_000",
+        r#"
+        frames.get_frame_count("huong_000") == 5
+        and not frames.get_animation_loop("huong_000")
+        and absi(frames.get_frame_texture("huong_000", 0).get_image().get_used_rect().position.x -
+            frames.get_frame_texture("huong_000", 4).get_image().get_used_rect().position.x) <= 1
+    "#,
+    )?;
+    Ok(())
+}
+
 fn validate_in_godot(project: &Path, target: &Path, clip: &str, predicates: &str) -> Result<()> {
     let Some(godot) = std::env::var_os("GAME_ASSET_STUDIO_TEST_GODOT") else {
         return Ok(());

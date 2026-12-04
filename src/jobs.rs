@@ -400,12 +400,23 @@ fn render_model_sprites(
         "source": asset.origin.display(), "sheet": "Sprite-3D.png", "sha256": sha256,
         "grid": rendered.setup.grid, "cell_size": options.size, "pitch_degrees": options.pitch_degrees,
     });
+    if let Some(index) = options.anchor_node {
+        let name = model
+            .sprite_anchor_nodes()
+            .iter()
+            .find(|node| node.index == index)
+            .map(|node| &node.name);
+        manifest["anchor_node"] = json!({"index":index, "name":name});
+    }
     if clips.is_empty() {
         let clip = &rendered.clips[0];
         manifest["clip"] = json!(clip.name);
         manifest["loop"] = json!(clip.looped);
         manifest["sample_seconds"] = json!(clip.sample_seconds);
         manifest["directions"] = json!(clip.directions);
+        if !clip.root_motion_xz.is_empty() {
+            manifest["root_motion_xz"] = json!(clip.root_motion_xz);
+        }
     } else {
         manifest["clips"] = json!(rendered.clips);
     }

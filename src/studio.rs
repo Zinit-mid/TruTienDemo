@@ -481,6 +481,7 @@ impl Studio {
         self.serial += 1;
         self.motion = MotionPlayer::default();
         self.model_sprite_clips.clear();
+        self.model_sprite.anchor_node = None;
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
@@ -1538,7 +1539,7 @@ impl Studio {
                                     let ready = self.ready() && !model.lines.is_empty();
                                     let current_playable = self.motion.clip.is_none_or(|index| model.clips()[index].playable);
                                     render_model_sprite = model_sprite_controls(
-                                        ui, &mut self.model_sprite, model.clips(),
+                                        ui, &mut self.model_sprite, model,
                                         &mut self.model_sprite_clips, ready, current_playable,
                                     );
                                 }
@@ -2155,7 +2156,7 @@ impl MotionPlayer {
 fn model_sprite_controls(
     ui: &mut egui::Ui,
     options: &mut SpriteRenderOptions,
-    clips: &[model::Clip],
+    model: &model::Model,
     selected: &mut BTreeMap<usize, bool>,
     ready: bool,
     current_playable: bool,
@@ -2185,6 +2186,35 @@ fn model_sprite_controls(
                         .suffix("°"),
                 );
             });
+            let anchors = model.sprite_anchor_nodes();
+            if !anchors.is_empty() {
+                let label = |node: &model::SpriteAnchorNode| {
+                    if node.name.is_empty() {
+                        format!("Node #{}", node.index)
+                    } else {
+                        format!("{} (#{})", node.name, node.index)
+                    }
+                };
+                let current = anchors.iter().find(|node| Some(node.index) == options.anchor_node);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Giữ nhân vật tại chỗ");
+                    egui::ComboBox::from_id_salt("model-sprite-anchor")
+                        .selected_text(current.map_or_else(|| "Tắt".to_owned(), label))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut options.anchor_node, None, "Tắt");
+                            let row_height = ui.spacing().interact_size.y;
+                            egui::ScrollArea::vertical().id_salt("model-sprite-anchor-nodes").max_height(164.0)
+                                .show_rows(ui, row_height, anchors.len(), |ui, rows| {
+                                    for node in &anchors[rows] {
+                                        ui.selectable_value(&mut options.anchor_node, Some(node.index), label(node));
+                                    }
+                                });
+                        })
+                        .response
+                        .on_hover_text("Chọn node gốc để giữ vị trí X/Z khi dựng sprite. Chuyển động theo chiều cao vẫn được giữ.");
+                });
+            }
+            let clips = model.clips();
             if clips.iter().any(|clip| clip.playable) {
                 egui::CollapsingHeader::new("Chọn nhiều clip").show(ui, |ui| {
                     egui::ScrollArea::vertical()

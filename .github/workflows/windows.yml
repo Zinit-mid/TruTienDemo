@@ -44,6 +44,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example motion_sample -- dist/Mau-Chuyen-Dong.glb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --release --locked --example motion_sample -- dist/Mau-Root-Motion.glb --root-motion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example pck_sample -- dist/Mau-Godot.pck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --locked --example unity_sample -- dist/Mau-Unity.bundle

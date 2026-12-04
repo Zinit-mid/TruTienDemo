@@ -42,6 +42,11 @@ pub struct Clip {
     tracks: Vec<Track>,
 }
 
+pub struct SpriteAnchorNode {
+    pub index: usize,
+    pub name: String,
+}
+
 struct Track {
     node: usize,
     times: Vec<f32>,
@@ -160,6 +165,7 @@ pub(super) struct Scene {
     primitives: Vec<Primitive>,
     bone_edges: Vec<[usize; 2]>,
     pub(super) clips: Vec<Clip>,
+    pub(super) sprite_anchors: Vec<SpriteAnchorNode>,
     center: Vec3,
     extent: f32,
     warnings: Vec<String>,
@@ -255,6 +261,34 @@ impl Scene {
         let bone_edges = skeleton_edges(&skins, &parents);
         let mut warnings = Vec::new();
         let primitives = read_meshes(doc, &visible, &skins, data, &mut warnings)?;
+        let mut used_nodes = vec![false; count];
+        for primitive in &primitives {
+            let inputs = primitive
+                .skin
+                .and_then(|index| skins[index].as_ref())
+                .map_or_else(
+                    || std::slice::from_ref(&primitive.node),
+                    |skin| skin.joints.as_slice(),
+                );
+            for &input in inputs {
+                let mut current = Some(input);
+                while let Some(index) = current {
+                    if std::mem::replace(&mut used_nodes[index], true) {
+                        break;
+                    }
+                    current = parents[index];
+                }
+            }
+        }
+        let mut sprite_anchors: Vec<_> = nodes
+            .iter()
+            .filter(|node| used_nodes[node.index()])
+            .map(|node| SpriteAnchorNode {
+                index: node.index(),
+                name: node.name().unwrap_or_default().to_owned(),
+            })
+            .collect();
+        sprite_anchors.sort_unstable_by_key(|node| (depth[node.index], node.index));
         let clips = read_clips(doc, &locals, data, &mut warnings);
         let mut scene = Self {
             locals,
@@ -264,6 +298,7 @@ impl Scene {
             primitives,
             bone_edges,
             clips,
+            sprite_anchors,
             center: Vec3::ZERO,
             extent: 1.0,
             warnings,
@@ -309,6 +344,43 @@ impl Scene {
         show_bones: bool,
         solid: bool,
     ) -> Pose {
+        let world = self.world_matrices(clip, time);
+        self.pose_from_world(&world, show_bones, solid, Vec3::ZERO)
+    }
+
+    pub(super) fn sprite_anchor(&self, index: usize) -> Result<Vec3> {
+        ensure!(
+            self.sprite_anchors.iter().any(|node| node.index == index),
+            "Node gốc không thuộc hình học của mô hình"
+        );
+        let position = self.world_matrices(None, 0.0)[index].w_axis.truncate();
+        ensure!(position.is_finite(), "Vị trí node gốc không hợp lệ");
+        Ok(position)
+    }
+
+    pub(super) fn sprite_pose(
+        &self,
+        clip: Option<usize>,
+        time: f32,
+        anchor: Option<(usize, Vec3)>,
+    ) -> Result<(Pose, Option<[f32; 2]>)> {
+        let world = self.world_matrices(clip, time);
+        let mut offset = Vec3::ZERO;
+        let root_motion = if let Some((index, origin)) = anchor {
+            let point = world[index].w_axis;
+            offset = Vec3::new(point.x - origin.x, 0.0, point.z - origin.z);
+            ensure!(offset.is_finite(), "Độ dời của node gốc không hợp lệ");
+            Some([offset.x, offset.z])
+        } else {
+            None
+        };
+        Ok((
+            self.pose_from_world(&world, false, true, offset),
+            root_motion,
+        ))
+    }
+
+    fn world_matrices(&self, clip: Option<usize>, time: f32) -> Vec<Mat4> {
         let mut local = self.locals.clone();
         if let Some(clip) = clip.and_then(|index| self.clips.get(index)) {
             let time = if time.is_finite() {
@@ -331,6 +403,10 @@ impl Scene {
             let matrix = local[index].matrix();
             world[index] = self.parents[index].map_or(matrix, |parent| world[parent] * matrix);
         }
+        world
+    }
+
+    fn pose_from_world(&self, world: &[Mat4], show_bones: bool, solid: bool, offset: Vec3) -> Pose {
         let palettes: Vec<_> = self
             .skins
             .iter()
@@ -344,7 +420,7 @@ impl Scene {
                 })
             })
             .collect();
-        let normalize = |point: Vec3| ((point - self.center) / self.extent).to_array();
+        let normalize = |point: Vec3| ((point - offset - self.center) / self.extent).to_array();
         let mut result = Pose::default();
         for primitive in &self.primitives {
             let palette = primitive.skin.and_then(|skin| palettes[skin].as_deref());

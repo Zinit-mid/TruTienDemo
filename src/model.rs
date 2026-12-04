@@ -21,7 +21,7 @@ mod motion;
 mod sprite_render;
 mod unity_mesh;
 pub use appearance::{AlphaMode, Appearance, MagFilter, MinFilter, Texture, WrappingMode};
-pub use motion::{Clip, Pose, Surface, SurfaceVertex};
+pub use motion::{Clip, Pose, SpriteAnchorNode, Surface, SurfaceVertex};
 pub(crate) use sprite_render::render_sprites;
 pub use sprite_render::{SpriteRenderClip, SpriteRenderOptions};
 
@@ -148,6 +148,12 @@ pub fn preview(asset: &Asset) -> Result<Model> {
 }
 
 impl Model {
+    pub fn sprite_anchor_nodes(&self) -> &[SpriteAnchorNode] {
+        self.scene
+            .as_ref()
+            .map_or(&[], |scene| scene.sprite_anchors.as_slice())
+    }
+
     pub fn clips(&self) -> &[Clip] {
         self.scene
             .as_ref()

@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.32
+
+- Giữ nhân vật tại chỗ khi dựng sprite GLB/glTF. Chọn node gốc để bù dịch chuyển ngang X/Z và giữ chuyển động dọc.
+- Ghi độ dời X/Z đã tách vào JSON theo từng khung lấy mẫu. Gói Windows có mô hình mẫu `Mau-Root-Motion.glb`.
+
 ## 0.18.31
 
 - Chọn nhiều clip GLB/glTF để dựng chung một sheet sprite 4 hoặc 8 hướng. Các clip dùng chung camera, kích thước ô và FPS.

@@ -932,6 +932,7 @@ fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Re
         pitch_degrees: 20,
         clip: Some(0),
         looped: false,
+        anchor_node: None,
     };
     let task = Job::RenderModelSprites {
         asset: asset.clone(),
@@ -1093,6 +1094,123 @@ fn model_sprite_batch_uses_one_camera_and_keeps_each_clip_loop_setting() -> Resu
     };
     assert!(jobs::execute(&db, &excessive, &Control::default(), |_| {}).is_err());
     assert!(!invalid.join("Sprite-3D.png").exists());
+    Ok(())
+}
+
+#[test]
+fn model_sprites_remove_root_xz_motion_and_keep_jump_height() -> Result<()> {
+    use model::{SpriteRenderClip, SpriteRenderOptions};
+
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("root.glb");
+    let original = rig_fixture::root_motion_glb();
+    fs::write(&source, &original)?;
+    let db = catalog::database(&temp.path().join("root.sqlite3"))?;
+    let (mut assets, _) = scan(vec![source.clone()], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let options = SpriteRenderOptions {
+        size: 64,
+        fps: 2,
+        pitch_degrees: 0,
+        clip: Some(0),
+        looped: false,
+        ..Default::default()
+    };
+    for anchor_node in [None, Some(1)] {
+        let target = jobs::output_dir(temp.path())?;
+        let job = Job::RenderModelSprites {
+            asset: asset.clone(),
+            target: target.clone(),
+            options: SpriteRenderOptions {
+                anchor_node,
+                ..options
+            },
+            clips: vec![],
+        };
+        let summary = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+        let manifest = read_json(&target.join("sprite-3d.json"))?;
+        let image = image::open(target.join("Sprite-3D.png"))?.into_rgba8();
+        let setup = catalog::load_sprite_setup(
+            &db,
+            &summary.imported_asset.unwrap(),
+            [image.width(), image.height()],
+        )?
+        .unwrap();
+        let cells = setup.grid.frames(image.width(), image.height())?;
+        let bounds = |index: usize| {
+            let pixels = game_asset_studio::media::frame_image(&image, cells[index]);
+            let mut result = [u32::MAX, u32::MAX, 0, 0];
+            for (x, y, _) in pixels
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel.0[3] > 0)
+            {
+                result = [
+                    result[0].min(x),
+                    result[1].min(y),
+                    result[2].max(x),
+                    result[3].max(y),
+                ];
+            }
+            assert_ne!(result[0], u32::MAX);
+            result
+        };
+        let start = bounds(0);
+        let finish = bounds(4);
+        assert!(finish[1] < start[1]);
+        if anchor_node.is_some() {
+            assert_eq!(manifest["anchor_node"], json!({"index":1,"name":"RigRoot"}));
+            assert_eq!(
+                manifest["root_motion_xz"],
+                json!([[0.0, 0.0], [1.0, 0.75], [2.0, 1.5], [3.0, 2.25], [4.0, 3.0]])
+            );
+            // Vertical subpixel motion can change coverage along a sloped edge.
+            assert!((start[0] + start[2]).abs_diff(finish[0] + finish[2]) <= 1);
+        } else {
+            assert!(manifest.get("anchor_node").is_none());
+            assert!(manifest.get("root_motion_xz").is_none());
+            assert!(finish[0] > start[0]);
+        }
+    }
+    let target = jobs::output_dir(temp.path())?;
+    let batch = Job::RenderModelSprites {
+        asset: asset.clone(),
+        target: target.clone(),
+        options: SpriteRenderOptions {
+            anchor_node: Some(1),
+            ..options
+        },
+        clips: vec![
+            SpriteRenderClip {
+                index: 0,
+                looped: false,
+            },
+            SpriteRenderClip {
+                index: 1,
+                looped: true,
+            },
+        ],
+    };
+    jobs::execute(&db, &batch, &Control::default(), |_| {})?;
+    let manifest = read_json(&target.join("sprite-3d.json"))?;
+    assert_eq!(manifest["clips"][0]["root_motion_xz"][4], json!([4.0, 3.0]));
+    assert_eq!(
+        manifest["clips"][1]["root_motion_xz"],
+        json!(vec![[0.0, 0.0]; 4])
+    );
+
+    let target = jobs::output_dir(temp.path())?;
+    let invalid = Job::RenderModelSprites {
+        asset,
+        target: target.clone(),
+        options: SpriteRenderOptions {
+            anchor_node: Some(99),
+            ..options
+        },
+        clips: vec![],
+    };
+    assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
+    assert!(!target.join("Sprite-3D.png").exists());
+    assert_eq!(fs::read(source)?, original);
     Ok(())
 }
 

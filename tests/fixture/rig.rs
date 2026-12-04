@@ -34,6 +34,15 @@ impl Binary {
 }
 
 pub fn glb(textured: bool) -> Vec<u8> {
+    make_glb(textured, false)
+}
+
+#[allow(dead_code)] // The PCK and Unity examples use only the standard fixture.
+pub fn root_motion_glb() -> Vec<u8> {
+    make_glb(true, true)
+}
+
+fn make_glb(textured: bool, root_motion: bool) -> Vec<u8> {
     let mut data = Binary::default();
     let positions = data.floats(&[[0., 0., 0.], [1., 1., 0.], [2., 0., 0.]], "VEC3");
     data.accessors[positions]["min"] = json!([0., 0., 0.]);
@@ -52,7 +61,11 @@ pub fn glb(textured: bool) -> Vec<u8> {
     let times = data.floats(&[[0.], [2.]], "SCALAR");
     data.accessors[times]["min"] = json!([0.]);
     data.accessors[times]["max"] = json!([2.]);
-    let translation = data.floats(&[[1., 0., 0.], [1., 2., 0.]], "VEC3");
+    let translation = if root_motion {
+        data.floats(&[[2., 0., 0.], [6., 2., 3.]], "VEC3")
+    } else {
+        data.floats(&[[1., 0., 0.], [1., 2., 0.]], "VEC3")
+    };
     let half = std::f32::consts::FRAC_1_SQRT_2;
     let rotation = data.floats(&[[0., 0., 0., 1.], [0., 0., half, half]], "VEC4");
     let scale = data.floats(&[[1., 1., 1.], [2., 1., 1.]], "VEC3");
@@ -83,7 +96,8 @@ pub fn glb(textured: bool) -> Vec<u8> {
         "meshes":[{"primitives":[{"attributes":{"POSITION":positions,"JOINTS_0":joint,"WEIGHTS_0":weights}}]}],
         "skins":[{"name":"TestRig","inverseBindMatrices":matrices,"joints":[1,2],"skeleton":1}],
         "animations":[
-            animation("Lift",2,"translation",translation,"LINEAR"),
+            if root_motion { animation("RunRoot",1,"translation",translation,"LINEAR") }
+            else { animation("Lift",2,"translation",translation,"LINEAR") },
             animation("Turn",2,"rotation",rotation,"LINEAR"),
             animation("Stretch",1,"scale",scale,"STEP"),
             animation("Ease",2,"translation",cubic,"CUBICSPLINE")

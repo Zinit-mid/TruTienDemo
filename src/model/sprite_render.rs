@@ -20,6 +20,8 @@ pub struct SpriteRenderOptions {
     pub pitch_degrees: u32,
     pub clip: Option<usize>,
     pub looped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_node: Option<usize>,
 }
 
 impl Default for SpriteRenderOptions {
@@ -31,6 +33,7 @@ impl Default for SpriteRenderOptions {
             pitch_degrees: 20,
             clip: None,
             looped: true,
+            anchor_node: None,
         }
     }
 }
@@ -57,6 +60,8 @@ pub(crate) struct RenderedClip {
     pub looped: bool,
     pub directions: Vec<Direction>,
     pub sample_seconds: Vec<f32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub root_motion_xz: Vec<[f32; 2]>,
 }
 
 fn sample_count(duration: f32, fps: u32, looped: bool) -> u32 {
@@ -154,6 +159,7 @@ fn plan_clips(
             looped,
             directions,
             sample_seconds,
+            root_motion_xz: Vec::new(),
         });
         total = end;
     }
@@ -181,7 +187,15 @@ pub(crate) fn render_sprites(
             && pitch_degrees <= 60,
         "Cấu hình dựng sprite 3D không hợp lệ"
     );
-    let (clips, total) = plan_clips(model, settings, selected)?;
+    let (mut clips, total) = plan_clips(model, settings, selected)?;
+    let scene = model
+        .scene
+        .as_ref()
+        .context("Mô hình không có bề mặt dựng được")?;
+    let anchor = settings
+        .anchor_node
+        .map(|index| scene.sprite_anchor(index).map(|origin| (index, origin)))
+        .transpose()?;
     let preferred = clips
         .iter()
         .map(|clip| clip.sample_seconds.len() as u32)
@@ -201,23 +215,17 @@ pub(crate) fn render_sprites(
     let mut minimum = Vec3::splat(f32::INFINITY);
     let mut maximum = Vec3::splat(f32::NEG_INFINITY);
     update(0, total, "Tính khung chung cho chuyển động");
-    for (source_index, seconds) in clips.iter().flat_map(|clip| {
-        clip.sample_seconds
-            .iter()
-            .copied()
-            .map(move |time| (clip.source_index, time))
-    }) {
-        check()?;
-        for vertex in model
-            .surface_pose(source_index, seconds, false)
-            .surfaces
-            .iter()
-            .flat_map(|s| &s.vertices)
-        {
-            let point = Vec3::from_array(vertex.position);
-            if point.is_finite() {
-                minimum = minimum.min(point);
-                maximum = maximum.max(point);
+    for clip in &mut clips {
+        for &seconds in &clip.sample_seconds {
+            check()?;
+            let (pose, root_motion) = scene.sprite_pose(clip.source_index, seconds, anchor)?;
+            clip.root_motion_xz.extend(root_motion);
+            for vertex in pose.surfaces.iter().flat_map(|s| &s.vertices) {
+                let point = Vec3::from_array(vertex.position);
+                if point.is_finite() {
+                    minimum = minimum.min(point);
+                    maximum = maximum.max(point);
+                }
             }
         }
     }
@@ -253,7 +261,7 @@ pub(crate) fn render_sprites(
     for clip in &clips {
         for (frame, &seconds) in clip.sample_seconds.iter().enumerate() {
             check()?;
-            let pose = model.surface_pose(clip.source_index, seconds, false);
+            let (pose, _) = scene.sprite_pose(clip.source_index, seconds, anchor)?;
             for (direction, camera) in clip.directions.iter().zip(&cameras) {
                 check()?;
                 let image = raster.draw(&pose, &model.appearance, camera, &check)?;

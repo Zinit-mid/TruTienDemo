@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.31
+# Kiểm thử v0.18.32
+
+- Linux x86_64 đã qua format, Clippy và 62 bài kiểm thử. Fixture di chuyển cả X, Y và Z xác nhận tâm ngang được giữ, chiều cao vẫn thay đổi và JSON giữ đúng độ dời X/Z. Kiểm tra thử cả chế độ một clip, nhiều clip và node không hợp lệ.
+- Ca giao diện egui chọn node gốc, dựng sprite rồi xuất bộ Godot. Godot 4.7.2 headless đã nạp cảnh, phát đúng số khung và đối chiếu vị trí ngang của sprite ở khung đầu và cuối.
+
+## Kết quả v0.18.31
 
 - Linux x86_64 đã qua format, Clippy và 60 bài kiểm thử. Hai clip cùng tên được tách tên xuất, các tư thế giống nhau cho PNG giống từng pixel và danh sách lặp giữ đúng mốc cuối. Kiểm tra đọc tác vụ một clip cũ, từ chối clip trùng và giới hạn tổng số khung.
 - Ca giao diện egui bật hai clip, tắt lặp riêng một clip rồi xuất cả bộ. Godot 4.7.2 headless đã đọc một cảnh có các động tác của cả hai clip, với số khung, FPS, lặp và kích thước đúng.

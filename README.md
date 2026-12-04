@@ -48,6 +48,8 @@ Bộ dựng dùng phép chiếu trực giao, ánh sáng đơn giản, màu và t
 
 Mở **Chọn nhiều clip** để đánh dấu các động tác cần dựng. Bật hoặc tắt **Lặp clip** riêng cho từng động tác. Các clip đã chọn dùng cùng camera, tỷ lệ, góc nhìn và FPS. Khi xuất Godot, tên sẽ có dạng `Lift_huong_000`, còn JSON lưu mốc thời gian và đoạn khung riêng cho mỗi clip. Giới hạn 512 khung tính chung cho cả bộ và mọi hướng. Khi danh sách chọn trống, app dùng clip đang xem hoặc tư thế gốc.
 
+Dùng **Giữ nhân vật tại chỗ** và chọn node gốc nếu game sẽ điều khiển vị trí nhân vật. App bù phần dịch chuyển X/Z của node so với tư thế gốc trong toàn bộ sheet. Chiều cao Y và chuyển động xoay vẫn được giữ. JSON ghi từng cặp `[X, Z]` trong `root_motion_xz`, dùng đơn vị của mô hình và cùng thứ tự với `sample_seconds`. Các cặp này thể hiện độ dời tích lũy so với tư thế gốc, trước khi app đổi sang tọa độ pixel. Để thử, mở `Mau-Root-Motion.glb`, chọn clip **RunRoot** và node **RigRoot (#1)**.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
