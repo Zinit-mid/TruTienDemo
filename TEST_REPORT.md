@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.25
+# Kiểm thử v0.18.26
+
+- Windows x64 qua format, Clippy và 52 bài kiểm thử tích hợp. Ca hồi quy kiểm tra dùng lại tên hiện có, từ chối tên trùng, giữ vị trí trong bộ và khôi phục bản nháp khi hủy sửa.
+- GitHub Actions Windows đã qua format, Clippy, kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47331405496).
+
+## Kết quả v0.18.25
 
 - Windows x64 đã qua format, Clippy và 51 bài kiểm thử tích hợp. Ca hồi quy quét mọi pixel trong sheet mẫu có viền bất đối xứng, khoảng đệm trên cả hai trục và mép ngoài. Có kiểm tra lưới một ô với khoảng cách lớn.
 - Kiểm tra egui mô phỏng trên Windows cho thấy hai ô hợp lệ trả về đúng chỉ số, còn cú bấm vào khoảng đệm không trả về khung. Chưa thử bằng chuột trên cửa sổ ứng dụng.
