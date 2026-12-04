@@ -17,7 +17,7 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 ### Xuất chuyển động 2D từ sprite sheet
 
-1. Mở ảnh lưới đều và bật **Xem chuyển động theo lưới sprite**. Nhập số hàng, số cột và FPS.
+1. Mở ảnh lưới đều và bật **Xem chuyển động theo lưới sprite**. Nhập số hàng, số cột và FPS. Nếu sheet có chừa viền hoặc khoảng đệm giữa các khung, mở **Viền và khoảng cách (px)** và nhập số pixel cho từng mép, khoảng cách cột và hàng. App cắt theo kích thước ảnh nguồn. Khi đã thêm chuyển động vào bộ, bỏ các động tác đó trước khi đổi lưới hoặc viền.
 2. Bật **Chọn đoạn khung** và nhập khoảng khung cần dùng. App đếm từ 1, từ trái sang phải rồi xuống hàng. Ví dụ, sheet 2 hàng × 4 cột có thể xuất khung 1–4 thành `idle` và khung 5–8 thành `run` trong hai lượt. Nhập **Tên chuyển động** và bật **Phát một lần** cho đòn đánh hoặc hiệu ứng nếu cần.
 3. Bấm **Tách khung PNG + JSON**. PNG giữ alpha. `manifest.json` lưu tên, FPS, thời gian, pivot ở giữa mép dưới và vùng pixel có nội dung. Khi chọn đoạn khung, trường `source_index` là chỉ số khung gốc bắt đầu từ 0.
 4. Với Godot 4, bật **Tạo cảnh cho Godot 4** trước khi xuất. Chép cả thư mục đầu ra vào dự án rồi kéo `AnimatedSprite2D.tscn` vào cảnh 2D. `SpriteFrames.tres` giữ tham chiếu tương đối đến thư mục `Animations`, tên clip, FPS và chế độ lặp. Node đã đặt gốc ở giữa mép dưới. Có thể gọi `play()` trong game để chạy clip.

@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, Grid, NamedSpriteClip, SpriteClip},
+    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip},
     model,
     source::{self, MpkScanReport},
 };
@@ -138,6 +138,7 @@ pub struct Studio {
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
     grid: Grid,
+    grid_padding: GridPadding,
     sprite_clip: SpriteClip,
     sprite_animations: Vec<NamedSpriteClip>,
     sprite_mode: bool,
@@ -225,6 +226,7 @@ impl Studio {
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
             grid: Grid::default(),
+            grid_padding: GridPadding::default(),
             sprite_clip: SpriteClip::default(),
             sprite_animations: Vec::new(),
             sprite_mode: false,
@@ -458,6 +460,7 @@ impl Studio {
     fn focus(&mut self, index: usize) {
         if self.focused != Some(index) {
             self.focused = Some(index);
+            self.grid_padding = GridPadding::default();
             self.sprite_clip = SpriteClip::default();
             self.sprite_animations.clear();
             self.request_preview();
@@ -590,6 +593,7 @@ impl Studio {
                             target,
                             asset,
                             grid,
+                            padding: self.grid_padding,
                             clips: self.sprite_animations.clone(),
                         }
                     } else {
@@ -597,6 +601,7 @@ impl Studio {
                             target,
                             asset,
                             grid,
+                            padding: self.grid_padding,
                             clip: self.sprite_clip.clone(),
                         }
                     };
@@ -1149,8 +1154,13 @@ impl Studio {
                                             egui::DragValue::new(&mut self.grid.fps).range(1..=120),
                                         );
                                     });
-                                    let range = self.grid.frame_count(picture.size[0], picture.size[1])
-                                        .and_then(|total| {
+                                    if sprite_padding_controls(ui, &mut self.grid_padding, !self.sprite_animations.is_empty()) {
+                                        self.frame = 0;
+                                        self.playback = None;
+                                    }
+                                    let range = self.grid.layout(picture.size[0], picture.size[1], self.grid_padding)
+                                        .and_then(|layout| {
+                                            let total = layout.frame_count();
                                             let mut limited = self.sprite_clip.frames.is_some();
                                             let mut changed = ui.checkbox(&mut limited, "Chọn đoạn khung").changed();
                                             if limited {
@@ -1169,10 +1179,10 @@ impl Studio {
                                                 self.frame = 0;
                                                 self.playback = None;
                                             }
-                                            self.sprite_clip.frame_range(total)
+                                            Ok((layout, self.sprite_clip.frame_range(total)?))
                                         });
                                     match range {
-                                        Ok(range) => {
+                                        Ok((layout, range)) => {
                                             let count = range.end - range.start;
                                             valid_grid = true;
                                             self.frame = self.frame.min(count - 1);
@@ -1231,20 +1241,12 @@ impl Studio {
                                                 }
                                                 ui.label(format!("{}/{}", self.frame + 1, count));
                                             });
-                                            let uv = egui::vec2(
-                                                1.0 / self.grid.columns as f32,
-                                                1.0 / self.grid.rows as f32,
-                                            );
-                                            let sheet_frame = range.start + self.frame;
-                                            let min = egui::pos2(
-                                                (sheet_frame % self.grid.columns) as f32 * uv.x,
-                                                (sheet_frame / self.grid.columns) as f32 * uv.y,
-                                            );
-                                            area = egui::Rect::from_min_size(min, uv);
-                                            size = Vec2::new(
-                                                size.x / self.grid.columns as f32,
-                                                size.y / self.grid.rows as f32,
-                                            );
+                                            if let Some(frame) = layout.frame(range.start + self.frame) {
+                                                let image_size = size;
+                                                size = Vec2::new(frame.width as f32, frame.height as f32);
+                                                let min = egui::pos2(frame.x as f32 / image_size.x, frame.y as f32 / image_size.y);
+                                                area = egui::Rect::from_min_size(min, size / image_size);
+                                            }
                                         }
                                         Err(error) => {
                                             self.playback = None;
@@ -1607,6 +1609,35 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
         }
         _ => Ok(None),
     }
+}
+
+fn sprite_padding_controls(ui: &mut egui::Ui, padding: &mut GridPadding, locked: bool) -> bool {
+    let mut changed = false;
+    egui::CollapsingHeader::new("Viền và khoảng cách (px)").show(ui, |ui| {
+        if locked {
+            ui.label("Bỏ các chuyển động đã thêm trước khi đổi kích thước lưới.");
+        }
+        ui.add_enabled_ui(!locked, |ui| {
+            for pair in [
+                [("Trái", &mut padding.left), ("Phải", &mut padding.right)],
+                [("Trên", &mut padding.top), ("Dưới", &mut padding.bottom)],
+                [
+                    ("Cách cột", &mut padding.gap_x),
+                    ("Cách hàng", &mut padding.gap_y),
+                ],
+            ] {
+                ui.horizontal_wrapped(|ui| {
+                    for (label, value) in pair {
+                        ui.label(label);
+                        changed |= ui
+                            .add(egui::DragValue::new(value).range(0..=8_192))
+                            .changed();
+                    }
+                });
+            }
+        });
+    });
+    changed
 }
 
 fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui::Rect) {

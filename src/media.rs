@@ -212,41 +212,114 @@ pub struct Frame {
     pub height: u32,
 }
 
+/// Margins outside the grid and gaps between adjacent cells, in source pixels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GridPadding {
+    pub left: u32,
+    pub right: u32,
+    pub top: u32,
+    pub bottom: u32,
+    pub gap_x: u32,
+    pub gap_y: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GridLayout {
+    columns: u32,
+    count: u32,
+    cell_width: u32,
+    cell_height: u32,
+    padding: GridPadding,
+}
+
+impl GridLayout {
+    pub fn frame_count(self) -> u32 {
+        self.count
+    }
+
+    pub fn frame(self, index: u32) -> Option<Frame> {
+        (index < self.count).then(|| self.rect(index))
+    }
+
+    fn rect(self, index: u32) -> Frame {
+        let column = index % self.columns;
+        let row = index / self.columns;
+        Frame {
+            x: self.padding.left + column * self.cell_width + column * self.padding.gap_x,
+            y: self.padding.top + row * self.cell_height + row * self.padding.gap_y,
+            width: self.cell_width,
+            height: self.cell_height,
+        }
+    }
+}
+
 impl Grid {
     pub fn frames(self, width: u32, height: u32) -> Result<Vec<Frame>> {
-        let count = self.frame_count(width, height)?;
-        let cell_w = width / self.columns;
-        let cell_h = height / self.rows;
-        let mut frames = Vec::with_capacity(count as usize);
-        for y in 0..self.rows {
-            for x in 0..self.columns {
-                frames.push(Frame {
-                    x: x * cell_w,
-                    y: y * cell_h,
-                    width: cell_w,
-                    height: cell_h,
-                });
-            }
-        }
-        Ok(frames)
+        self.frames_with_padding(width, height, GridPadding::default())
+    }
+
+    pub fn frames_with_padding(
+        self,
+        width: u32,
+        height: u32,
+        padding: GridPadding,
+    ) -> Result<Vec<Frame>> {
+        let layout = self.layout(width, height, padding)?;
+        Ok((0..layout.frame_count())
+            .map(|index| layout.rect(index))
+            .collect())
     }
 
     pub fn frame_count(self, width: u32, height: u32) -> Result<u32> {
+        Ok(self
+            .layout(width, height, GridPadding::default())?
+            .frame_count())
+    }
+
+    pub fn layout(self, width: u32, height: u32, padding: GridPadding) -> Result<GridLayout> {
         ensure!(
             self.columns > 0 && self.rows > 0 && (1..=120).contains(&self.fps),
             "Số hàng, cột hoặc FPS không hợp lệ"
         );
-        ensure!(
-            self.columns <= width
-                && self.rows <= height
-                && width.is_multiple_of(self.columns)
-                && height.is_multiple_of(self.rows),
-            "Kích thước ảnh phải chia hết cho số hàng và cột"
-        );
         let count = u64::from(self.columns) * u64::from(self.rows);
         ensure!(count <= 65_536, "Một sheet được hỗ trợ tối đa 65.536 khung");
-        Ok(count as u32)
+        let cell_width = sprite_cell_size(
+            width,
+            self.columns,
+            padding.left,
+            padding.right,
+            padding.gap_x,
+        )
+        .context("Chiều ngang của lưới sprite")?;
+        let cell_height = sprite_cell_size(
+            height,
+            self.rows,
+            padding.top,
+            padding.bottom,
+            padding.gap_y,
+        )
+        .context("Chiều dọc của lưới sprite")?;
+        Ok(GridLayout {
+            columns: self.columns,
+            count: count as u32,
+            cell_width,
+            cell_height,
+            padding,
+        })
     }
+}
+
+fn sprite_cell_size(length: u32, cells: u32, before: u32, after: u32, gap: u32) -> Result<u32> {
+    let skipped = u64::from(before) + u64::from(after) + u64::from(cells - 1) * u64::from(gap);
+    let remaining = u64::from(length)
+        .checked_sub(skipped)
+        .context("Viền và khoảng cách vượt kích thước ảnh")? as u32;
+    ensure!(
+        remaining >= cells && remaining.is_multiple_of(cells),
+        "Phần ảnh sau khi trừ viền và khoảng cách phải chia đều cho lưới"
+    );
+    Ok(remaining / cells)
 }
 
 pub fn frame_image(source: &RgbaImage, frame: Frame) -> RgbaImage {
