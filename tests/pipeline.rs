@@ -3259,7 +3259,12 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         mpk_fixture::index(&[(2, 0, 4, 0), (3, 0, mesh.len() as u32, 3 << 1)], true),
     )?;
     fs::write(&shard, b"mesh")?;
-    fs::write(&numbered, mesh)?;
+    fs::write(&numbered, &mesh)?;
+    fs::write(folder.join("Extra.mpk"), &mesh)?;
+    fs::write(
+        folder.join("Extra.mpkinfo"),
+        mpk_fixture::index(&[(4, 0, mesh.len() as u32, 0)], false),
+    )?;
     fs::write(&orphan, b"data")?;
 
     let db = catalog::database(&temp.path().join("folder.sqlite3"))?;
@@ -3283,8 +3288,26 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
         ids
     };
     let assets = catalog::assets(&db)?;
-    assert_eq!(ids(&assets), [2, 3]);
-    let mesh = assets
+    assert_eq!(ids(&assets), [2, 3, 4]);
+    let mut persisted = serde_json::to_value(&summary)?;
+    let reopened: jobs::Summary = serde_json::from_value(persisted.clone())?;
+    let (line, report) = reopened
+        .mpk_results
+        .iter()
+        .find(|(_, report)| report.source.ends_with("Resources12.MPKINFO"))
+        .unwrap();
+    assert_eq!(reopened.log[*line], report.to_string());
+    assert_eq!(report.archives.len(), 2);
+    let scoped: Vec<_> = assets
+        .into_iter()
+        .filter(|asset| report.contains(asset))
+        .collect();
+    assert_eq!(ids(&scoped), [2, 3]);
+    persisted.as_object_mut().unwrap().remove("mpk_results");
+    assert!(serde_json::from_value::<jobs::Summary>(persisted)?
+        .mpk_results
+        .is_empty());
+    let mesh = scoped
         .into_iter()
         .find(|asset| asset.format == "MESSIAH MESH")
         .unwrap();
@@ -3331,6 +3354,10 @@ fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<
     assert!(ids(&catalog::assets(&explicit)?).is_empty());
     let (assets, shard_summary) = scan(vec![numbered], &explicit)?;
     assert_eq!(ids(&assets), [3]);
+    let report = shard_summary.mpk_results.values().next().unwrap();
+    assert!(report.source.ends_with("Resources123.mpk"));
+    assert_eq!(report.archives.len(), 1);
+    assert!(report.contains(assets.iter().find(|a| a.format == "MESSIAH MESH").unwrap()));
     assert!(shard_summary
         .log
         .iter()

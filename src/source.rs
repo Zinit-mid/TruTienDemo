@@ -2,8 +2,9 @@ use crate::catalog::{
     Asset, Group, Origin, PckOrigin, SerializedSource, UnityObjectOrigin, UnityOrigin,
 };
 use anyhow::{anyhow, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -258,11 +259,38 @@ fn safe_entry<R: Read>(entry: &ZipFile<'_, R>) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MpkScanReport {
+    pub source: PathBuf,
+    pub archives: BTreeSet<PathBuf>,
+    pub indexed: usize,
+    pub models: usize,
+    pub images: usize,
+    pub unidentified: usize,
+}
+
+impl MpkScanReport {
+    pub fn contains(&self, asset: &Asset) -> bool {
+        matches!(&asset.origin, Origin::Mpk(entry) if self.archives.contains(&entry.archive))
+    }
+}
+
+impl std::fmt::Display for MpkScanReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Quét MPK {} · {} mục đã lập chỉ mục · Nhận diện {} mô hình 3D, {} ảnh hoặc texture · {} mục chưa nhận diện nội dung",
+            self.source.display(), self.indexed, self.models, self.images, self.unidentified
+        )
+    }
+}
+
 pub enum ScanItem {
     Asset(Asset),
     Warning(String),
     Info(String),
     SourceFolder(PathBuf),
+    MpkReport(MpkScanReport),
 }
 
 fn scan_archive(
