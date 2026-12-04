@@ -1,4 +1,4 @@
-use super::{half, Channel, MeshGlb, Reader, Stream};
+use super::{half_to_f32, Channel, MeshGlb, Reader, Stream};
 use crate::{catalog::Asset, source};
 use anyhow::{bail, ensure, Result};
 use glam::{Mat4, Vec3};
@@ -119,7 +119,7 @@ impl Skin {
                 let value = &vertices[weight_at + slot * weight_size..][..weight_size];
                 let weight = match weights.format {
                     0 => f32::from_le_bytes(value.try_into()?),
-                    1 => half(u16::from_le_bytes(value.try_into()?)),
+                    1 => half_to_f32(u16::from_le_bytes(value.try_into()?)),
                     2 => f32::from(value[0]) / 255.0,
                     _ => f32::from(u16::from_le_bytes(value.try_into()?)) / 65535.0,
                 };
@@ -186,11 +186,21 @@ impl Skin {
         }
         let first_joint = 2;
         let joints: Vec<_> = (first_joint..first_joint + self.rest.len()).collect();
-        let rig = source::unity_mesh_rig(asset, self.rest.len())
-            .ok()
-            .flatten();
+        let mut notes = Vec::new();
+        let mut rig = match source::unity_mesh_rig(asset, self.rest.len()) {
+            Ok(rig) => rig,
+            Err(error) => {
+                notes.push(format!(
+                    "Không dựng được cây xương từ dữ liệu cảnh Unity: {error:#}"
+                ));
+                None
+            }
+        };
+        if let Some(rig) = &mut rig {
+            notes.append(&mut rig.notes);
+        }
         let localized = rig.as_ref().and_then(|rig| {
-            let matrices = rig
+            let mut matrices = rig
                 .joints
                 .iter()
                 .enumerate()
@@ -200,7 +210,25 @@ impl Skin {
                         .map_or(self.rest[i], |parent| self.inverse[parent] * self.rest[i])
                 })
                 .collect::<Vec<_>>();
-            matrices.iter().all(decomposable).then_some(matrices)
+            if !matrices.iter().all(decomposable) {
+                notes.push("Bind pose Unity có xương bị lệch trục. Bỏ cây xương cảnh".to_owned());
+                return None;
+            }
+            // A joint whose Transform parent is its parent joint takes its scene pose,
+            // which is the rest pose Unity animates from. Other joints keep the bind pose.
+            let scene = rig
+                .joints
+                .iter()
+                .zip(&mut matrices)
+                .map(|(joint, matrix)| match joint.frame {
+                    Some(frame) if joint.direct_parent && decomposable(&frame) => {
+                        *matrix = frame;
+                        true
+                    }
+                    _ => false,
+                })
+                .collect::<Vec<_>>();
+            Some((matrices, scene))
         });
         let resolved = localized.is_some();
         let skin_name = if resolved {
@@ -212,19 +240,20 @@ impl Skin {
         nodes[0]["skin"] = json!(0);
         let mut children = vec![Vec::new(); joints.len() + first_joint];
         for (i, matrix) in self.rest.into_iter().enumerate() {
-            let (name, matrix, parent) = if let (Some(rig), Some(matrices)) = (&rig, &localized) {
-                (
-                    rig.joints[i].name.clone(),
-                    matrices[i],
-                    rig.joints[i].parent.map_or(1, |index| first_joint + index),
-                )
-            } else {
-                let name = self.hashes.get(i).map_or_else(
-                    || format!("Joint_{i}"),
-                    |hash| format!("Joint_{i}_{hash:08X}"),
-                );
-                (name, matrix, 1)
-            };
+            let (name, matrix, parent) =
+                if let (Some(rig), Some((matrices, _))) = (&rig, &localized) {
+                    (
+                        rig.joints[i].name.clone(),
+                        matrices[i],
+                        rig.joints[i].parent.map_or(1, |index| first_joint + index),
+                    )
+                } else {
+                    let name = self.hashes.get(i).map_or_else(
+                        || format!("Joint_{i}"),
+                        |hash| format!("Joint_{i}_{hash:08X}"),
+                    );
+                    (name, matrix, 1)
+                };
             children[parent].push(first_joint + i);
             nodes.push(json!({"name":name,"matrix":matrix.to_cols_array()}));
         }
@@ -249,8 +278,21 @@ impl Skin {
             None,
             json!({"componentType":5126,"count":count,"type":"MAT4"}),
         );
-        if let (Some(rig), Some(matrices)) = (rig, localized) {
-            add_animations(glb, document, &mut nodes, first_joint, rig, &matrices);
+        if let (Some(rig), Some((matrices, scene))) = (rig, localized) {
+            add_animations(
+                glb,
+                document,
+                &mut nodes,
+                first_joint,
+                rig,
+                (&matrices, &scene),
+                &mut notes,
+            );
+        }
+        if !notes.is_empty() {
+            let mut extras = Map::new();
+            extras.insert(crate::model::UNITY_NOTES.to_owned(), json!(notes));
+            document["asset"]["extras"] = Value::Object(extras);
         }
         document["nodes"] = json!(nodes);
         document["scenes"][0]["nodes"] = json!([0, 1]);
@@ -265,20 +307,44 @@ fn add_animations(
     nodes: &mut [Value],
     first_joint: usize,
     rig: source::UnityRig,
-    matrices: &[Mat4],
+    (matrices, scene): (&[Mat4], &[bool]),
+    notes: &mut Vec<String>,
 ) {
     let mut animations = Vec::new();
     for clip in rig.clips {
-        if !clip.tracks.iter().all(|(joint, _)| {
-            rig.joints[*joint]
-                .frame
-                .is_some_and(|frame| frame.abs_diff_eq(matrices[*joint], 1e-4))
-        }) {
+        // Tracks are local to the Transform parent. A joint that keeps its bind pose
+        // can only be animated when that pose matches its Transform.
+        let total = clip.tracks.len();
+        let tracks = clip
+            .tracks
+            .into_iter()
+            .filter(|(joint, _)| {
+                scene[*joint]
+                    || rig.joints[*joint]
+                        .frame
+                        .is_some_and(|frame| frame.abs_diff_eq(matrices[*joint], 1e-4))
+            })
+            .collect::<Vec<_>>();
+        if tracks.len() < total && notes.len() <= 32 {
+            notes.push(if tracks.is_empty() {
+                format!(
+                    "Bỏ clip \"{}\": xương được animate có tư thế cảnh khác bind pose",
+                    clip.name
+                )
+            } else {
+                format!(
+                    "Clip \"{}\": bỏ {}/{total} track trên xương có tư thế cảnh khác bind pose",
+                    clip.name,
+                    total - tracks.len()
+                )
+            });
+        }
+        if tracks.is_empty() {
             continue;
         }
         let mut channels = Vec::new();
         let mut samplers = Vec::new();
-        for (joint, track) in clip.tracks {
+        for (joint, track) in tracks {
             let node = &mut nodes[first_joint + joint];
             if node
                 .as_object_mut()

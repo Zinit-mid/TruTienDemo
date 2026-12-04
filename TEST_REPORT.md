@@ -1,4 +1,106 @@
-# Kiểm thử v0.18.12
+# Kiểm thử v0.18.27
+
+- Linux x86_64 đã qua format, Clippy và 53 bài kiểm thử. Ca giao diện egui mô phỏng mở và quét PNG, chỉnh tốc độ động tác, lưu cấu hình, xuất cả bộ rồi mở lại thư viện để kiểm tra cấu hình đã lưu.
+- Godot 4.7.2 headless đã nạp cảnh xuất từ ca giao diện. Kiểm tra hai clip, số khung, tốc độ, chế độ lặp, texture dùng chung, gốc sprite ở giữa mép dưới và phát clip có tên tiếng Việt.
+
+## Kết quả v0.18.26
+
+- Windows x64 qua format, Clippy và 52 bài kiểm thử tích hợp. Ca hồi quy kiểm tra dùng lại tên hiện có, từ chối tên trùng, giữ vị trí trong bộ và khôi phục bản nháp khi hủy sửa.
+- GitHub Actions Windows đã qua format, Clippy, kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47331405496).
+
+## Kết quả v0.18.25
+
+- Windows x64 đã qua format, Clippy và 51 bài kiểm thử tích hợp. Ca hồi quy quét mọi pixel trong sheet mẫu có viền bất đối xứng, khoảng đệm trên cả hai trục và mép ngoài. Có kiểm tra lưới một ô với khoảng cách lớn.
+- Kiểm tra egui mô phỏng trên Windows cho thấy hai ô hợp lệ trả về đúng chỉ số, còn cú bấm vào khoảng đệm không trả về khung. Chưa thử bằng chuột trên cửa sổ ứng dụng.
+- GitHub Actions Windows qua format, Clippy, 51 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47329269641).
+
+## Kết quả v0.18.24
+
+- Windows x64 đã qua format, Clippy và 50 bài kiểm thử tích hợp. Kiểm tra lưu riêng cấu hình cho hai ảnh, đóng/mở lại SQLite, phát hiện kích thước nguồn thay đổi và từ chối đoạn khung lỗi mà vẫn giữ cấu hình đã lưu.
+- Kiểm tra bổ sung với Studio và egui mô phỏng trên Windows. Chọn ảnh, chờ xem trước tải xong, xác nhận tự nạp lưới và danh sách động tác, thay FPS rồi nạp lại thủ công. Kiểm tra lưu thiết lập mới và đọc lại sau khi mở thư viện. Chưa thử bằng thao tác chuột trên cửa sổ ứng dụng.
+- GitHub Actions Windows đã qua format, Clippy, 50 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47327168058).
+
+## Kết quả v0.18.23
+
+- Windows x64 đã qua format, Clippy và 49 bài kiểm thử tích hợp. Kiểm tra viền bất đối xứng, khoảng đệm cả hai trục, kích thước sai, độ trong suốt, tọa độ nguồn và Job từ bản cũ dùng mặc định bằng 0. Cả xuất một clip và xuất bộ Godot đều bỏ đúng viền và khoảng đệm.
+- Godot 4.7.2 headless trên Windows mở cảnh từ bộ cắt có viền. Hai khung trích từ hai hàng đúng kích thước 3 × 4, màu và alpha. Gốc sprite ở giữa mép dưới. Chưa thử thao tác qua giao diện Game Asset Studio.
+- GitHub Actions Windows đã qua format, Clippy, 49 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47325136609).
+
+## Kết quả v0.18.22
+
+- Windows x64 đã qua format, Clippy và 48 bài kiểm thử. Ca hồi quy kiểm tra hai chuyển động dùng chung khung, thứ tự khung, alpha, FPS, chế độ lặp, tên trùng và chạy lại với cùng thư mục đích. Đặt thư mục tạm của bộ kiểm thử trong workspace để môi trường cục bộ cho phép đổi tên tệp nguyên tử.
+- Godot 4.7.2 headless trên Windows mở cảnh do tác vụ xuất tạo, chuyển từ idle sang attack, kiểm tra FPS, vòng lặp, gốc sprite, alpha và hai clip dùng cùng texture. Chưa kiểm tra thao tác giao diện Game Asset Studio trên Windows.
+- GitHub Actions Windows đã qua format, Clippy, 48 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47323340882).
+
+## Kết quả v0.18.21
+
+- Linux x86_64 đã qua format, Clippy và 47 bài kiểm thử tích hợp. Fixture tách khung 3–4 qua hai hàng, đối chiếu PNG, alpha, số thứ tự khung nguồn và thời gian. Chạy lại cùng đầu ra kiểm tra tính nhất quán. Tác vụ sprite trước phiên bản này vẫn mở được và dùng toàn bộ lưới.
+- Godot 4.7.2 chạy headless đã nhập cảnh AnimatedSprite2D do tác vụ xuất sprite tạo. Kiểm tra tên tiếng Việt có dấu ngoặc kép, thứ tự và alpha hai khung, 8 FPS, chế độ phát một lần, gốc ở giữa mép dưới và gọi play().
+- Đã biên dịch chéo, kiểm tra CRC và SHA-256 của gói portable Windows x64. GitHub Actions Windows đã qua format, Clippy, 47 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47319623400).
+- Chưa xác nhận thao tác giao diện trực tiếp trên Windows. Môi trường kiểm thử cục bộ chặn việc chạy lệnh smoke test.
+
+## Kết quả v0.18.20
+
+- Linux x86_64 đã qua format, Clippy và 46 bài kiểm thử tích hợp. Ca hồi quy kiểm tra chuyển một nhật ký quét kiểu cũ sang bản lưu riêng, giữ bản đó sau hai lần xuất, xóa tác vụ chờ khi hoàn tất, tải lại sau khi mở SQLite và thay bằng lượt quét mới.
+- Trên giao diện Linux, xuất tuần tự hai bộ MPK bằng Lần quét MPK gần nhất mà không chạy lại lượt quét. Mỗi thư mục chứa đúng một GLB và hai PNG của bộ tương ứng. Sau khi mở lại ứng dụng, hai bộ và nút xuất vẫn hiện trong nhật ký đã lưu. Bộ chọn thư mục được mô phỏng.
+- Kiểm tra CRC và SHA-256 của ZIP portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 46 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47306904808).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.19
+
+- Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Fixture có texture và mô hình nằm ở các phần MPK khác nhau trong cùng bộ. Xuất Tự động tạo đúng GLB và PNG, loại mục dữ liệu chưa nhận diện và mô hình của bộ MPK khác trong cùng thư mục.
+- Bấm Xuất 3D và ảnh từ Nhật ký trên giao diện Linux với hai bộ MPK mẫu. Bộ chọn thư mục được mô phỏng. Thư mục xuất và manifest chứa đúng 1 GLB cùng 2 PNG của một bộ.
+- Kiểm tra CRC và SHA-256 của ZIP portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47304588893).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.18
+
+- Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Fixture MPK xác nhận bộ lọc không lấy mô hình của bộ khác trong cùng thư mục và chỉ lấy đúng phần đã mở khi chọn tệp MPK lẻ. Nhật ký trước bản 0.18.18 vẫn đọc được và nhật ký mới giữ đúng dòng cùng bộ MPK sau khi lưu và đọc lại.
+- Trên giao diện Linux, hai bộ MPK mẫu cùng thư mục có hai mesh. Bấm Mở mô hình 3D trong Nhật ký chỉ hiện một mesh của bộ đã chọn. Bỏ lọc gói hiện lại cả hai. Bấm Mở ảnh và texture hiện đúng hai ảnh của bộ được chọn. Mở lại ứng dụng không chạy lượt quét mới và các nút trong nhật ký đã lưu vẫn hoạt động.
+- Biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47302584914).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.17
+
+- Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp. Các bài kiểm thử MPK xác nhận thống kê khi quét thư mục và mở trực tiếp một phần MPK, gồm mô hình, ảnh, tệp chưa nhận diện và cảnh báo gói thiếu.
+- Mở giao diện Linux với thư mục mẫu, rồi mở với cả thư mục và GLB rời. Cả hai lượt dùng chế độ tự tìm, bỏ qua tệp lạ trong thư mục và ghi đúng 1 mô hình 3D, 2 ảnh hoặc texture trong bộ MPK. Chọn nguồn tự động cho trường hợp một thư mục. Kéo thả thư mục trực tiếp qua XDND trên Linux cũng tự chọn nguồn, nhận diện đúng mô hình và ảnh, bỏ qua tệp lạ.
+- Biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47294601288).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.16
+
+- Linux x86_64 đã qua format, Clippy và 45 bài kiểm thử tích hợp.
+- Quét từ thư mục cha chứa game mẫu tìm đúng hai gói MPK trong thư mục Data, gồm một tên khớp hoàn toàn và một tên khớp theo tiền tố dài nhất. Gói thiếu chỉ mục và chỉ mục tham chiếu phần không có đều có cảnh báo. Mở riêng chỉ mục và phần MPK dùng cùng cách ghép.
+- Xuất GLB từ mesh MPK được tìm thấy trong lượt quét thư mục. GLB đọc lại được với hai subgrid.
+- Mở ứng dụng trên Linux với một thư mục cha chứa bộ Messiah trong ZIP portable. App lập chỉ mục đúng mesh trong gói mẫu và lưu cảnh báo cho gói MPK thiếu chỉ mục.
+- Đã biên dịch chéo và kiểm tra CRC, SHA-256 của gói portable Windows x64. GitHub Actions Windows đã qua format, Clippy, 45 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47290240152).
+- Chưa thử giao diện trực tiếp trên Windows hoặc với bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.15
+
+- Linux x86_64 đã qua format, Clippy và 44 bài kiểm thử tích hợp, gồm toàn bộ hồi quy Unity và MPK.
+- Mesh tĩnh Messiah bọc ZZZ4 trong mẫu có luồng T4H_B4H. Fixture xác nhận bộ đệm trước hoặc sau chỉ mục, vector tiếp tuyến đơn vị và vuông góc pháp tuyến, hai dấu binormal và giữ nguyên hình học khi luồng tiếp tuyến lỗi.
+- Godot 4.7.2 nhập GLB xuất từ gói mẫu và đọc đúng hai dấu tiếp tuyến +1 và −1. Vector tiếp tuyến đơn vị và vuông góc với pháp tuyến.
+- Biên dịch chéo và kiểm tra gói portable Windows x64 thành công. GitHub Actions Windows đã qua format, Clippy, 44 bài kiểm thử, build và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47282655054).
+- Chưa thử giao diện trực tiếp trên Windows hoặc dùng bản cài Where Winds Meet thực tế.
+
+## Kết quả v0.18.14
+
+- Dựa trên bản sửa 0.18.13, commit 7a5b3b2. Linux x86_64 đã qua format, Clippy và 43 bài kiểm thử tích hợp, gồm hồi quy Unity và giải nén ZSTD của bản nền.
+- Mesh tĩnh mẫu dùng bản ghi subgrid 16, 32 và 48 byte đều giữ hai subgrid, vị trí, pháp tuyến, UV và màu đỉnh khi xuất GLB. Bảng lệch căn chỉnh, bản ghi quá giới hạn và chỉ mục sai bị từ chối.
+- Giao diện Linux/Xvfb hiển thị hai subgrid với màu đỉnh đúng từ gói mẫu 48 byte trong ZIP portable.
+- Biên dịch chéo thành công bản Windows x64. GitHub Actions Windows đã qua format, Clippy, 43 bài kiểm thử, biên dịch và đóng gói. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47277438589).
+- Chưa mở giao diện trực tiếp trên Windows hoặc thử với bản cài Where Winds Meet.
+
+## Kết quả v0.18.13
+
+- Linux x86_64. Format, Clippy và 43 bài kiểm thử tích hợp đã qua.
+- Đưa thay đổi của PR #2 lên 0.18.12: kiểm tra lý do bỏ clip trong cảnh báo xuất của các bộ mẫu Legacy, Dense, Streamed, Euler và quaternion nén. Clip có track xương lạ giữ phần khớp, track đường dẫn rỗng bị bỏ riêng, Forearm đặt khác bind pose vẫn phát đủ ba track, Mesh dùng chung hai renderer chọn renderer đầu tiên.
+- Mục MPK ZSTD 200.000 byte gồm hai khối được nhận diện, đọc lại đúng từng byte qua nhiều lượt giải nén 64 KiB. Khung bị cắt ngắn được giữ nguyên dạng .zstd.
+- Chưa có kiểm thử tự động cho lỗi đọc đĩa giữa lượt quét vì khó tạo ổn định trên hệ tệp thường.
+- Chưa chạy GitHub Actions Windows và giao diện trên Windows cho bản này.
+
+## Kết quả v0.18.12
 
 - Linux x86_64. Format, Clippy và 41 bài kiểm thử tích hợp đã qua.
 - Fixture xác nhận mesh tĩnh có hai subgrid đọc được từ MPK bọc ZZZ4 và tệp rời với chỉ mục trước hoặc sau đỉnh. GLB giữ vị trí, chỉ mục, màu đỉnh, pháp tuyến và UV đã kiểm tra.

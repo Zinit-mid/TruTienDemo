@@ -1,5 +1,84 @@
 # Thay đổi
 
+## 0.18.27
+
+- Mở thư mục xuất trực tiếp từ thanh trạng thái hoặc nhật ký.
+- Gói Windows kèm sprite sheet mẫu có hai chuyển động và mã SHA-256 cho từng tệp.
+- Kiểm thử qua giao diện sprite mô phỏng, từ mở ảnh đến sửa, lưu và xuất bộ chuyển động Godot.
+
+## 0.18.26
+
+- Mở lại từng động tác trong bộ Godot để xem trước và chỉnh tên, đoạn khung, FPS hoặc chế độ lặp. Có thể hủy sửa để khôi phục phần xem trước.
+
+## 0.18.25
+
+- Hiện lưới trên sprite sheet và chọn đoạn khung bằng cách bấm ô đầu, rồi ô cuối. Vùng chọn dùng chung cho xem trước, PNG và bộ chuyển động Godot.
+- Phép chọn bám theo tọa độ cắt, kể cả sprite sheet có viền hoặc khoảng cách giữa các ô.
+
+## 0.18.24
+
+- Lưu cấu hình sprite theo từng ảnh, gồm lưới, viền, khoảng đệm, đoạn khung, FPS, chế độ lặp và danh sách động tác Godot.
+- Ảnh được nạp lại với cấu hình đã lưu khi mở. Có thể khôi phục cấu hình bằng nút Nạp cấu hình đã lưu. App cảnh báo khi ảnh nguồn đổi kích thước.
+
+## 0.18.23
+
+- Cắt sprite sheet có viền ngoài bất đối xứng và khoảng đệm giữa các ô. Xem trước, PNG và cảnh Godot dùng cùng tọa độ cắt theo ảnh nguồn.
+- Manifest ghi cấu hình viền và khoảng cách khi được dùng. Tác vụ tạo từ các phiên bản cũ mặc định dùng lưới không có viền hay khoảng đệm.
+
+## 0.18.22
+
+- Gom nhiều chuyển động từ cùng một sprite sheet vào một cảnh Godot 4. Mỗi động tác có tên, đoạn khung, FPS và chế độ lặp riêng.
+- Các động tác dùng chung khung sẽ tham chiếu cùng một PNG. Manifest của bộ chuyển động dùng schema 2.
+
+## 0.18.21
+
+- Tách một đoạn khung từ lưới sprite, đặt tên chuyển động, xem trước phát một lần hoặc lặp và xuất PNG trong suốt kèm JSON.
+- Tùy chọn xuất SpriteFrames và cảnh AnimatedSprite2D cho Godot 4. Cảnh giữ tên clip, FPS, chế độ lặp và gốc ở giữa mép dưới.
+
+## 0.18.20
+
+- Nhật ký giữ riêng lần quét MPK gần nhất sau khi xuất hoặc chạy tác vụ khác. Dùng mục Lần quét MPK gần nhất để quay lại mở hoặc xuất từng bộ mà không cần quét lại.
+- Kết quả quét đã lưu giữ nguyên các nút mở và xuất sau khi khởi động lại ứng dụng. Tác vụ gần nhất vẫn hiện kết quả và đường dẫn đầu ra.
+
+## 0.18.19
+
+- Thêm nút Xuất 3D và ảnh ngay tại từng bộ MPK trong Nhật ký. Chọn thư mục đích một lần để xuất các mô hình và ảnh đã nhận diện của bộ đó.
+- Dùng chế độ Tự động. Mesh tương thích xuất GLB, ảnh và texture tương thích xuất PNG. Tệp phù hợp dạng gốc được giữ nguyên. Nhật ký và manifest ghi lý do nếu chuyển đổi thất bại.
+
+## 0.18.18
+
+- Mở mô hình 3D hoặc ảnh và texture ngay từ dòng kết quả MPK trong Nhật ký tác vụ. Bộ lọc chỉ lấy tài nguyên trong các phần MPK thuộc bộ đã chọn, kể cả khi có nhiều bộ cùng thư mục.
+- Hiện tên bộ đang lọc phía trên danh sách để bỏ lọc khi cần. Nút trong Nhật ký còn dùng được sau khi mở lại app nếu lượt quét vẫn là tác vụ gần nhất.
+
+## 0.18.17
+
+- Nhật ký quét ghi đường dẫn từng chỉ mục hoặc gói MPK đã mở và số mục được lập chỉ mục, số mô hình 3D và ảnh hoặc texture nhận diện qua chữ ký, cùng số mục chưa nhận diện được nội dung.
+- Kéo thả thư mục hoặc mở từ dòng lệnh dùng cùng chế độ tự tìm dữ liệu game với nút + Thư mục. Khi kéo nhiều thư mục hoặc trộn thư mục và tệp, app hiện kết quả của tất cả nguồn.
+
+## 0.18.16
+
+- Quét thư mục cài game ghép mỗi gói MPK với đúng chỉ mục MPKINFO theo tên khớp dài nhất, kể cả khi nhiều bộ trùng tiền tố. Mở MPK hoặc MPKINFO trực tiếp dùng cùng quy tắc.
+- Nhật ký báo tên gói MPK thiếu chỉ mục ngay khi quét thư mục cha. Các bộ có chỉ mục vẫn được quét tiếp.
+
+## 0.18.15
+
+- Xuất thuộc tính TANGENT của mesh tĩnh Messiah từ luồng T4H_B4H. Chuẩn hóa tiếp tuyến và tính dấu theo binormal.
+- Mesh có dữ liệu tiếp tuyến không hợp lệ vẫn xem và xuất được hình học. Gói MPK mẫu chứa hai subgrid với hai dấu tiếp tuyến.
+
+## 0.18.14
+
+- Đọc bảng subgrid của mesh tĩnh Messiah với bản ghi 16–128 byte căn chỉnh 4 byte. Tính độ dài từ bố cục tệp và kiểm tra phạm vi chỉ mục trước khi xuất GLB.
+- Gói MPK mẫu dùng bản ghi 48 byte. Kiểm thử tiếp tục bao phủ bố cục 32 byte và thêm trường hợp 16 byte.
+
+## 0.18.13
+
+- Báo lý do khi bỏ clip, track hoặc cây xương cảnh của Mesh Unity. Lý do hiện trong cảnh báo tác vụ xuất và `asset.extras.gameAssetStudioNotes` của GLB.
+- Giữ clip khi có track cho đối tượng không phải xương, kể cả đường dẫn rỗng của gốc animation. Chỉ bỏ các track đó.
+- Xương có Transform cha là xương cha dùng tư thế trong cảnh làm tư thế nghỉ, nên clip không còn bị bỏ khi tư thế cảnh khác bind pose.
+- Mesh dùng chung bởi nhiều SkinnedMeshRenderer lấy cây xương của renderer đầu tiên thay vì rơi về bind pose. Báo số AnimationClip bị bỏ vì vượt 4 MiB hoặc giới hạn 64 clip.
+- Quét MPK giải nén mục ZSTD theo luồng và chỉ giữ phần đầu để nhận diện, không còn giữ toàn bộ dữ liệu trong bộ nhớ.
+- Lỗi đọc đĩa ở một mục hoặc một gói MPK chỉ bỏ qua mục đó và ghi cảnh báo, không dừng cả lượt quét.
+
 ## 0.18.12
 
 - Xem và xuất GLB cho mesh tĩnh Messiah subtype 8 có một khối hình học tương thích. Giữ chỉ mục, subgrid, pháp tuyến, màu đỉnh và UV khi có.

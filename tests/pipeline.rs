@@ -89,6 +89,8 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
             target: target.clone(),
             asset: Box::new(asset.clone()),
             grid,
+            padding: Default::default(),
+            clip: Default::default(),
         },
         &Control::default(),
         |_| {},
@@ -124,6 +126,462 @@ fn image_grid_preserves_rgba_and_writes_consistent_pivot() -> Result<()> {
         *image::open(converted)?.into_rgba8().get_pixel(0, 0),
         Rgba([255, 0, 0, 128])
     );
+    Ok(())
+}
+
+#[test]
+fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
+    use game_asset_studio::media::SpriteClip;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet.png");
+    let sheet = RgbaImage::from_fn(6, 4, |x, y| Rgba([x as u8 / 2, y as u8 / 2, 42, 127]));
+    sheet.save(&path)?;
+    let db = catalog::database(&temp.path().join("sprite.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let target = jobs::output_dir(temp.path())?;
+    let request = Job::Sprites {
+        target: target.clone(),
+        asset: Box::new(assets.pop().unwrap()),
+        grid: Grid {
+            columns: 3,
+            rows: 2,
+            fps: 8,
+        },
+        padding: Default::default(),
+        clip: SpriteClip {
+            name: "Chém \"mạnh\"".to_owned(),
+            frames: Some([3, 4]),
+            play_once: true,
+            godot: true,
+        },
+    };
+    let mut old_job = serde_json::to_value(&request)?;
+    let old_fields = old_job["Sprites"].as_object_mut().unwrap();
+    old_fields.remove("clip");
+    old_fields.remove("padding");
+    let Job::Sprites { clip, padding, .. } = serde_json::from_value(old_job)? else {
+        unreachable!()
+    };
+    assert_eq!(clip.frame_range(6)?, 0..6);
+    assert!(!clip.godot);
+    assert_eq!(padding, Default::default());
+    for frames in [Some([0, 1]), Some([3, 2]), Some([5, 7])] {
+        assert!(SpriteClip {
+            frames,
+            ..SpriteClip::default()
+        }
+        .frame_range(6)
+        .is_err());
+    }
+
+    for _ in 0..2 {
+        let summary = jobs::execute(&db, &request, &Control::default(), |_| {})?;
+        assert_eq!(summary.progress.done, 2);
+    }
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["clip"], json!("Chém \"mạnh\""));
+    assert_eq!(manifest["loop"], json!(false));
+    assert_eq!(manifest["frames"].as_array().unwrap().len(), 2);
+    assert_eq!(manifest["frames"][0]["source_rect"], json!([4, 0, 2, 2]));
+    assert_eq!(manifest["frames"][1]["source_rect"], json!([0, 2, 2, 2]));
+    assert_eq!(manifest["frames"][0]["source_index"], 2);
+    assert_eq!(manifest["frames"][1]["time_seconds"], 0.125);
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00000.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([2, 0, 42, 127])
+    );
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00001.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([0, 1, 42, 127])
+    );
+    let tres =
+        fs::read_to_string(target.join(manifest["godot"]["sprite_frames"].as_str().unwrap()))?;
+    assert!(tres.contains("Animations/frame-00001.png"));
+    assert!(!tres.contains("Animations/frame-00002.png"));
+    assert!(tres.contains("\"loop\": false"));
+    assert!(tres.contains("\"speed\": 8.0"));
+    let scene = fs::read_to_string(target.join(manifest["godot"]["scene"].as_str().unwrap()))?;
+    assert!(scene.contains("path=\"SpriteFrames.tres\""));
+    assert!(scene.contains("offset = Vector2(0, -1)"));
+    Ok(())
+}
+
+#[test]
+fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Result<()> {
+    use game_asset_studio::media::{NamedSpriteClip, SpriteClip};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet.png");
+    RgbaImage::from_fn(8, 2, |x, _| Rgba([x as u8, 0, 0, 127])).save(&path)?;
+    let db = catalog::database(&temp.path().join("sprite-batch.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let grid = Grid {
+        columns: 4,
+        rows: 1,
+        fps: 10,
+    };
+    let clips = vec![
+        NamedSpriteClip {
+            clip: SpriteClip {
+                name: "idle".into(),
+                frames: Some([2, 3]),
+                ..Default::default()
+            },
+            fps: 6,
+        },
+        NamedSpriteClip {
+            clip: SpriteClip {
+                name: "đánh".into(),
+                frames: Some([3, 4]),
+                play_once: true,
+                ..Default::default()
+            },
+            fps: 12,
+        },
+    ];
+    let task = Job::GodotSpriteBatch {
+        target: target.clone(),
+        asset: asset.clone(),
+        grid,
+        padding: Default::default(),
+        clips: clips.clone(),
+    };
+    for _ in 0..2 {
+        let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+        assert_eq!(summary.progress.done, 3);
+    }
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["schema_version"], 2);
+    assert_eq!(manifest["frames"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        manifest["clips"][0],
+        json!({"name": "idle", "fps": 6, "loop": true, "source_indices": [1, 2]})
+    );
+    assert_eq!(
+        manifest["clips"][1],
+        json!({"name": "đánh", "fps": 12, "loop": false, "source_indices": [2, 3]})
+    );
+    assert!(!target.join("Animations/frame-00000.png").exists());
+    assert_eq!(
+        *image::open(target.join("Animations/frame-00002.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([4, 0, 0, 127])
+    );
+    let resource = fs::read_to_string(target.join("SpriteFrames.tres"))?;
+    assert_eq!(resource.matches("[ext_resource").count(), 3);
+    assert_eq!(resource.matches("ExtResource(\"3\")").count(), 2);
+    assert!(resource.contains("\"name\": &\"đánh\""));
+    let scene = fs::read_to_string(target.join("AnimatedSprite2D.tscn"))?;
+    assert!(scene.contains("animation = &\"idle\""));
+    assert!(scene.contains("offset = Vector2(0, -1)"));
+
+    let invalid_target = jobs::output_dir(temp.path())?;
+    let mut duplicates = clips;
+    duplicates[1].clip.name = " idle ".into();
+    let invalid = Job::GodotSpriteBatch {
+        target: invalid_target.clone(),
+        asset,
+        grid,
+        padding: Default::default(),
+        clips: duplicates,
+    };
+    assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
+    assert!(!invalid_target.join("Animations").exists());
+    Ok(())
+}
+
+#[test]
+fn sprite_padding_excludes_asymmetric_margins_and_gaps_from_all_exports() -> Result<()> {
+    use game_asset_studio::media::{Frame, GridPadding, NamedSpriteClip, SpriteClip};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet-with-gaps.png");
+    let grid = Grid {
+        columns: 2,
+        rows: 2,
+        fps: 8,
+    };
+    let padding = GridPadding {
+        left: 1,
+        right: 3,
+        top: 2,
+        bottom: 1,
+        gap_x: 2,
+        gap_y: 2,
+    };
+    let layout = grid.layout(12, 13, padding)?;
+    assert_eq!(layout.frame_count(), 4);
+    assert_eq!(
+        layout.frame(0),
+        Some(Frame {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4
+        })
+    );
+    assert_eq!(
+        layout.frame(3),
+        Some(Frame {
+            x: 6,
+            y: 8,
+            width: 3,
+            height: 4
+        })
+    );
+    assert_eq!(layout.frame(4), None);
+    assert!(grid.layout(11, 13, padding).is_err());
+    assert!(grid.layout(5, 13, padding).is_err());
+    assert!(grid
+        .layout(
+            12,
+            13,
+            GridPadding {
+                top: u32::MAX,
+                ..padding
+            }
+        )
+        .is_err());
+
+    let mut sheet = RgbaImage::from_pixel(12, 13, Rgba([255, 0, 255, 255]));
+    for (index, (x, y)) in [(1, 2), (6, 2), (1, 8), (6, 8)].into_iter().enumerate() {
+        for dy in 0..4 {
+            for dx in 0..3 {
+                sheet.put_pixel(
+                    x + dx,
+                    y + dy,
+                    Rgba([index as u8 + 1, dx as u8, dy as u8, 127]),
+                );
+            }
+        }
+    }
+    sheet.save(&path)?;
+    let db = catalog::database(&temp.path().join("padded.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let asset = Box::new(assets.pop().unwrap());
+    let target = jobs::output_dir(temp.path())?;
+    let clip = SpriteClip {
+        name: "attack".into(),
+        frames: Some([2, 3]),
+        ..Default::default()
+    };
+    let task = Job::Sprites {
+        target: target.clone(),
+        asset: asset.clone(),
+        grid,
+        padding,
+        clip: clip.clone(),
+    };
+    let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 2);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["padding"], json!(padding));
+    assert_eq!(manifest["frames"][0]["source_rect"], json!([6, 2, 3, 4]));
+    assert_eq!(manifest["frames"][1]["source_rect"], json!([1, 8, 3, 4]));
+    let output = image::open(target.join("Animations/frame-00001.png"))?.to_rgba8();
+    assert_eq!(output.dimensions(), (3, 4));
+    assert_eq!(*output.get_pixel(2, 3), Rgba([3, 2, 3, 127]));
+
+    let batch_root = jobs::output_dir(temp.path())?;
+    let batch = Job::GodotSpriteBatch {
+        target: batch_root.clone(),
+        asset,
+        grid,
+        padding,
+        clips: vec![
+            NamedSpriteClip { clip, fps: 8 },
+            NamedSpriteClip {
+                clip: SpriteClip {
+                    name: "run".into(),
+                    frames: Some([3, 4]),
+                    ..Default::default()
+                },
+                fps: 10,
+            },
+        ],
+    };
+    let summary = jobs::execute(&db, &batch, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 3);
+    let manifest = read_json(&batch_root.join("manifest.json"))?;
+    assert_eq!(manifest["padding"], json!(padding));
+    assert_eq!(manifest["frames"][2]["source_rect"], json!([6, 8, 3, 4]));
+    assert_eq!(
+        *image::open(batch_root.join("Animations/frame-00003.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        Rgba([4, 0, 0, 127])
+    );
+    Ok(())
+}
+
+#[test]
+fn sprite_setup_is_saved_per_asset_and_survives_reopening() -> Result<()> {
+    use game_asset_studio::media::{GridPadding, NamedSpriteClip, SpriteClip, SpriteSetup};
+
+    let temp = tempfile::tempdir()?;
+    let db_path = temp.path().join("sprite-presets.sqlite3");
+    let db = catalog::database(&db_path)?;
+    let setup = SpriteSetup {
+        grid: Grid {
+            columns: 2,
+            rows: 2,
+            fps: 16,
+        },
+        padding: GridPadding {
+            left: 1,
+            right: 3,
+            top: 2,
+            bottom: 1,
+            gap_x: 2,
+            gap_y: 2,
+        },
+        clip: SpriteClip {
+            name: "run".into(),
+            frames: Some([2, 3]),
+            godot: true,
+            ..Default::default()
+        },
+        animations: vec![NamedSpriteClip {
+            clip: SpriteClip {
+                name: "attack".into(),
+                frames: Some([3, 4]),
+                play_once: true,
+                ..Default::default()
+            },
+            fps: 12,
+        }],
+    };
+    catalog::save_sprite_setup(&db, "sprite-a", [12, 13], setup.clone())?;
+    catalog::save_sprite_setup(&db, "sprite-b", [8, 8], SpriteSetup::default())?;
+    assert!(catalog::load_sprite_setup(&db, "sprite-not-saved", [12, 13])?.is_none());
+    assert!(catalog::load_sprite_setup(&db, "sprite-a", [12, 14]).is_err());
+
+    let mut invalid = setup.clone();
+    invalid.animations[0].clip.frames = Some([3, 6]);
+    assert!(catalog::save_sprite_setup(&db, "sprite-a", [12, 13], invalid).is_err());
+    drop(db);
+
+    let reopened = catalog::database(&db_path)?;
+    let saved = catalog::load_sprite_setup(&reopened, "sprite-a", [12, 13])?.unwrap();
+    assert_eq!(serde_json::to_value(saved)?, serde_json::to_value(setup)?);
+    let other = catalog::load_sprite_setup(&reopened, "sprite-b", [8, 8])?.unwrap();
+    assert!(other.animations.is_empty());
+    assert!(!other.clip.godot);
+    assert_eq!(other.padding, GridPadding::default());
+    Ok(())
+}
+
+#[test]
+fn sprite_grid_hit_testing_excludes_margins_gaps_and_outer_edges() -> Result<()> {
+    use game_asset_studio::media::GridPadding;
+    let grid = Grid {
+        columns: 2,
+        rows: 2,
+        fps: 8,
+    };
+    let padding = GridPadding {
+        left: 1,
+        right: 3,
+        top: 2,
+        bottom: 1,
+        gap_x: 2,
+        gap_y: 2,
+    };
+    let layout = grid.layout(12, 13, padding)?;
+    for y in 0..=13 {
+        for x in 0..=12 {
+            let expected = match (x, y) {
+                (1..=3, 2..=5) => Some(0),
+                (6..=8, 2..=5) => Some(1),
+                (1..=3, 8..=11) => Some(2),
+                (6..=8, 8..=11) => Some(3),
+                _ => None,
+            };
+            assert_eq!(layout.frame_at(x, y), expected, "pixel ({x}, {y})");
+        }
+    }
+
+    let one = Grid {
+        columns: 1,
+        rows: 1,
+        fps: 8,
+    }
+    .layout(
+        5,
+        5,
+        GridPadding {
+            gap_x: u32::MAX,
+            gap_y: u32::MAX,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(one.frame_at(4, 4), Some(0));
+    assert_eq!(one.frame_at(5, 4), None);
+    Ok(())
+}
+
+#[test]
+fn editing_sprite_animation_preserves_order_and_can_restore_the_draft() -> Result<()> {
+    use game_asset_studio::media::SpriteSetup;
+
+    let mut setup = SpriteSetup::default();
+    for (name, frames, fps) in [
+        ("idle", [1, 2], 8),
+        ("run", [3, 6], 12),
+        ("attack", [7, 10], 16),
+    ] {
+        setup.clip.name = name.into();
+        setup.clip.frames = Some(frames);
+        setup.grid.fps = fps;
+        setup.save_animation(None)?;
+    }
+
+    setup.clip.name = "draft".into();
+    setup.clip.frames = Some([2, 5]);
+    setup.grid.fps = 10;
+    assert!(setup.start_animation_edit(3).is_none());
+    let draft = serde_json::to_value(&setup)?;
+
+    let edit = setup.start_animation_edit(1).expect("run is in the set");
+    assert_eq!(setup.clip.name, "run");
+    assert_eq!(setup.clip.frames, Some([3, 6]));
+    assert_eq!(setup.grid.fps, 12);
+    setup.clip.name = "temporary".into();
+    setup.grid.fps = 20;
+    edit.cancel(&mut setup);
+    assert_eq!(serde_json::to_value(&setup)?, draft);
+
+    let edit = setup.start_animation_edit(1).expect("run is in the set");
+    assert_eq!(setup.checked_animation_name(Some(&edit))?, "run");
+    setup.clip.name = " idle ".into();
+    assert!(setup.save_animation(Some(&edit)).is_err());
+    assert_eq!(
+        serde_json::to_value(&setup.animations)?,
+        draft["animations"]
+    );
+
+    setup.clip.name = " chạy ".into();
+    setup.clip.frames = Some([4, 6]);
+    setup.clip.play_once = true;
+    setup.grid.fps = 18;
+    setup.save_animation(Some(&edit))?;
+    assert_eq!(setup.animations.len(), 3);
+    let saved = &setup.animations[1];
+    assert_eq!(saved.clip.name, "chạy");
+    assert_eq!(saved.clip.frames, Some([4, 6]));
+    assert!(saved.clip.play_once);
+    assert_eq!(saved.fps, 18);
+    for index in [0, 2] {
+        assert_eq!(
+            serde_json::to_value(&setup.animations[index])?,
+            draft["animations"][index]
+        );
+    }
     Ok(())
 }
 
@@ -1810,7 +2268,7 @@ fn unity_rig_exports_names_and_nearest_joint_parent_from_scene_references() -> R
 }
 
 #[test]
-fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Result<()> {
+fn unity_rig_shared_external_and_cyclic_links_report_rig_choice() -> Result<()> {
     use unity_mesh_fixture::{pack_skin, SkinFixture};
     use unity_rig_fixture::{game_object, renderer, transform};
     let temp = tempfile::tempdir()?;
@@ -1863,13 +2321,23 @@ fn unity_rig_ambiguous_external_and_cyclic_links_use_bind_pose_fallback() -> Res
         let glb = model::unity_mesh_glb(mesh)?;
         let gltf = gltf::Gltf::from_slice(&glb)?;
         let skin = gltf.skins().next().unwrap();
-        assert_eq!(skin.name(), Some("Unity Bind Pose"));
         assert_eq!(skin.joints().count(), 2);
-        assert!(model::preview(mesh)?
-            .notice
-            .as_deref()
-            .unwrap()
-            .contains("bind pose"));
+        let notes = model::unity_notes(&glb);
+        let notice = model::preview(mesh)?.notice.unwrap();
+        if tag == "ambiguous" {
+            // Shared meshes use the first renderer's bones and say so.
+            assert_eq!(skin.name(), Some("Unity Scene Rig"));
+            assert_eq!(
+                notes,
+                ["Mesh được dùng ở 1 SkinnedMeshRenderer khác. Dùng cây xương của renderer đầu tiên"]
+            );
+        } else {
+            assert_eq!(skin.name(), Some("Unity Bind Pose"));
+            assert!(notice.contains("bind pose"));
+            assert_eq!(notes.len(), 1);
+            assert!(notes[0].starts_with("Không dựng được cây xương từ dữ liệu cảnh Unity"));
+        }
+        assert!(notice.contains(&notes[0]), "{notice}");
     }
     Ok(())
 }
@@ -1903,9 +2371,21 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
     let missing = clip("Missing", "Other/Forearm", false);
     let weighted = clip("Weighted", "Hips/Helper/Forearm", true);
 
-    for (tag, position, animated) in [
-        ("valid", [1.0, 1.5, 0.0], true),
-        ("different-bind", [0.; 3], false),
+    // A missing bone or a joint whose scene pose differs from its bind pose only
+    // drops the affected tracks. The reasons are reported as export warnings.
+    let partial = "Mesh-107.unityobj: Clip \"Missing\": bỏ 2/3 track không khớp xương";
+    let weighted_note =
+        "Mesh-107.unityobj: Bỏ clip \"Weighted\": Weighted tangent Unity chưa hỗ trợ";
+    let moved =
+        "Mesh-107.unityobj: Clip \"Reach\": bỏ 2/3 track trên xương có tư thế cảnh khác bind pose";
+    for (tag, position, animated, log) in [
+        ("valid", [1.0, 1.5, 0.0], true, vec![partial, weighted_note]),
+        (
+            "different-bind",
+            [0.; 3],
+            false,
+            vec![partial, weighted_note, moved],
+        ),
     ] {
         let child = positioned(503, 602, &[], position);
         let file = serialized_fixture::pack(
@@ -1949,7 +2429,7 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
             &Control::default(),
             |_| {},
         )?;
-        assert_eq!(export.progress.warnings, 0);
+        assert_eq!(export.log, log, "{tag}");
         let manifest = read_json(&target.join("manifest.json"))?;
         let output =
             gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
@@ -1957,7 +2437,7 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
             output.skins().next().unwrap().name(),
             Some("Unity Scene Rig")
         );
-        assert_eq!(output.animations().len(), usize::from(animated));
+        assert_eq!(output.animations().len(), 2);
         assert_eq!(
             source::bytes(
                 assets
@@ -2011,6 +2491,81 @@ fn unity_legacy_animation_exports_trs_and_preserves_skin_for_unusable_clips() ->
         let x = |time| preview.pose(Some(0), time, true).bones[0][0][0];
         assert!(((x(0.25) - x(0.0)) / (x(1.0) - x(0.0)) - 0.15625).abs() < 1e-5);
     }
+    Ok(())
+}
+
+#[test]
+fn unity_scene_pose_and_root_tracks_keep_legacy_clips() -> Result<()> {
+    use unity_animation_fixture::clip;
+    use unity_mesh_fixture::{pack_skin, SkinFixture};
+    use unity_rig_fixture::{game_object, positioned, renderer, transform};
+
+    let temp = tempfile::tempdir()?;
+    let mesh = pack_skin(
+        SkinFixture {
+            quantized: false,
+            joint: 1,
+            singular: false,
+        },
+        None,
+    );
+    let renderer = renderer(107, &[(0, 601), (0, 603)]);
+    let root = transform(501, 0, &[603]);
+    // The scene places Forearm away from its bind pose.
+    let child = positioned(503, 601, &[], [0.5, 2., 0.]);
+    let hip_name = game_object("Hips", 601);
+    let forearm_name = game_object("Forearm", 603);
+    let reach = clip("Reach", "Hips/Forearm", false);
+    // An empty path animates the animation root itself, which is not a bone.
+    let root_motion = clip("Root", "", false);
+    let file = serialized_fixture::pack(
+        22,
+        false,
+        false,
+        &[
+            (43, 107, &mesh),
+            (137, 701, &renderer),
+            (4, 601, &root),
+            (4, 603, &child),
+            (1, 501, &hip_name),
+            (1, 503, &forearm_name),
+            (74, 801, &reach),
+            (74, 802, &root_motion),
+        ],
+    );
+    let path = temp.path().join("scene-pose.assets");
+    fs::write(&path, file)?;
+    let db = catalog::database(&temp.path().join("scene-pose.sqlite3"))?;
+    let (assets, summary) = scan(vec![path], &db)?;
+    assert_eq!(summary.progress.warnings, 0);
+    let mesh = assets
+        .iter()
+        .find(|asset| model::is_unity_mesh(asset))
+        .unwrap();
+    let glb = model::unity_mesh_glb(mesh)?;
+    assert_eq!(
+        model::unity_notes(&glb),
+        ["Clip \"Root\": bỏ 2/3 track không khớp xương"]
+    );
+    let gltf = gltf::Gltf::from_slice(&glb)?;
+    assert_eq!(gltf.skins().next().unwrap().name(), Some("Unity Scene Rig"));
+    let forearm = gltf
+        .nodes()
+        .find(|node| node.name() == Some("Forearm"))
+        .unwrap();
+    let (translation, _, _) = forearm.transform().decomposed();
+    assert_eq!(translation, [-0.5, 2., 0.]);
+    let names = gltf
+        .animations()
+        .map(|clip| (clip.name().unwrap().to_owned(), clip.channels().count()))
+        .collect::<Vec<_>>();
+    assert_eq!(names, [("Reach".to_owned(), 3), ("Root".to_owned(), 1)]);
+    let preview = model::preview(mesh)?;
+    assert_eq!(preview.clips().len(), 2);
+    assert!(preview
+        .notice
+        .unwrap()
+        .contains("Clip \"Root\": bỏ 2/3 track không khớp xương"));
     Ok(())
 }
 
@@ -2079,12 +2634,27 @@ fn unity_dense_animation_exports_linear_samples_and_constant_tracks() -> Result<
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        [
+            "Mesh-107.unityobj: Bỏ clip \"Missing stream data\": StreamedClip thiếu dữ liệu kênh",
+            "Mesh-107.unityobj: Clip \"Unknown bone\": bỏ 2/3 track không khớp xương",
+            "Mesh-107.unityobj: Bỏ clip \"ReachDense\": AnimationClip bị cắt ngắn"
+        ]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
-    assert_eq!(gltf.animations().len(), 1);
-    let animation = gltf.animations().next().unwrap();
-    assert_eq!(animation.name(), Some("ReachDense"));
+    // The clip with an unknown bone keeps the one track that matches.
+    assert_eq!(gltf.animations().len(), 2);
+    let partial = gltf
+        .animations()
+        .find(|clip| clip.name() == Some("Unknown bone"))
+        .unwrap();
+    assert_eq!(partial.channels().count(), 1);
+    let animation = gltf
+        .animations()
+        .find(|clip| clip.name() == Some("ReachDense"))
+        .unwrap();
     assert_eq!(animation.channels().count(), 3);
     for channel in animation.channels() {
         assert_eq!(channel.sampler().interpolation(), Interpolation::Linear);
@@ -2192,7 +2762,10 @@ fn unity_streamed_animation_preserves_cubic_and_step_across_generic_clips() -> R
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        ["Mesh-107.unityobj: Bỏ clip \"ReachStream\": Chỉ số kênh StreamedClip không hợp lệ"]
+    );
     let manifest = read_json(&output.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(output.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 2);
@@ -2439,7 +3012,10 @@ fn unity_generic_euler_preserves_sparse_dense_and_constant_rotations() -> Result
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        ["Mesh-107.unityobj: Bỏ clip \"EulerConstant\": AnimationClip bị cắt ngắn"]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 4);
@@ -2593,7 +3169,13 @@ fn unity_legacy_packed_rotation_decodes_all_component_selectors_and_delta_times(
         &Control::default(),
         |_| {},
     )?;
-    assert_eq!(result.progress.warnings, 0);
+    assert_eq!(
+        result.log,
+        [
+            "Mesh-107.unityobj: Bỏ clip \"DuplicateTime\": Các mốc thời gian xoay nén không tăng",
+            "Mesh-107.unityobj: Bỏ clip \"ReachPacked\": AnimationClip bị cắt ngắn"
+        ]
+    );
     let manifest = read_json(&target.join("manifest.json"))?;
     let gltf = gltf::Gltf::open(target.join(manifest["assets"][0]["path"].as_str().unwrap()))?;
     assert_eq!(gltf.animations().len(), 1);
@@ -3058,6 +3640,12 @@ fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
         );
         assert!(summary.log.iter().any(|line| line.contains("vượt phạm vi")));
         assert!(summary.log.iter().any(|line| line.contains("thiếu 1 phần")));
+        assert!(summary
+            .log
+            .iter()
+            .any(|line| line.contains("Resources.mpkinfo")
+                && line.contains("Nhận diện 0 mô hình 3D, 1 ảnh hoặc texture")
+                && line.contains("1 mục chưa nhận diện nội dung")));
         let image = assets
             .iter()
             .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "PNG")
@@ -3100,6 +3688,211 @@ fn messiah_mpk_indexes_shards_and_exports_bounded_ranges() -> Result<()> {
         .find(|asset| matches!(asset.origin, Origin::Mpk(_)) && asset.format == "EZST")
         .unwrap();
     assert!(game_asset_studio::source::bytes(&packed, 10).is_err());
+    Ok(())
+}
+
+#[test]
+fn messiah_folder_scan_pairs_each_shard_with_its_longest_index_stem() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let library = temp.path().join("Games");
+    let folder = library.join("GameMau").join("Data");
+    fs::create_dir_all(&folder)?;
+    let shared_index = folder.join("Resources.mpkinfo");
+    let exact_index = folder.join("Resources12.MPKINFO");
+    let shard = folder.join("resources12.MpK");
+    let numbered = folder.join("Resources123.mpk");
+    let orphan = folder.join("Other.mpk");
+    let mesh = mpk_fixture::zzz4(&messiah_mesh_fixture::pack(
+        true,
+        [0, 1, 2, 3, 4, 5],
+        48,
+        Some(&messiah_mesh_fixture::TANGENT_FRAMES),
+    ));
+    let texture = messiah_texture_fixture::pack(
+        18,
+        5,
+        3,
+        &[messiah_texture_fixture::Mip {
+            width: 5,
+            height: 3,
+            pixels: &messiah_texture_fixture::BC1_BLOCKS,
+            encrypted: false,
+        }],
+    );
+    let base = [b"mesh".as_slice(), &texture].concat();
+    fs::write(
+        &shared_index,
+        mpk_fixture::index(&[(1, 0, 4, 12 << 1)], false),
+    )?;
+    fs::write(
+        &exact_index,
+        mpk_fixture::index(
+            &[
+                (2, 0, 4, 0),
+                (3, 0, mesh.len() as u32, 3 << 1),
+                (5, 4, texture.len() as u32, 0),
+            ],
+            true,
+        ),
+    )?;
+    fs::write(&shard, base)?;
+    fs::write(&numbered, &mesh)?;
+    fs::write(folder.join("Extra.mpk"), &mesh)?;
+    fs::write(
+        folder.join("Extra.mpkinfo"),
+        mpk_fixture::index(&[(4, 0, mesh.len() as u32, 0)], false),
+    )?;
+    fs::write(&orphan, b"data")?;
+
+    let db = catalog::database(&temp.path().join("folder.sqlite3"))?;
+    let summary = jobs::execute(
+        &db,
+        &Job::ScanGame {
+            roots: vec![library],
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let ids = |assets: &[Asset]| {
+        let mut ids: Vec<_> = assets
+            .iter()
+            .filter_map(|asset| match &asset.origin {
+                Origin::Mpk(entry) => Some(entry.file_id),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let assets = catalog::assets(&db)?;
+    assert_eq!(ids(&assets), [2, 3, 4, 5]);
+    let mut persisted = serde_json::to_value(&summary)?;
+    let reopened: jobs::Summary = serde_json::from_value(persisted.clone())?;
+    let (line, report) = reopened
+        .mpk_results
+        .iter()
+        .find(|(_, report)| report.source.ends_with("Resources12.MPKINFO"))
+        .unwrap();
+    assert_eq!(reopened.log[*line], report.to_string());
+    assert_eq!(report.archives.len(), 2);
+    let scoped: Vec<_> = report.visual_assets(&assets).cloned().collect();
+    assert_eq!(ids(&scoped), [3, 5]);
+    persisted.as_object_mut().unwrap().remove("mpk_results");
+    assert!(serde_json::from_value::<jobs::Summary>(persisted)?
+        .mpk_results
+        .is_empty());
+    let target = jobs::output_dir(temp.path())?;
+    let export = jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets: scoped,
+            format: game_asset_studio::media::Format::Auto,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    assert_eq!(export.progress.warnings, 0);
+    assert_eq!(export.progress.done, 2);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    let entries = manifest["assets"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries
+        .iter()
+        .all(|entry| entry["error"].is_null() && entry["fallback"].is_null()));
+    let image_file = fs::read_dir(target.join("Images"))?.next().unwrap()?.path();
+    assert_eq!(image_file.extension().unwrap(), "png");
+    assert_eq!(image::open(image_file)?.to_rgba8().dimensions(), (5, 3));
+    let model_file = fs::read_dir(target.join("Models"))?.next().unwrap()?.path();
+    let glb = gltf::Gltf::open(model_file)?;
+    assert_eq!(glb.meshes().next().unwrap().primitives().count(), 2);
+    assert!(catalog::source_folders(&db)?.contains(&folder.canonicalize()?));
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Other.mpk") && line.contains("Thiếu tệp .mpkinfo")));
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources.mpkinfo") && line.contains("thiếu 1 phần")));
+
+    assert!(summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources12.MPKINFO")
+            && line.contains("3 mục đã lập chỉ mục")
+            && line.contains("Nhận diện 1 mô hình 3D, 1 ảnh hoặc texture")
+            && line.contains("1 mục chưa nhận diện nội dung")));
+
+    let explicit = catalog::database(&temp.path().join("explicit.sqlite3"))?;
+    let (_, shared_summary) = scan(vec![shared_index], &explicit)?;
+    assert!(shared_summary
+        .log
+        .iter()
+        .any(|line| line.contains("thiếu 1 phần")));
+    assert!(ids(&catalog::assets(&explicit)?).is_empty());
+    let (assets, shard_summary) = scan(vec![numbered], &explicit)?;
+    assert_eq!(ids(&assets), [3]);
+    let report = shard_summary.mpk_results.values().next().unwrap();
+    assert!(report.source.ends_with("Resources123.mpk"));
+    assert_eq!(report.archives.len(), 1);
+    assert!(report.contains(assets.iter().find(|a| a.format == "MESSIAH MESH").unwrap()));
+    assert!(shard_summary
+        .log
+        .iter()
+        .any(|line| line.contains("Resources123.mpk")
+            && line.contains("Nhận diện 1 mô hình 3D, 0 ảnh hoặc texture")
+            && line.contains("0 mục chưa nhận diện nội dung")));
+    Ok(())
+}
+
+#[test]
+fn mpk_scan_history_survives_exports_and_replaces_the_older_scan() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("jobs.sqlite3");
+    let db = catalog::database(&path)?;
+    let first = temp.path().join("First.mpkinfo");
+    let second = temp.path().join("Second.mpkinfo");
+    for index in [&first, &second] {
+        fs::write(index.with_extension("mpk"), b"data")?;
+        fs::write(index, mpk_fixture::index(&[(1, 0, 4, 0)], false))?;
+    }
+    let (_, scan_summary) = scan(vec![first.clone()], &db)?;
+    // A scan from versions that saved only the latest job is promoted when replaced.
+    catalog::set_state(&db, jobs::LAST_RUN, &scan_summary)?;
+    for _ in 0..2 {
+        let assets = catalog::assets(&db)?
+            .into_iter()
+            .filter(|asset| matches!(asset.origin, Origin::Mpk(_)))
+            .collect();
+        let request = Job::Export {
+            target: jobs::output_dir(temp.path())?,
+            assets,
+            format: game_asset_studio::media::Format::Original,
+        };
+        catalog::set_state(&db, jobs::PENDING, &request)?;
+        let export = jobs::execute(&db, &request, &Control::default(), |_| {})?;
+        jobs::persist_summary(&db, &export)?;
+        assert!(catalog::get_state::<Job>(&db, jobs::PENDING)?.is_none());
+    }
+    drop(db);
+    let db = catalog::database(&path)?;
+    let remembered = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_MPK_SCAN)?.unwrap();
+    assert_eq!(
+        remembered.mpk_results.values().next().unwrap().source,
+        first.canonicalize()?
+    );
+    let latest = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_RUN)?.unwrap();
+    assert!(latest.output.is_some());
+
+    let (_, newer_scan) = scan(vec![second.clone()], &db)?;
+    jobs::persist_summary(&db, &newer_scan)?;
+    jobs::persist_summary(&db, &latest)?;
+    let remembered = catalog::get_state::<jobs::Summary>(&db, jobs::LAST_MPK_SCAN)?.unwrap();
+    assert_eq!(
+        remembered.mpk_results.values().next().unwrap().source,
+        second.canonicalize()?
+    );
     Ok(())
 }
 
@@ -3389,7 +4182,7 @@ mod messiah_mesh_fixture;
 fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()> {
     use game_asset_studio::media;
     let temp = tempfile::tempdir()?;
-    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5]);
+    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 48, None);
     let compressed = mpk_fixture::zzz4(&mesh);
     let mpk = temp.path().join("Static.mpk");
     fs::write(&mpk, &compressed)?;
@@ -3400,25 +4193,47 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     let loose = temp.path().join("IndexLast.mesh");
     fs::write(
         &loose,
-        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5]),
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 32, None),
     )?;
     let invalid = temp.path().join("BadSubgrid.mesh");
-    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6]);
+    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6], 24, None);
     fs::write(&invalid, &invalid_bytes)?;
+    let short = temp.path().join("CompactSubgrid.mesh");
+    fs::write(
+        &short,
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 16, None),
+    )?;
+    let unaligned = temp.path().join("BadTableSize.mesh");
+    fs::write(
+        &unaligned,
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 21, None),
+    )?;
+    let overlong = temp.path().join("UnexpectedExtraData.mesh");
+    fs::write(
+        &overlong,
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 132, None),
+    )?;
     let rig = temp.path().join("Skeleton.mesh");
     let mut rig_data = mesh.clone();
     rig_data[8..12].copy_from_slice(&1u32.to_le_bytes());
     fs::write(&rig, rig_data)?;
 
     let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
-    let (assets, _) = scan(vec![mpk, loose, invalid, rig], &db)?;
+    let (assets, _) = scan(
+        vec![mpk, loose, invalid, short, unaligned, overlong, rig],
+        &db,
+    )?;
     let bundled = assets
         .iter()
         .find(|a| matches!(a.origin, Origin::Mpk(_)))
         .unwrap();
     let loose = assets.iter().find(|a| a.name == "IndexLast.mesh").unwrap();
     assert_eq!(bundled.name, "0000000000445566.mesh");
-    for asset in [bundled, loose] {
+    let short = assets
+        .iter()
+        .find(|a| a.name == "CompactSubgrid.mesh")
+        .unwrap();
+    for asset in [bundled, loose, short] {
         assert_eq!(asset.format, "MESSIAH MESH");
         let preview = model::preview(asset)?;
         assert_eq!(preview.surface_pose(None, 0.0, false).surfaces.len(), 2);
@@ -3445,6 +4260,11 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     assert_eq!(rig.group, Group::Unknown);
     let invalid = assets.iter().find(|a| a.name == "BadSubgrid.mesh").unwrap();
     assert!(model::mesh_glb(invalid).is_err());
+    for name in ["BadTableSize.mesh", "UnexpectedExtraData.mesh"] {
+        let asset = assets.iter().find(|a| a.name == name).unwrap();
+        let error = model::mesh_glb(asset).unwrap_err();
+        assert!(format!("{error:#}").contains("Kích thước bảng subgrid"));
+    }
     let target = jobs::output_dir(temp.path())?;
     let summary = jobs::execute(
         &db,
@@ -3469,5 +4289,109 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
         fs::read(target.join("Models").join(original))?,
         invalid_bytes
     );
+    Ok(())
+}
+
+#[test]
+fn messiah_mpk_streams_large_zstd_entries_and_keeps_truncated_frames() -> Result<()> {
+    // Raw-block Zstandard frame with a 4-byte content size, split at the 128 KiB block limit.
+    fn zstd(data: &[u8]) -> Vec<u8> {
+        let size = data.len() as u32;
+        let mut bytes = b"ZSTD".to_vec();
+        bytes.extend(size.to_le_bytes());
+        bytes.extend([0x28, 0xb5, 0x2f, 0xfd, 0xa0]);
+        bytes.extend(size.to_le_bytes());
+        let mut blocks = data.chunks(128 * 1024).peekable();
+        while let Some(block) = blocks.next() {
+            let last = u32::from(blocks.peek().is_none());
+            bytes.extend(&(((block.len() as u32) << 3) | last).to_le_bytes()[..3]);
+            bytes.extend(block);
+        }
+        bytes
+    }
+
+    let temp = tempfile::tempdir()?;
+    let pack = temp.path().join("Resource.mpk");
+    let data: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let good = zstd(&data);
+    let truncated = good[..good.len() - 10].to_vec();
+    let mut bytes = Vec::new();
+    let mut records = Vec::new();
+    for (index, entry) in [good.as_slice(), &truncated].into_iter().enumerate() {
+        records.push((index as u64, bytes.len() as u32, entry.len() as u32, 0));
+        bytes.extend(entry);
+    }
+    fs::write(&pack, bytes)?;
+    fs::write(
+        temp.path().join("Resource.mpkinfo"),
+        mpk_fixture::index(&records, false),
+    )?;
+    let db = catalog::database(&temp.path().join("catalog.sqlite3"))?;
+    let (assets, summary) = scan(vec![pack], &db)?;
+    assert!(summary.log.iter().any(|line| line.contains("giữ nguyên 1")));
+    let decoded = assets
+        .iter()
+        .find(|asset| asset.name == "0000000000000000.bin")
+        .unwrap();
+    assert_eq!(decoded.size, data.len() as u64);
+    assert!(decoded.detail.as_deref().unwrap().contains("ZSTD"));
+    assert_eq!(game_asset_studio::source::bytes(decoded, 1 << 20)?, data);
+    let kept = assets
+        .iter()
+        .find(|asset| asset.name == "0000000000000001.zstd")
+        .unwrap();
+    assert_eq!(game_asset_studio::source::bytes(kept, 1 << 20)?, truncated);
+    Ok(())
+}
+
+#[test]
+fn messiah_mesh_exports_normalized_tangents_and_skips_invalid_frames() -> Result<()> {
+    use messiah_mesh_fixture::{pack, TANGENT_FRAMES};
+    let temp = tempfile::tempdir()?;
+    let mut nonfinite = TANGENT_FRAMES;
+    nonfinite[1][0] = 0x7e00;
+    let mut mixed = TANGENT_FRAMES;
+    mixed[0] = mixed[3];
+    let mut zero_bitangent = TANGENT_FRAMES;
+    zero_bitangent[5][5] = 0;
+    let mut paths = Vec::new();
+    for (i, frames) in [TANGENT_FRAMES, nonfinite, mixed, zero_bitangent]
+        .iter()
+        .enumerate()
+    {
+        let path = temp.path().join(format!("tangent-{i}.mesh"));
+        fs::write(
+            &path,
+            pack(i.is_multiple_of(2), [0, 1, 2, 3, 4, 5], 48, Some(frames)),
+        )?;
+        paths.push(path);
+    }
+    let db = catalog::database(&temp.path().join("tangent.sqlite3"))?;
+    let (assets, _) = scan(paths, &db)?;
+    assert_eq!(assets.len(), 4);
+    for asset in assets {
+        let pre = model::preview(&asset)?;
+        assert_eq!(pre.surface_pose(None, 0.0, false).surfaces.len(), 2);
+        let glb = gltf::Gltf::from_slice(&model::mesh_glb(&asset)?)?;
+        let mesh = glb.meshes().next().unwrap();
+        for primitive in mesh.primitives() {
+            let reader = primitive.reader(|_| glb.blob.as_deref());
+            let tangent = reader.read_tangents();
+            if asset.name != "tangent-0.mesh" {
+                assert!(tangent.is_none());
+                continue;
+            }
+            let tangents: Vec<_> = tangent.unwrap().collect();
+            let normals: Vec<_> = reader.read_normals().unwrap().collect();
+            assert_eq!(tangents.len(), 6);
+            for (i, ([x, y, z, sign], normal)) in tangents.into_iter().zip(normals).enumerate() {
+                let axis = glam::Vec3::new(x, y, z);
+                assert!((axis.length() - 1.).abs() < 1e-5);
+                assert!(axis.dot(glam::Vec3::from_array(normal)).abs() < 1e-5);
+                assert!(x > 0.99);
+                assert_eq!(sign, if i < 3 { 1. } else { -1. });
+            }
+        }
+    }
     Ok(())
 }

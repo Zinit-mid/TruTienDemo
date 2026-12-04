@@ -6,6 +6,7 @@ use anyhow::{bail, ensure, Context, Result};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::io::{BufWriter, Cursor, Seek, Write};
+use std::ops::Range;
 
 mod bc;
 mod ctex;
@@ -176,6 +177,116 @@ impl Default for Grid {
     }
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpriteClip {
+    pub name: String,
+    /// Optional inclusive frame numbers starting at 1, in row-major order.
+    pub frames: Option<[u32; 2]>,
+    pub play_once: bool,
+    pub godot: bool,
+}
+
+impl SpriteClip {
+    pub fn frame_range(&self, count: u32) -> Result<Range<u32>> {
+        let [first, last] = self.frames.unwrap_or([1, count]);
+        ensure!(
+            first > 0 && first <= last && last <= count,
+            "Chọn đoạn khung hợp lệ từ 1 đến {count}"
+        );
+        Ok(first - 1..last)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NamedSpriteClip {
+    pub clip: SpriteClip,
+    pub fps: u32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SpriteSetup {
+    pub grid: Grid,
+    pub padding: GridPadding,
+    pub clip: SpriteClip,
+    pub animations: Vec<NamedSpriteClip>,
+}
+
+pub struct SpriteClipEdit {
+    index: usize,
+    previous: NamedSpriteClip,
+}
+
+impl SpriteClipEdit {
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    pub fn cancel(self, setup: &mut SpriteSetup) {
+        setup.clip = self.previous.clip;
+        setup.grid.fps = self.previous.fps;
+    }
+}
+
+impl SpriteSetup {
+    pub fn start_animation_edit(&mut self, index: usize) -> Option<SpriteClipEdit> {
+        let saved = self.animations.get(index)?;
+        let previous = NamedSpriteClip {
+            clip: std::mem::replace(&mut self.clip, saved.clip.clone()),
+            fps: std::mem::replace(&mut self.grid.fps, saved.fps),
+        };
+        Some(SpriteClipEdit { index, previous })
+    }
+
+    pub fn checked_animation_name(&self, editing: Option<&SpriteClipEdit>) -> Result<&str> {
+        let name = self.clip.name.trim();
+        ensure!(
+            !name.is_empty() && !name.chars().any(char::is_control),
+            "Nhập tên chuyển động hợp lệ"
+        );
+        ensure!(
+            !self.animations.iter().enumerate().any(|(index, saved)| {
+                editing.is_none_or(|edit| edit.index != index) && saved.clip.name.trim() == name
+            }),
+            "Tên chuyển động đã có trong bộ"
+        );
+        Ok(name)
+    }
+
+    pub fn save_animation(&mut self, editing: Option<&SpriteClipEdit>) -> Result<()> {
+        let name = self.checked_animation_name(editing)?.to_owned();
+        let mut clip = self.clip.clone();
+        clip.name = name;
+        let saved = NamedSpriteClip {
+            clip,
+            fps: self.grid.fps,
+        };
+        if let Some(edit) = editing {
+            let previous = self
+                .animations
+                .get_mut(edit.index)
+                .context("Không tìm thấy chuyển động cần sửa")?;
+            *previous = saved;
+        } else {
+            self.animations.push(saved);
+            self.clip.name.clear();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate(&self, [width, height]: [u32; 2]) -> Result<()> {
+        let count = self.grid.layout(width, height, self.padding)?.frame_count();
+        self.clip.frame_range(count)?;
+        for saved in &self.animations {
+            saved
+                .clip
+                .frame_range(count)
+                .with_context(|| format!("Đoạn khung của chuyển động {}", saved.clip.name))?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub x: u32,
@@ -184,41 +295,140 @@ pub struct Frame {
     pub height: u32,
 }
 
+/// Margins outside the grid and gaps between adjacent cells, in source pixels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GridPadding {
+    pub left: u32,
+    pub right: u32,
+    pub top: u32,
+    pub bottom: u32,
+    pub gap_x: u32,
+    pub gap_y: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GridLayout {
+    columns: u32,
+    count: u32,
+    cell_width: u32,
+    cell_height: u32,
+    padding: GridPadding,
+}
+
+impl GridLayout {
+    pub fn frame_count(self) -> u32 {
+        self.count
+    }
+
+    pub fn frame(self, index: u32) -> Option<Frame> {
+        (index < self.count).then(|| self.rect(index))
+    }
+
+    /// Returns the row-major frame index for a pixel inside a cell, excluding padding.
+    pub fn frame_at(self, x: u32, y: u32) -> Option<u32> {
+        let column = sprite_axis_index(
+            x,
+            self.padding.left,
+            self.cell_width,
+            self.padding.gap_x,
+            self.columns,
+        )?;
+        let row = sprite_axis_index(
+            y,
+            self.padding.top,
+            self.cell_height,
+            self.padding.gap_y,
+            self.count / self.columns,
+        )?;
+        Some(row * self.columns + column)
+    }
+
+    fn rect(self, index: u32) -> Frame {
+        let column = index % self.columns;
+        let row = index / self.columns;
+        Frame {
+            x: self.padding.left + column * self.cell_width + column * self.padding.gap_x,
+            y: self.padding.top + row * self.cell_height + row * self.padding.gap_y,
+            width: self.cell_width,
+            height: self.cell_height,
+        }
+    }
+}
+
+fn sprite_axis_index(pixel: u32, start: u32, cell: u32, gap: u32, count: u32) -> Option<u32> {
+    let relative = u64::from(pixel.checked_sub(start)?);
+    let stride = u64::from(cell) + u64::from(gap);
+    let index = relative / stride;
+    (index < u64::from(count) && relative % stride < u64::from(cell)).then_some(index as u32)
+}
+
 impl Grid {
     pub fn frames(self, width: u32, height: u32) -> Result<Vec<Frame>> {
-        let count = self.frame_count(width, height)?;
-        let cell_w = width / self.columns;
-        let cell_h = height / self.rows;
-        let mut frames = Vec::with_capacity(count as usize);
-        for y in 0..self.rows {
-            for x in 0..self.columns {
-                frames.push(Frame {
-                    x: x * cell_w,
-                    y: y * cell_h,
-                    width: cell_w,
-                    height: cell_h,
-                });
-            }
-        }
-        Ok(frames)
+        self.frames_with_padding(width, height, GridPadding::default())
+    }
+
+    pub fn frames_with_padding(
+        self,
+        width: u32,
+        height: u32,
+        padding: GridPadding,
+    ) -> Result<Vec<Frame>> {
+        let layout = self.layout(width, height, padding)?;
+        Ok((0..layout.frame_count())
+            .map(|index| layout.rect(index))
+            .collect())
     }
 
     pub fn frame_count(self, width: u32, height: u32) -> Result<u32> {
+        Ok(self
+            .layout(width, height, GridPadding::default())?
+            .frame_count())
+    }
+
+    pub fn layout(self, width: u32, height: u32, padding: GridPadding) -> Result<GridLayout> {
         ensure!(
             self.columns > 0 && self.rows > 0 && (1..=120).contains(&self.fps),
             "Số hàng, cột hoặc FPS không hợp lệ"
         );
-        ensure!(
-            self.columns <= width
-                && self.rows <= height
-                && width.is_multiple_of(self.columns)
-                && height.is_multiple_of(self.rows),
-            "Kích thước ảnh phải chia hết cho số hàng và cột"
-        );
         let count = u64::from(self.columns) * u64::from(self.rows);
         ensure!(count <= 65_536, "Một sheet được hỗ trợ tối đa 65.536 khung");
-        Ok(count as u32)
+        let cell_width = sprite_cell_size(
+            width,
+            self.columns,
+            padding.left,
+            padding.right,
+            padding.gap_x,
+        )
+        .context("Chiều ngang của lưới sprite")?;
+        let cell_height = sprite_cell_size(
+            height,
+            self.rows,
+            padding.top,
+            padding.bottom,
+            padding.gap_y,
+        )
+        .context("Chiều dọc của lưới sprite")?;
+        Ok(GridLayout {
+            columns: self.columns,
+            count: count as u32,
+            cell_width,
+            cell_height,
+            padding,
+        })
     }
+}
+
+fn sprite_cell_size(length: u32, cells: u32, before: u32, after: u32, gap: u32) -> Result<u32> {
+    let skipped = u64::from(before) + u64::from(after) + u64::from(cells - 1) * u64::from(gap);
+    let remaining = u64::from(length)
+        .checked_sub(skipped)
+        .context("Viền và khoảng cách vượt kích thước ảnh")? as u32;
+    ensure!(
+        remaining >= cells && remaining.is_multiple_of(cells),
+        "Phần ảnh sau khi trừ viền và khoảng cách phải chia đều cho lưới"
+    );
+    Ok(remaining / cells)
 }
 
 pub fn frame_image(source: &RgbaImage, frame: Frame) -> RgbaImage {

@@ -1,0 +1,224 @@
+use super::*;
+use anyhow::{Context, Result};
+use serde_json::Value;
+use std::path::Path;
+
+fn paint_inspector(
+    studio: &mut Studio,
+    ctx: &egui::Context,
+    destination: &Path,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 1100.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ctx| studio.inspector(ctx, || Some(destination.to_owned())),
+    )
+}
+
+fn label_position(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+    match shape {
+        egui::Shape::Text(text) if text.galley.text() == label => {
+            Some(text.pos + text.galley.rect.center().to_vec2())
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| label_position(shape, label)),
+        _ => None,
+    }
+}
+
+fn click_sprite_control(
+    studio: &mut Studio,
+    ctx: &egui::Context,
+    destination: &Path,
+    label: &str,
+) -> Result<()> {
+    let output = paint_inspector(studio, ctx, destination, vec![]);
+    let pos = output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            label_position(&shape.shape, label).filter(|pos| shape.clip_rect.contains(*pos))
+        })
+        .with_context(|| format!("Không tìm thấy nút {label}"))?;
+    for pressed in [true, false] {
+        paint_inspector(
+            studio,
+            ctx,
+            destination,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    Ok(())
+}
+
+fn poll_until(
+    studio: &mut Studio,
+    ctx: &egui::Context,
+    ready: impl Fn(&Studio) -> bool,
+) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        studio.poll(ctx);
+        if ready(studio) {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            started.elapsed() < Duration::from_secs(10),
+            "Tác vụ chưa hoàn tất: {}",
+            studio.message
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let sheet = temp.path().join("sprite.png");
+    image::RgbaImage::from_fn(64, 16, |x, _| image::Rgba([x as u8, 100, 200, 127])).save(&sheet)?;
+    let ctx = egui::Context::default();
+    let data = temp.path().join("studio");
+    let mut studio = Studio::new(&ctx, None, data.clone());
+    studio.open_inputs(vec![sheet], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    assert_eq!(studio.assets.len(), 1, "{}", studio.message);
+    studio.focus(0);
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Picture(_))
+    })?;
+
+    let destination = temp.path();
+    click_sprite_control(
+        &mut studio,
+        &ctx,
+        destination,
+        "Xem chuyển động theo lưới sprite",
+    )?;
+    assert!(studio.sprite_mode);
+    studio.sprite.grid.columns = 4;
+    studio.sprite.grid.rows = 1;
+    for (name, frames, fps, once) in [("idle", [1, 2], 6, false), ("đánh", [2, 4], 12, true)] {
+        studio.sprite.clip.name = name.into();
+        studio.sprite.clip.frames = Some(frames);
+        studio.sprite.clip.play_once = once;
+        studio.sprite.grid.fps = fps;
+        click_sprite_control(&mut studio, &ctx, destination, "Thêm vào bộ Godot")?;
+    }
+    assert_eq!(studio.sprite.animations.len(), 2);
+    click_sprite_control(&mut studio, &ctx, destination, "Xem / Sửa")?;
+    assert_eq!(studio.sprite.clip.name, "idle");
+    studio.sprite.grid.fps = 8;
+    click_sprite_control(&mut studio, &ctx, destination, "Cập nhật động tác")?;
+    click_sprite_control(&mut studio, &ctx, destination, "Lưu cấu hình sprite")?;
+    click_sprite_control(&mut studio, &ctx, destination, "Xuất bộ chuyển động Godot")?;
+    assert!(studio.job.is_some(), "{}", studio.message);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.output.as_ref())
+        .context(studio.message.clone())?
+        .clone();
+    let manifest: Value = serde_json::from_slice(&fs::read(target.join("manifest.json"))?)?;
+    assert_eq!(
+        manifest["clips"],
+        serde_json::json!([
+            {"name": "idle", "fps": 8, "loop": true, "source_indices": [0, 1]},
+            {"name": "đánh", "fps": 12, "loop": false, "source_indices": [1, 2, 3]}
+        ])
+    );
+    assert_eq!(manifest["frames"].as_array().unwrap().len(), 4);
+    assert!(target.join("AnimatedSprite2D.tscn").is_file());
+    assert!(target.join("SpriteFrames.tres").is_file());
+    assert_eq!(
+        image::open(target.join("Animations/frame-00001.png"))?
+            .to_rgba8()
+            .get_pixel(0, 0)
+            .0,
+        [16, 100, 200, 127]
+    );
+    validate_in_godot(destination, &target)?;
+
+    drop(studio);
+    let mut studio = Studio::new(&ctx, None, data);
+    studio.focus(0);
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Picture(_))
+    })?;
+    assert!(studio.sprite_mode);
+    assert_eq!(studio.sprite.animations[0].fps, 8);
+    assert_eq!(studio.sprite.animations[1].clip.name, "đánh");
+    Ok(())
+}
+
+fn validate_in_godot(project: &Path, target: &Path) -> Result<()> {
+    let Some(godot) = std::env::var_os("GAME_ASSET_STUDIO_TEST_GODOT") else {
+        return Ok(());
+    };
+    let folder = target
+        .file_name()
+        .context("Thiếu thư mục cảnh")?
+        .to_string_lossy();
+    fs::write(project.join("project.godot"), "config_version=5\n")?;
+    fs::write(
+        project.join("verify.gd"),
+        format!(
+            r#"extends SceneTree
+
+func _initialize():
+    var packed = load("res://{folder}/AnimatedSprite2D.tscn")
+    if not packed:
+        quit(1)
+        return
+    var sprite = packed.instantiate()
+    root.add_child(sprite)
+    var frames = sprite.sprite_frames
+    sprite.play("đánh")
+    var valid = (
+        frames.get_frame_count("idle") == 2
+        and frames.get_frame_count("đánh") == 3
+        and frames.get_animation_speed("idle") == 8
+        and frames.get_animation_speed("đánh") == 12
+        and frames.get_animation_loop("idle")
+        and not frames.get_animation_loop("đánh")
+        and frames.get_frame_texture("idle", 1) == frames.get_frame_texture("đánh", 0)
+        and sprite.offset == Vector2(0, -8)
+        and sprite.animation == &"đánh"
+        and sprite.is_playing()
+    )
+    quit(0 if valid else 1)
+"#
+        ),
+    )?;
+    for args in [
+        ["--headless", "--editor", "--import"],
+        ["--headless", "--script", "res://verify.gd"],
+    ] {
+        let output = std::process::Command::new(&godot)
+            .current_dir(project)
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "Godot {:?}: {}\n{}",
+            args,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}

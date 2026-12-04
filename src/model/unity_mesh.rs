@@ -3,7 +3,7 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map};
 use std::collections::HashMap;
 
-use super::glb::MeshGlb;
+use super::{glb::MeshGlb, half_to_f32};
 
 mod materials;
 mod skin;
@@ -47,7 +47,7 @@ impl Channel {
             *value = if size == 4 {
                 f32::from_le_bytes(vertices[at..at + 4].try_into().unwrap())
             } else {
-                half(u16::from_le_bytes(vertices[at..at + 2].try_into().unwrap()))
+                half_to_f32(u16::from_le_bytes(vertices[at..at + 2].try_into().unwrap()))
             };
         }
         values
@@ -340,18 +340,6 @@ fn read_streamed_vertices(asset: &Asset, reader: &mut Reader<'_>, year: u32) -> 
     );
     source::unity_resource_stream(asset, path, offset, size, super::ASSET_LIMIT)
         .context("Không đọc được dữ liệu đỉnh Mesh Unity")
-}
-
-fn half(bits: u16) -> f32 {
-    let value = u32::from(bits);
-    let sign = (value & 0x8000) << 16;
-    let fraction = value & 1023;
-    let exponent = (value >> 10) & 31;
-    match exponent {
-        0 => f32::from_bits(sign | (fraction as f32 * 2.0_f32.powi(-24)).to_bits()),
-        31 => f32::from_bits(sign | 0x7f80_0000 | (fraction << 13)),
-        _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
-    }
 }
 
 struct Reader<'a> {

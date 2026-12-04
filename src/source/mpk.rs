@@ -1,8 +1,10 @@
-use super::{detect, identified, modified_ns, open_file, open_stamped, suffix, ScanItem};
+use super::{
+    detect, identified, modified_ns, open_file, open_stamped, suffix, MpkScanReport, ScanItem,
+};
 use crate::catalog::{Group, MpkOrigin, Origin};
 use anyhow::{ensure, Context, Result};
 use md5::{Digest, Md5};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -41,6 +43,9 @@ impl Compression {
 struct ScanBudget {
     entries: usize,
     probe_bytes: u64,
+    models: usize,
+    images: usize,
+    unidentified: usize,
 }
 
 impl Default for ScanBudget {
@@ -48,6 +53,9 @@ impl Default for ScanBudget {
         Self {
             entries: MAX_SCAN_ENTRIES,
             probe_bytes: MAX_DECODE_SCAN_BYTES,
+            models: 0,
+            images: 0,
+            unidentified: 0,
         }
     }
 }
@@ -118,51 +126,121 @@ fn stem(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-fn pack_number(index: &str, archive: &str) -> Option<u32> {
-    let part = archive.strip_prefix(index)?;
-    if part.is_empty() {
-        return Some(0);
-    }
-    if part.starts_with('0') || !part.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    part.parse().ok()
+#[derive(Default)]
+pub(super) struct PackSets {
+    by_archive: HashMap<PathBuf, (PathBuf, u32)>,
+    by_index: HashMap<PathBuf, Vec<(u32, PathBuf)>>,
 }
 
-pub(super) fn matching_index(archive: &Path) -> Result<(PathBuf, u32)> {
-    let base = stem(archive);
-    let parent = archive.parent().context("Thiếu thư mục MPK")?;
-    let mut selected = None;
-    for item in fs::read_dir(parent)? {
-        let item = item?;
-        let path = item.path();
-        if !item.file_type()?.is_file() || suffix(&item.file_name().to_string_lossy()) != "mpkinfo"
-        {
-            continue;
-        }
-        let name = stem(&path);
-        let Some(pack) = pack_number(&name, &base) else {
-            continue;
+impl PackSets {
+    pub(super) fn open(
+        folder: &Path,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<Self> {
+        let mut sets = Self::default();
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) => {
+                emit(ScanItem::Warning(format!("{}: {error}", folder.display())))?;
+                return Ok(sets);
+            }
         };
-        if selected
-            .as_ref()
-            .is_none_or(|(_, _, length)| name.len() > *length)
-        {
-            selected = Some((path, pack, name.len()));
+        let mut indexes = Vec::new();
+        let mut archives = Vec::new();
+        for entry in entries {
+            check()?;
+            let path = match entry.and_then(|entry| Ok((entry.file_type()?, entry.path()))) {
+                Ok((kind, path)) if kind.is_file() => path,
+                Ok(_) => continue,
+                Err(error) => {
+                    emit(ScanItem::Warning(format!("{}: {error}", folder.display())))?;
+                    continue;
+                }
+            };
+            match suffix(&path.file_name().unwrap_or_default().to_string_lossy()).as_str() {
+                "mpkinfo" => indexes.push(path),
+                "mpk" => archives.push(path),
+                _ => {}
+            }
         }
+        indexes.sort_unstable();
+        let mut by_stem = HashMap::new();
+        for index in &indexes {
+            by_stem.entry(stem(index)).or_insert(index);
+        }
+        for archive in archives {
+            check()?;
+            let name = stem(&archive);
+            let selected = by_stem.get(&name).map(|&index| (index, 0)).or_else(|| {
+                // Try the longest matching index first, allowing digits in its stem.
+                (1..name.len())
+                    .rev()
+                    .take_while(|&at| name.as_bytes()[at].is_ascii_digit())
+                    .find_map(|at| {
+                        let index = by_stem.get(&name[..at])?;
+                        let suffix = &name[at..];
+                        if suffix.starts_with('0') {
+                            return None;
+                        }
+                        Some((*index, suffix.parse().ok()?))
+                    })
+            });
+            if let Some((index, number)) = selected {
+                sets.by_archive
+                    .insert(archive.clone(), (index.clone(), number));
+                sets.by_index
+                    .entry(index.clone())
+                    .or_default()
+                    .push((number, archive));
+            }
+        }
+        for archives in sets.by_index.values_mut() {
+            archives.sort_unstable();
+        }
+        Ok(sets)
     }
-    selected
-        .map(|(path, pack, _)| (path, pack))
-        .context("Thiếu tệp .mpkinfo cùng bộ với gói MPK")
+
+    pub(super) fn scan_index(
+        &self,
+        index: &Path,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        let archives = self.by_index.get(index).map_or(&[][..], Vec::as_slice);
+        scan(index, archives, false, emit, check)
+    }
+
+    pub(super) fn scan_archive(
+        &self,
+        archive: &Path,
+        expand: bool,
+        emit: &mut impl FnMut(ScanItem) -> Result<()>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        let Some((index, number)) = self.by_archive.get(archive) else {
+            return emit(ScanItem::Warning(format!(
+                "{}: Thiếu tệp .mpkinfo cùng bộ với gói MPK",
+                archive.display()
+            )));
+        };
+        if expand {
+            scan(index, &[(*number, archive.to_owned())], true, emit, check)?;
+        }
+        Ok(())
+    }
 }
 
-pub(super) fn scan(
+fn scan(
     path: &Path,
-    selection: Option<(u32, &Path)>,
+    archives: &[(u32, PathBuf)],
+    single: bool,
     emit: &mut impl FnMut(ScanItem) -> Result<()>,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
-    let mut packs = match read_index(path, selection.map(|(number, _)| number), check) {
+    let selected = archives.first().filter(|_| single);
+    let source = selected.map_or(path, |(_, archive)| archive.as_path());
+    let mut packs = match read_index(path, selected.map(|(number, _)| *number), check) {
         Ok(packs) => packs,
         Err(error) => {
             check()?;
@@ -171,63 +249,43 @@ pub(super) fn scan(
         }
     };
     let mut budget = ScanBudget::default();
-    if let Some((number, archive)) = selection {
-        if let Some(entries) = packs.remove(&number) {
+    let mut indexed_archives = BTreeSet::new();
+    for (number, archive) in archives {
+        if let Some(entries) = packs.remove(number) {
+            let before = budget.entries;
             scan_pack(archive, entries, &mut budget, emit, check)?;
-        } else {
-            emit(ScanItem::Warning(format!(
+            if budget.entries < before {
+                indexed_archives.insert(archive.clone());
+            }
+            if budget.entries == 0 {
+                emit(ScanItem::Warning(format!(
+                    "{}: đã tới giới hạn {MAX_SCAN_ENTRIES} mục cho lượt mở",
+                    source.display()
+                )))?;
+                break;
+            }
+        } else if single {
+            return emit(ScanItem::Warning(format!(
                 "{}: MPKINFO không có mục cho gói này",
                 archive.display()
-            )))?;
-        }
-        return report_limit(archive, budget.entries, emit);
-    }
-
-    let parent = path.parent().context("Thiếu thư mục MPKINFO")?;
-    let base = stem(path);
-    let mut archives = Vec::new();
-    for item in fs::read_dir(parent)? {
-        check()?;
-        let item = item?;
-        let archive = item.path();
-        if !item.file_type()?.is_file() || suffix(&item.file_name().to_string_lossy()) != "mpk" {
-            continue;
-        }
-        if let Some(number) = pack_number(&base, &stem(&archive)) {
-            archives.push((number, archive));
-        }
-    }
-    archives.sort_unstable();
-    for (number, archive) in archives {
-        if let Some(entries) = packs.remove(&number) {
-            scan_pack(&archive, entries, &mut budget, emit, check)?;
-            if budget.entries == 0 {
-                return report_limit(path, budget.entries, emit);
-            }
+            )));
         }
     }
     let missing = packs.len();
-    if missing != 0 {
+    if missing != 0 && budget.entries != 0 {
         emit(ScanItem::Warning(format!(
             "{}: thiếu {missing} phần .mpk được tham chiếu",
             path.display()
         )))?;
     }
-    Ok(())
-}
-
-fn report_limit(
-    path: &Path,
-    remaining: usize,
-    emit: &mut impl FnMut(ScanItem) -> Result<()>,
-) -> Result<()> {
-    if remaining == 0 {
-        emit(ScanItem::Warning(format!(
-            "{}: đã tới giới hạn {MAX_SCAN_ENTRIES} mục cho lượt mở",
-            path.display()
-        )))?;
-    }
-    Ok(())
+    emit(ScanItem::MpkReport(MpkScanReport {
+        source: source.to_owned(),
+        archives: indexed_archives,
+        indexed: MAX_SCAN_ENTRIES - budget.entries,
+        models: budget.models,
+        images: budget.images,
+        unidentified: budget.unidentified,
+    }))
 }
 
 fn scan_pack(
@@ -251,17 +309,26 @@ fn scan_pack(
     let stamp = modified_ns(&metadata);
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut pack_head = [0; 4];
-    let wrapped_pack = archive_size >= 4 && {
-        reader.read_exact(&mut pack_head)?;
-        reader.seek_relative(-4)?;
+    let wrapped_pack = if archive_size >= 4 {
+        if let Err(error) = reader.read_exact(&mut pack_head) {
+            emit(ScanItem::Warning(format!(
+                "{}: không đọc được gói: {error}",
+                archive.display()
+            )))?;
+            return Ok(());
+        }
         &pack_head == b"EZST"
+    } else {
+        false
     };
     entries.sort_unstable_by_key(|entry| (entry.offset, entry.id, entry.size));
     let mut rejected = 0usize;
     let mut unknown = 0usize;
     let mut undecoded = 0usize;
+    let mut unreadable = 0usize;
     let mut previous = None;
-    let mut position = 0;
+    // None after a failed read, so the next entry seeks from the start of the file.
+    let mut position = Some(if archive_size >= 4 { 4 } else { 0 });
     for entry in entries {
         check()?;
         if budget.entries == 0 {
@@ -276,28 +343,35 @@ fn scan_pack(
             continue;
         }
         previous = Some(key);
-        reader.seek_relative(entry.offset as i64 - position as i64)?;
         let mut head = [0; HEAD_SIZE];
         let head = &mut head[..entry.size.min(HEAD_SIZE as u64) as usize];
-        reader.read_exact(head)?;
-        position = entry.offset + head.len() as u64;
+        let read = match position {
+            Some(position) => reader.seek_relative(entry.offset as i64 - position as i64),
+            None => reader.seek(SeekFrom::Start(entry.offset)).map(drop),
+        }
+        .and_then(|()| reader.read_exact(head));
+        if read.is_err() {
+            position = None;
+            unreadable += 1;
+            continue;
+        }
+        position = Some(entry.offset + head.len() as u64);
 
         let compression = Compression::detect(head);
         let decoded = if compression.is_some() {
-            let data = probe_compressed(&mut reader, entry, head, position, budget)?;
-            if data.is_none() {
+            let probe = probe_compressed(&mut reader, entry, head, budget);
+            if probe.moved {
+                position = None;
+            }
+            if probe.decoded.is_none() {
                 undecoded += 1;
             }
-            data
+            probe.decoded
         } else {
             None
         };
-        let (head, size, stored_size) = if let Some(data) = &decoded {
-            (
-                &data[..data.len().min(HEAD_SIZE)],
-                data.len() as u64,
-                Some(entry.size),
-            )
+        let (head, size, stored_size) = if let Some((inner, size)) = &decoded {
+            (&inner[..], *size, Some(entry.size))
         } else {
             (&head[..], entry.size, None)
         };
@@ -341,6 +415,12 @@ fn scan_pack(
                 Some("Khối dữ liệu Messiah. Có thể xuất byte lưu trữ nguyên bản.".into());
         }
         asset.modified_ns = stamp;
+        match asset.group {
+            Group::Model => budget.models += 1,
+            Group::Image => budget.images += 1,
+            _ if matches!(ext, "" | "ezst" | "zzz4" | "zstd") => budget.unidentified += 1,
+            _ => {}
+        }
         emit(ScanItem::Asset(asset))?;
         budget.entries -= 1;
     }
@@ -353,6 +433,12 @@ fn scan_pack(
     if unknown != 0 {
         emit(ScanItem::Warning(format!(
             "{}: bỏ qua {unknown} mục chưa xác minh được vị trí trong gói EZST",
+            archive.display()
+        )))?;
+    }
+    if unreadable != 0 {
+        emit(ScanItem::Warning(format!(
+            "{}: bỏ qua {unreadable} mục không đọc được từ đĩa",
             archive.display()
         )))?;
     }
@@ -379,7 +465,22 @@ fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
     Ok(size)
 }
 
-fn decode_entry(mut input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+fn decode_entry(input: impl Read, stored_size: u64, expected: usize) -> Result<Vec<u8>> {
+    let mut decoded = Vec::with_capacity(expected);
+    decode_entry_with(input, stored_size, expected, |chunk| {
+        decoded.extend_from_slice(chunk)
+    })?;
+    Ok(decoded)
+}
+
+/// Decodes a ZZZ4/ZSTD entry and streams the output to `sink`. ZSTD is decoded without
+/// buffering the block; LZ4 blocks need the whole input and output in memory.
+fn decode_entry_with(
+    mut input: impl Read,
+    stored_size: u64,
+    expected: usize,
+    mut sink: impl FnMut(&[u8]),
+) -> Result<()> {
     let mut header = [0; BLOCK_HEADER_SIZE];
     input.read_exact(&mut header)?;
     let codec = Compression::detect(&header).context("Kiểu khối nén MPK đã thay đổi")?;
@@ -387,43 +488,73 @@ fn decode_entry(mut input: impl Read, stored_size: u64, expected: usize) -> Resu
         decoded_size(&header, stored_size)? == expected,
         "Kích thước khối nén MPK đã thay đổi"
     );
-    let mut compressed = vec![0; stored_size as usize];
-    compressed[..BLOCK_HEADER_SIZE].copy_from_slice(&header);
-    input.read_exact(&mut compressed[BLOCK_HEADER_SIZE..])?;
+    let mut body = input.take(stored_size - BLOCK_HEADER_SIZE as u64);
     match codec {
         Compression::Lz4 => {
+            let mut compressed = Vec::with_capacity(stored_size as usize - BLOCK_HEADER_SIZE);
+            body.read_to_end(&mut compressed)?;
+            ensure!(
+                compressed.len() as u64 == stored_size - BLOCK_HEADER_SIZE as u64,
+                "Khối ZZZ4 bị cắt ngắn"
+            );
             let mut decoded = vec![0; expected];
-            let written =
-                lz4_flex::block::decompress_into(&compressed[BLOCK_HEADER_SIZE..], &mut decoded)
-                    .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
+            let written = lz4_flex::block::decompress_into(&compressed, &mut decoded)
+                .context("Dữ liệu LZ4 bên trong ZZZ4 không hợp lệ")?;
             ensure!(
                 written == expected,
                 "Kích thước sau khi giải nén ZZZ4 không khớp"
             );
-            Ok(decoded)
+            sink(&decoded);
+            Ok(())
         }
-        Compression::Zstandard => crate::messiah_zstd::decode(&compressed, expected),
+        Compression::Zstandard => {
+            crate::messiah_zstd::decode_with(header.as_slice().chain(&mut body), expected, sink)?;
+            ensure!(body.limit() == 0, "Khối ZSTD ngắn hơn kích thước lưu");
+            Ok(())
+        }
     }
 }
 
+struct Probe {
+    /// First bytes of the decoded data and its full size.
+    decoded: Option<(Vec<u8>, u64)>,
+    /// The reader is no longer right after the entry head.
+    moved: bool,
+}
+
+/// Checks the whole compressed entry but keeps only the head of its output.
 fn probe_compressed(
     reader: &mut (impl Read + Seek),
     entry: Entry,
     head: &[u8],
-    position: u64,
     budget: &mut ScanBudget,
-) -> Result<Option<Vec<u8>>> {
+) -> Probe {
+    let skipped = Probe {
+        decoded: None,
+        moved: false,
+    };
     let Ok(expected) = decoded_size(head, entry.size) else {
-        return Ok(None);
+        return skipped;
     };
     let Some(remaining) = budget.probe_bytes.checked_sub(entry.size + expected as u64) else {
-        return Ok(None);
+        return skipped;
     };
     budget.probe_bytes = remaining;
-    reader.seek(SeekFrom::Start(entry.offset))?;
-    let decoded = decode_entry(&mut *reader, entry.size, expected).ok();
-    reader.seek(SeekFrom::Start(position))?;
-    Ok(decoded)
+    let mut inner = Vec::with_capacity(HEAD_SIZE);
+    let decoded = reader
+        .seek(SeekFrom::Start(entry.offset))
+        .map_err(anyhow::Error::from)
+        .and_then(|_| {
+            decode_entry_with(&mut *reader, entry.size, expected, |chunk| {
+                let wanted = HEAD_SIZE - inner.len();
+                inner.extend_from_slice(&chunk[..chunk.len().min(wanted)]);
+            })
+        })
+        .is_ok();
+    Probe {
+        decoded: decoded.then_some((inner, expected as u64)),
+        moved: true,
+    }
 }
 
 pub(super) fn read_entry(

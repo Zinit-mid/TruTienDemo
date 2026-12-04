@@ -3,8 +3,9 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, Grid},
-    model, source,
+    media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteSetup},
+    model,
+    source::{self, MpkScanReport},
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,9 @@ const SUBTLE: Color32 = Color32::from_rgb(155, 172, 196);
 const NAVY: Color32 = Color32::from_rgb(17, 24, 38);
 const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
@@ -111,6 +115,11 @@ enum Preview {
 
 type PreviewEvent = (u64, Result<Option<Loaded>, String>);
 
+enum SpriteSetupAction {
+    Save([u32; 2]),
+    Reload([u32; 2]),
+}
+
 pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
@@ -118,6 +127,7 @@ pub struct Studio {
     startup_error: Option<String>,
     assets: Vec<Asset>,
     source_folders: BTreeSet<PathBuf>,
+    mpk_filter: Option<MpkScanReport>,
     view: View,
     visible: Vec<usize>,
     rebuild: bool,
@@ -135,8 +145,12 @@ pub struct Studio {
     camera: Camera,
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
-    grid: Grid,
+    sprite: SpriteSetup,
+    sprite_edit: Option<SpriteClipEdit>,
+    restore_sprite_on_preview: bool,
     sprite_mode: bool,
+    show_sprite_grid: bool,
+    sprite_grid_anchor: Option<(GridLayout, u32)>,
     frame: u32,
     playback: Option<(Instant, u32)>,
     settings: Settings,
@@ -144,6 +158,8 @@ pub struct Studio {
     suspended: Option<Job>,
     progress: Progress,
     summary: Option<Summary>,
+    last_mpk_scan: Option<Summary>,
+    show_mpk_scan: bool,
     message: String,
 }
 
@@ -172,6 +188,7 @@ impl Studio {
         let mut source_folders = BTreeSet::new();
         let mut settings = Settings::default();
         let mut summary = None;
+        let mut last_mpk_scan = None;
         let mut suspended = None;
         if let Some(connection) = &db {
             let loaded = (|| -> anyhow::Result<()> {
@@ -179,6 +196,7 @@ impl Studio {
                 source_folders = catalog::source_folders(connection)?;
                 settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
                 summary = catalog::get_state(connection, jobs::LAST_RUN)?;
+                last_mpk_scan = catalog::get_state(connection, jobs::LAST_MPK_SCAN)?;
                 suspended = catalog::get_state(connection, jobs::PENDING)?;
                 Ok(())
             })();
@@ -195,6 +213,7 @@ impl Studio {
             startup_error,
             assets,
             source_folders,
+            mpk_filter: None,
             view: View::All,
             visible: Vec::new(),
             rebuild: true,
@@ -215,8 +234,12 @@ impl Studio {
                 .and_then(Renderer::new)
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
-            grid: Grid::default(),
+            sprite: SpriteSetup::default(),
+            sprite_edit: None,
+            restore_sprite_on_preview: false,
             sprite_mode: false,
+            show_sprite_grid: false,
+            sprite_grid_anchor: None,
             frame: 0,
             playback: None,
             settings,
@@ -224,6 +247,8 @@ impl Studio {
             suspended,
             progress: Progress::default(),
             summary,
+            last_mpk_scan,
+            show_mpk_scan: false,
             message,
         }
     }
@@ -240,21 +265,49 @@ impl Studio {
     }
 
     fn select_roots(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
-        if !roots.is_empty() && self.ready() {
+        if roots.is_empty() || !self.ready() {
+            return;
+        }
+        if self.mpk_filter.is_some() {
+            self.set_mpk_filter(None);
+        }
+        if self.settings.scan_all_files || !roots.iter().any(|path| path.is_dir()) {
             self.set_source_folder(None, ctx);
             self.start(Job::Scan { roots }, ctx);
+            return;
         }
+        let folder = match roots.as_slice() {
+            [root] => root.canonicalize().ok(),
+            _ => None,
+        };
+        self.set_view(View::All);
+        self.set_source_folder(folder, ctx);
+        self.filter.clear();
+        self.start(Job::ScanGame { roots }, ctx);
     }
 
     fn set_source_folder(&mut self, folder: Option<PathBuf>, ctx: &egui::Context) {
         if self.settings.source_folder != folder {
             self.settings.source_folder = folder;
-            self.selected.clear();
-            self.focused = None;
-            self.request_preview();
-            self.rebuild = true;
+            self.set_mpk_filter(None);
             self.save_settings(ctx);
         }
+    }
+
+    fn set_mpk_filter(&mut self, report: Option<MpkScanReport>) {
+        self.mpk_filter = report;
+        self.selected.clear();
+        self.focused = None;
+        self.request_preview();
+        self.rebuild = true;
+    }
+
+    fn in_source(&self, asset: &Asset) -> bool {
+        asset.in_source_folder(self.settings.source_folder.as_deref())
+            && self
+                .mpk_filter
+                .as_ref()
+                .is_none_or(|report| report.contains(asset))
     }
 
     fn ready(&self) -> bool {
@@ -288,10 +341,7 @@ impl Studio {
                     let _ = tx.send(TaskEvent::Progress(progress));
                     context.request_repaint();
                 })?;
-                let transaction = db.unchecked_transaction()?;
-                catalog::set_state(&transaction, jobs::LAST_RUN, &summary)?;
-                catalog::remove_state(&transaction, jobs::PENDING)?;
-                transaction.commit()?;
+                jobs::persist_summary(&db, &summary)?;
                 Ok(summary)
             })();
             let _ = tx.send(TaskEvent::Done(result.map_err(|err| format!("{err:#}"))));
@@ -325,7 +375,16 @@ impl Studio {
         if let Some(result) = finished {
             self.job = None;
             match result {
-                Ok(summary) => self.summary = Some(summary),
+                Ok(summary) => {
+                    let replaced_by_other_job = summary.mpk_results.is_empty();
+                    let previous = self.summary.replace(summary);
+                    if let Some(scan) = previous
+                        .filter(|summary| replaced_by_other_job && !summary.mpk_results.is_empty())
+                    {
+                        self.last_mpk_scan = Some(scan);
+                    }
+                    self.show_mpk_scan = false;
+                }
                 Err(error) => {
                     self.message = error;
                     if let Some(db) = &self.db {
@@ -345,7 +404,9 @@ impl Studio {
                         self.focused = focused_id
                             .and_then(|id| self.assets.iter().position(|asset| asset.id == id));
                         self.rebuild = true;
+                        let keep_sprite_mode = self.sprite_mode && self.focused.is_some();
                         self.request_preview();
+                        self.sprite_mode = keep_sprite_mode;
                     }
                     Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
                 }
@@ -356,20 +417,26 @@ impl Studio {
             if serial != self.serial {
                 continue;
             }
+            let restore_sprite = std::mem::take(&mut self.restore_sprite_on_preview);
             self.photo = match result {
                 Ok(Some(Loaded::Picture {
                     size,
                     preview,
                     gpu_downscaled,
-                })) => Preview::Picture(Picture {
-                    size,
-                    texture: ctx.load_texture(
-                        "asset-preview",
-                        preview,
-                        egui::TextureOptions::NEAREST,
-                    ),
-                    gpu_downscaled,
-                }),
+                })) => {
+                    if restore_sprite {
+                        self.load_sprite_setup(size, false);
+                    }
+                    Preview::Picture(Picture {
+                        size,
+                        texture: ctx.load_texture(
+                            "asset-preview",
+                            preview,
+                            egui::TextureOptions::NEAREST,
+                        ),
+                        gpu_downscaled,
+                    })
+                }
                 Ok(Some(Loaded::Model(model))) => Preview::Model(model),
                 Ok(Some(Loaded::Text(text))) => Preview::Text(text),
                 Ok(None) => Preview::None,
@@ -397,6 +464,7 @@ impl Studio {
         self.playback = None;
         self.frame = 0;
         self.sprite_mode = false;
+        self.sprite_grid_anchor = None;
         self.photo = if let Some(index) = self.focused {
             self.waiting_preview = Some((self.serial, self.assets[index].clone()));
             Preview::Loading
@@ -409,7 +477,46 @@ impl Studio {
     fn focus(&mut self, index: usize) {
         if self.focused != Some(index) {
             self.focused = Some(index);
+            self.sprite = SpriteSetup::default();
+            self.sprite_edit = None;
+            self.restore_sprite_on_preview = true;
             self.request_preview();
+        }
+    }
+
+    fn save_sprite_setup(&mut self, dimensions: [u32; 2]) {
+        let (Some(db), Some(index)) = (&self.db, self.focused) else {
+            return;
+        };
+        let id = &self.assets[index].id;
+        self.message = match catalog::save_sprite_setup(db, id, dimensions, self.sprite.clone()) {
+            Ok(()) => "Đã lưu cấu hình sprite cho ảnh này.".to_owned(),
+            Err(error) => format!("Không lưu được cấu hình sprite: {error:#}"),
+        };
+    }
+
+    fn load_sprite_setup(&mut self, dimensions: [u32; 2], manual: bool) {
+        let (Some(db), Some(index)) = (&self.db, self.focused) else {
+            return;
+        };
+        let id = &self.assets[index].id;
+        match catalog::load_sprite_setup(db, id, dimensions) {
+            Ok(Some(setup)) => {
+                self.sprite = setup;
+                self.sprite_edit = None;
+                self.sprite_grid_anchor = None;
+                self.sprite_mode = true;
+                self.frame = 0;
+                self.playback = None;
+                if manual {
+                    self.message = "Đã nạp cấu hình sprite đã lưu.".to_owned();
+                }
+            }
+            Ok(None) if manual => {
+                self.message = "Ảnh này chưa có cấu hình sprite đã lưu.".to_owned();
+            }
+            Ok(None) => {}
+            Err(error) => self.message = format!("Không nạp được cấu hình sprite: {error:#}"),
         }
     }
 
@@ -419,14 +526,9 @@ impl Studio {
         }
         let query = self.filter.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
-        let folder = self.settings.source_folder.as_deref();
         let mut hashes = HashMap::new();
         if self.view == View::Duplicates {
-            for asset in self
-                .assets
-                .iter()
-                .filter(|asset| asset.in_source_folder(folder))
-            {
+            for asset in self.assets.iter().filter(|asset| self.in_source(asset)) {
                 if let Some(hash) = &asset.sha256 {
                     *hashes.entry(hash.as_str()).or_insert(0) += 1;
                 }
@@ -437,7 +539,7 @@ impl Studio {
             .iter()
             .enumerate()
             .filter_map(|(index, asset)| {
-                if !asset.in_source_folder(folder) {
+                if !self.in_source(asset) {
                     return None;
                 }
                 let in_view = match self.view {
@@ -447,8 +549,13 @@ impl Studio {
                         .as_deref()
                         .is_some_and(|v| hashes.get(v).copied().unwrap_or(0) > 1),
                     View::Group(group) => {
-                        asset.group() == group
-                            || (group == Group::Animation && asset.group() == Group::Image)
+                        let displayed_group = if self.mpk_filter.is_some() {
+                            asset.group
+                        } else {
+                            asset.group()
+                        };
+                        displayed_group == group
+                            || (group == Group::Animation && displayed_group == Group::Image)
                     }
                     _ => true,
                 };
@@ -481,25 +588,27 @@ impl Studio {
     }
 
     fn highlighted(&self) -> Vec<Asset> {
-        let folder = self.settings.source_folder.as_deref();
         if self.selected.is_empty() {
             self.focused
                 .map(|index| &self.assets[index])
-                .filter(|asset| asset.in_source_folder(folder))
+                .filter(|asset| self.in_source(asset))
                 .map(|asset| vec![asset.clone()])
                 .unwrap_or_default()
         } else {
             self.assets
                 .iter()
-                .filter(|asset| self.selected.contains(&asset.id) && asset.in_source_folder(folder))
+                .filter(|asset| self.selected.contains(&asset.id) && self.in_source(asset))
                 .cloned()
                 .collect()
         }
     }
 
     fn begin_export(&mut self, ctx: &egui::Context) {
-        let assets = self.highlighted();
-        if assets.is_empty() {
+        self.choose_export_folder(self.highlighted(), self.settings.format, ctx);
+    }
+
+    fn choose_export_folder(&mut self, assets: Vec<Asset>, format: Format, ctx: &egui::Context) {
+        if assets.is_empty() || !self.ready() {
             return;
         }
         if let Some(parent) = rfd::FileDialog::new()
@@ -511,7 +620,7 @@ impl Studio {
                     Job::Export {
                         target,
                         assets,
-                        format: self.settings.format,
+                        format,
                     },
                     ctx,
                 ),
@@ -520,26 +629,133 @@ impl Studio {
         }
     }
 
-    fn begin_sprites(&mut self, ctx: &egui::Context) {
+    fn begin_sprites(&mut self, ctx: &egui::Context, batch: bool, parent: PathBuf) {
         let Some(index) = self.focused else {
             return;
         };
-        if let Some(parent) = rfd::FileDialog::new()
-            .set_title("Chọn thư mục lưu khung sprite")
-            .pick_folder()
-        {
-            match jobs::output_dir(&parent) {
-                Ok(target) => self.start(
+        match jobs::output_dir(&parent) {
+            Ok(target) => {
+                let asset = Box::new(self.assets[index].clone());
+                let grid = self.sprite.grid;
+                let job = if batch {
+                    Job::GodotSpriteBatch {
+                        target,
+                        asset,
+                        grid,
+                        padding: self.sprite.padding,
+                        clips: self.sprite.animations.clone(),
+                    }
+                } else {
                     Job::Sprites {
                         target,
-                        asset: Box::new(self.assets[index].clone()),
-                        grid: self.grid,
-                    },
-                    ctx,
-                ),
-                Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+                        asset,
+                        grid,
+                        padding: self.sprite.padding,
+                        clip: self.sprite.clip.clone(),
+                    }
+                };
+                self.start(job, ctx);
+            }
+            Err(error) => self.message = format!("Không tạo được thư mục xuất: {error:#}"),
+        }
+    }
+
+    fn sprite_batch_controls(&mut self, ui: &mut egui::Ui, valid_grid: bool) -> bool {
+        let editing = self.sprite_edit.is_some();
+        if let Some(edit) = &self.sprite_edit {
+            ui.label(format!(
+                "Đang sửa: {}",
+                self.sprite.animations[edit.index()].clip.name
+            ));
+        }
+        let name_valid = self
+            .sprite
+            .checked_animation_name(self.sprite_edit.as_ref())
+            .is_ok();
+        let mut apply = false;
+        let mut cancel = false;
+        ui.horizontal_wrapped(|ui| {
+            apply = ui
+                .add_enabled(
+                    valid_grid && name_valid,
+                    egui::Button::new(if editing {
+                        "Cập nhật động tác"
+                    } else {
+                        "Thêm vào bộ Godot"
+                    }),
+                )
+                .on_disabled_hover_text(
+                    "Chọn đoạn khung hợp lệ và nhập tên chưa được động tác khác sử dụng.",
+                )
+                .clicked();
+            if editing {
+                cancel = ui.small_button("Hủy sửa").clicked();
+            }
+        });
+        if apply {
+            match self.sprite.save_animation(self.sprite_edit.as_ref()) {
+                Ok(()) => {
+                    self.sprite_edit = None;
+                    ui.ctx().request_repaint();
+                }
+                Err(error) => self.message = error.to_string(),
             }
         }
+        if cancel {
+            if let Some(edit) = self.sprite_edit.take() {
+                edit.cancel(&mut self.sprite);
+                self.frame = 0;
+                self.playback = None;
+                self.sprite_grid_anchor = None;
+                ui.ctx().request_repaint();
+            }
+        }
+        if self.sprite.animations.is_empty() {
+            return false;
+        }
+
+        let editing = self.sprite_edit.is_some();
+        let mut edit = None;
+        let mut remove = None;
+        for (index, saved) in self.sprite.animations.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                let range = saved.clip.frames.map_or_else(
+                    || "Cả lưới".to_owned(),
+                    |[first, last]| format!("Khung {first}–{last}"),
+                );
+                ui.label(format!("{} · {range} · {} FPS", saved.clip.name, saved.fps));
+                if ui
+                    .add_enabled(!editing, egui::Button::new("Xem / Sửa").small())
+                    .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước.")
+                    .clicked()
+                {
+                    edit = Some(index);
+                }
+                if ui
+                    .add_enabled(!editing, egui::Button::new("Bỏ").small())
+                    .on_hover_text(&saved.clip.name)
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            self.sprite.animations.remove(index);
+        }
+        if let Some(index) = edit {
+            self.sprite_edit = self.sprite.start_animation_edit(index);
+            self.frame = 0;
+            self.playback = None;
+            self.sprite_grid_anchor = None;
+            ui.ctx().request_repaint();
+        }
+        ui.add_enabled(
+            self.ready() && self.sprite_edit.is_none() && !self.sprite.animations.is_empty(),
+            egui::Button::new("Xuất bộ chuyển động Godot"),
+        )
+        .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
+        .clicked()
     }
 
     fn save_settings(&mut self, ctx: &egui::Context) {
@@ -567,20 +783,7 @@ impl Studio {
                         .set_title("Chọn thư mục cài game hoặc thư mục tài nguyên")
                         .pick_folder()
                     {
-                        if self.settings.scan_all_files {
-                            self.select_roots(vec![folder], ctx);
-                        } else {
-                            self.set_view(View::All);
-                            self.set_source_folder(folder.canonicalize().ok(), ctx);
-                            self.filter.clear();
-                            self.rebuild = true;
-                            self.start(
-                                Job::ScanGame {
-                                    roots: vec![folder],
-                                },
-                                ctx,
-                            );
-                        }
+                        self.select_roots(vec![folder], ctx);
                     }
                 }
                 if ui
@@ -750,7 +953,7 @@ impl Studio {
                     }
                 });
             } else if let Some(summary) = &self.summary {
-                let show_log = ui
+                let (show_log, open_output) = ui
                     .horizontal_wrapped(|ui| {
                         ui.label(if summary.cancelled {
                             "Đã hủy"
@@ -764,10 +967,21 @@ impl Studio {
                             summary.progress.warnings,
                             summary.progress.elapsed_ms as f64 / 1000.0
                         ));
-                        ui.small_button("Nhật ký").clicked()
+                        let show_log = ui.small_button("Nhật ký").clicked();
+                        let open_output = summary
+                            .output
+                            .as_ref()
+                            .filter(|_| ui.small_button("Mở thư mục xuất").clicked());
+                        (show_log, open_output)
                     })
                     .inner;
+                if let Some(output) = open_output {
+                    if let Err(error) = open_export_folder(output) {
+                        self.message = format!("Không mở được thư mục xuất: {error:#}");
+                    }
+                }
                 if show_log {
+                    self.show_mpk_scan = false;
                     self.set_view(View::Log);
                 }
             } else {
@@ -833,6 +1047,24 @@ impl Studio {
         ui.heading(self.view.title());
         ui.add_space(5.0);
         self.source_folder_picker(ctx, ui);
+        if let Some(report) = &self.mpk_filter {
+            let clear = ui
+                .horizontal_wrapped(|ui| {
+                    let source = &report.source;
+                    let name = source
+                        .file_name()
+                        .unwrap_or(source.as_os_str())
+                        .to_string_lossy();
+                    ui.label(format!("Gói đang lọc: {name}"))
+                        .on_hover_text(source.display().to_string());
+                    ui.small_button("Bỏ lọc gói").clicked()
+                })
+                .inner;
+            if clear {
+                self.set_mpk_filter(None);
+            }
+        }
+
         ui.horizontal(|ui| {
             let search =
                 egui::TextEdit::singleline(&mut self.filter).hint_text("Tên, định dạng hoặc nguồn");
@@ -944,7 +1176,7 @@ impl Studio {
         }
     }
 
-    fn inspector(&mut self, ctx: &egui::Context) {
+    fn inspector(&mut self, ctx: &egui::Context, pick_sprite_folder: impl Fn() -> Option<PathBuf>) {
         egui::SidePanel::right("inspector")
             .default_width(395.0)
             .width_range(310.0..=660.0)
@@ -968,6 +1200,8 @@ impl Studio {
                         });
                         ui.add_space(8.0);
                         let mut export_sprite = false;
+                        let mut export_sprite_batch = false;
+                        let mut setup_action = None;
                         match &self.photo {
                             Preview::Loading => {
                                 ui.spinner();
@@ -991,10 +1225,12 @@ impl Studio {
                                 if picture.gpu_downscaled {
                                     ui.label("Ảnh xem trước đã thu nhỏ. Xuất từ ảnh nguồn.");
                                 }
-                                ui.checkbox(
+                                if ui.checkbox(
                                     &mut self.sprite_mode,
                                     "Xem chuyển động theo lưới sprite",
-                                );
+                                ).changed() {
+                                    self.sprite_grid_anchor = None;
+                                }
                                 let mut area = egui::Rect::from_min_max(
                                     egui::Pos2::ZERO,
                                     egui::pos2(1.0, 1.0),
@@ -1005,34 +1241,92 @@ impl Studio {
                                 if self.sprite_mode {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label("Cột");
-                                        ui.add(
-                                            egui::DragValue::new(&mut self.grid.columns)
+                                        ui.add_enabled(
+                                            self.sprite.animations.is_empty(),
+                                            egui::DragValue::new(&mut self.sprite.grid.columns)
                                                 .range(1..=256),
-                                        );
+                                        ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("Hàng");
-                                        ui.add(
-                                            egui::DragValue::new(&mut self.grid.rows)
+                                        ui.add_enabled(
+                                            self.sprite.animations.is_empty(),
+                                            egui::DragValue::new(&mut self.sprite.grid.rows)
                                                 .range(1..=256),
-                                        );
+                                        ).on_disabled_hover_text("Bỏ các chuyển động đã thêm trước khi đổi lưới.");
                                         ui.label("FPS");
                                         ui.add(
-                                            egui::DragValue::new(&mut self.grid.fps).range(1..=120),
+                                            egui::DragValue::new(&mut self.sprite.grid.fps).range(1..=120),
                                         );
                                     });
-                                    match self.grid.frame_count(picture.size[0], picture.size[1]) {
-                                        Ok(count) => {
+                                    if sprite_padding_controls(ui, &mut self.sprite.padding, !self.sprite.animations.is_empty()) {
+                                        self.frame = 0;
+                                        self.playback = None;
+                                    }
+                                    let range = self.sprite.grid.layout(picture.size[0], picture.size[1], self.sprite.padding)
+                                        .and_then(|layout| {
+                                            let total = layout.frame_count();
+                                            let show_grid = ui.checkbox(&mut self.show_sprite_grid, "Hiện lưới và chọn khung");
+                                            if show_grid.changed() || self.sprite_grid_anchor.is_some_and(|(saved, _)| saved != layout) {
+                                                self.sprite_grid_anchor = None;
+                                            }
+                                            if self.show_sprite_grid {
+                                                if let Some((_, first)) = self.sprite_grid_anchor {
+                                                    ui.label(format!("Đã chọn khung {}. Bấm ô cuối của đoạn.", first + 1));
+                                                } else {
+                                                    ui.label("Bấm ô đầu, rồi bấm ô cuối của đoạn.");
+                                                }
+                                                if let Some(index) = show_sprite_grid(ui, picture, layout, self.sprite.clip.frames) {
+                                                    let first = match self.sprite_grid_anchor.take() {
+                                                        Some((_, first)) => first,
+                                                        None => {
+                                                            self.sprite_grid_anchor = Some((layout, index));
+                                                            index
+                                                        }
+                                                    };
+                                                    self.sprite.clip.frames = Some([first.min(index) + 1, first.max(index) + 1]);
+                                                    self.frame = index - first.min(index);
+                                                    self.playback = None;
+                                                    ctx.request_repaint();
+                                                }
+                                            }
+                                            let mut limited = self.sprite.clip.frames.is_some();
+                                            let mut changed = ui.checkbox(&mut limited, "Chọn đoạn khung").changed();
+                                            if limited {
+                                                let [first, last] = self.sprite.clip.frames.get_or_insert([1, total]);
+                                                ui.horizontal(|ui| {
+                                                    ui.label("Từ khung");
+                                                    changed |= ui.add(egui::DragValue::new(first).range(1..=total)).changed();
+                                                    ui.label("Đến khung");
+                                                    changed |= ui.add(egui::DragValue::new(last).range(1..=total)).changed();
+                                                });
+                                            } else {
+                                                self.sprite.clip.frames = None;
+                                            }
+                                            changed |= ui.checkbox(&mut self.sprite.clip.play_once, "Phát một lần").changed();
+                                            if changed {
+                                                self.sprite_grid_anchor = None;
+                                                self.frame = 0;
+                                                self.playback = None;
+                                            }
+                                            Ok((layout, self.sprite.clip.frame_range(total)?))
+                                        });
+                                    match range {
+                                        Ok((layout, range)) => {
+                                            let count = range.end - range.start;
                                             valid_grid = true;
                                             self.frame = self.frame.min(count - 1);
                                             if let Some((started, from)) = self.playback {
-                                                self.frame = ((from as u64
+                                                let step = u64::from(from)
                                                     + (started.elapsed().as_secs_f64()
-                                                        * self.grid.fps as f64)
-                                                        as u64)
-                                                    % count as u64)
-                                                    as u32;
-                                                ctx.request_repaint_after(Duration::from_secs_f64(
-                                                    1.0 / self.grid.fps as f64,
-                                                ));
+                                                        * f64::from(self.sprite.grid.fps)) as u64;
+                                                if self.sprite.clip.play_once && step >= u64::from(count) {
+                                                    self.frame = count - 1;
+                                                    self.playback = None;
+                                                } else {
+                                                    self.frame = (step % u64::from(count)) as u32;
+                                                    ctx.request_repaint_after(Duration::from_secs_f64(
+                                                        1.0 / f64::from(self.sprite.grid.fps),
+                                                    ));
+                                                }
                                             }
                                             ui.horizontal(|ui| {
                                                 let playing = self.playback.is_some();
@@ -1040,13 +1334,16 @@ impl Studio {
                                                     .small_button(if playing {
                                                         "Tạm dừng"
                                                     } else {
-                                                        "Phát lặp"
+                                                        "Phát"
                                                     })
                                                     .clicked()
                                                 {
                                                     self.playback = if playing {
                                                         None
                                                     } else {
+                                                        if self.sprite.clip.play_once && self.frame == count - 1 {
+                                                            self.frame = 0;
+                                                        }
                                                         Some((Instant::now(), self.frame))
                                                     };
                                                 }
@@ -1072,21 +1369,15 @@ impl Studio {
                                                 }
                                                 ui.label(format!("{}/{}", self.frame + 1, count));
                                             });
-                                            let uv = egui::vec2(
-                                                1.0 / self.grid.columns as f32,
-                                                1.0 / self.grid.rows as f32,
-                                            );
-                                            let min = egui::pos2(
-                                                (self.frame % self.grid.columns) as f32 * uv.x,
-                                                (self.frame / self.grid.columns) as f32 * uv.y,
-                                            );
-                                            area = egui::Rect::from_min_size(min, uv);
-                                            size = Vec2::new(
-                                                size.x / self.grid.columns as f32,
-                                                size.y / self.grid.rows as f32,
-                                            );
+                                            if let Some(frame) = layout.frame(range.start + self.frame) {
+                                                let image_size = size;
+                                                size = Vec2::new(frame.width as f32, frame.height as f32);
+                                                let min = egui::pos2(frame.x as f32 / image_size.x, frame.y as f32 / image_size.y);
+                                                area = egui::Rect::from_min_size(min, size / image_size);
+                                            }
                                         }
                                         Err(error) => {
+                                            self.sprite_grid_anchor = None;
                                             self.playback = None;
                                             ui.colored_label(
                                                 ui.visuals().warn_fg_color,
@@ -1097,14 +1388,33 @@ impl Studio {
                                 } else {
                                     self.playback = None;
                                 }
-                                show_picture(ui, picture, size, area);
+                                let _ = show_picture(ui, picture, size, area, Sense::hover());
                                 if self.sprite_mode {
+                                    ui.add(egui::TextEdit::singleline(&mut self.sprite.clip.name)
+                                        .hint_text("Tên chuyển động")
+                                        .char_limit(160));
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.add_enabled(
+                                            self.ready() && valid_grid && self.sprite_edit.is_none(),
+                                            egui::Button::new("Lưu cấu hình sprite").small(),
+                                        ).on_disabled_hover_text("Khi đang sửa động tác, hãy cập nhật hoặc hủy trước khi lưu cấu hình.").clicked() {
+                                            setup_action = Some(SpriteSetupAction::Save(picture.size));
+                                        }
+                                        if ui.add_enabled(
+                                            self.db.is_some() && self.sprite_edit.is_none(),
+                                            egui::Button::new("Nạp cấu hình đã lưu").small(),
+                                        ).on_disabled_hover_text("Khi đang sửa động tác, hãy cập nhật hoặc hủy trước khi nạp cấu hình.").clicked() {
+                                            setup_action = Some(SpriteSetupAction::Reload(picture.size));
+                                        }
+                                    });
+                                    ui.checkbox(&mut self.sprite.clip.godot, "Tạo cảnh cho Godot 4");
                                     export_sprite = ui
                                         .add_enabled(
                                             self.ready() && valid_grid,
                                             egui::Button::new("Tách khung PNG + JSON"),
                                         )
                                         .clicked();
+                                    export_sprite_batch = self.sprite_batch_controls(ui, valid_grid);
                                 }
                             }
                             Preview::Model(model) => {
@@ -1135,8 +1445,17 @@ impl Studio {
                                     });
                             }
                         }
-                        if export_sprite {
-                            self.begin_sprites(ctx);
+                        if let Some(action) = setup_action {
+                            match action {
+                                SpriteSetupAction::Save(dimensions) => self.save_sprite_setup(dimensions),
+                                SpriteSetupAction::Reload(dimensions) => self.load_sprite_setup(dimensions, true),
+                            }
+                        }
+                        if let Some(parent) = (export_sprite_batch || export_sprite)
+                            .then(pick_sprite_folder)
+                            .flatten()
+                        {
+                            self.begin_sprites(ctx, export_sprite_batch, parent);
                         }
                         ui.separator();
                         section(ui, "THÔNG TIN NGUỒN");
@@ -1191,7 +1510,26 @@ impl Studio {
         ui.add_space(12.0);
         match self.view {
             View::Log => {
-                if let Some(summary) = &self.summary {
+                let mut open = None;
+                let mut export = None;
+                let ready = self.ready();
+                if self.last_mpk_scan.is_some()
+                    && self
+                        .summary
+                        .as_ref()
+                        .is_some_and(|summary| summary.mpk_results.is_empty())
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut self.show_mpk_scan, false, "Tác vụ gần nhất");
+                        ui.selectable_value(&mut self.show_mpk_scan, true, "Lần quét MPK gần nhất");
+                    });
+                }
+                let summary = if self.show_mpk_scan {
+                    &self.last_mpk_scan
+                } else {
+                    &self.summary
+                };
+                if let Some(summary) = summary {
                     ui.label(RichText::new(&summary.title).strong());
                     ui.label(format!(
                         "{} mục · {} cảnh báo · {}",
@@ -1201,9 +1539,16 @@ impl Studio {
                     ));
                     if let Some(output) = &summary.output {
                         ui.label(output.display().to_string());
-                        if ui.button("Sao chép đường dẫn xuất").clicked() {
-                            ctx.copy_text(output.display().to_string());
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Mở thư mục xuất").clicked() {
+                                if let Err(error) = open_export_folder(output) {
+                                    self.message = format!("Không mở được thư mục xuất: {error:#}");
+                                }
+                            }
+                            if ui.button("Sao chép đường dẫn xuất").clicked() {
+                                ctx.copy_text(output.display().to_string());
+                            }
+                        });
                         if summary.cancelled {
                             ui.label("Thư mục có thể chỉ chứa các tệp đã xuất trước khi hủy.");
                         }
@@ -1212,14 +1557,45 @@ impl Studio {
                     if summary.log.is_empty() {
                         ui.label("Không có cảnh báo cho tác vụ này.");
                     }
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        for log in &summary.log {
+                    egui::ScrollArea::vertical().id_salt(("job-log", self.show_mpk_scan)).show(ui, |ui| {
+                        for (index, log) in summary.log.iter().enumerate() {
                             ui.label(log);
+                            if let Some(report) = summary.mpk_results.get(&index) {
+                                ui.horizontal_wrapped(|ui| {
+                                    if report.models > 0
+                                        && ui.small_button("Mở mô hình 3D").clicked()
+                                    {
+                                        open = Some((report.clone(), Group::Model));
+                                    }
+                                    if report.images > 0
+                                        && ui.small_button("Mở ảnh và texture").clicked()
+                                    {
+                                        open = Some((report.clone(), Group::Image));
+                                    }
+                                    if (report.models > 0 || report.images > 0)
+                                        && ui
+                                            .add_enabled(ready, egui::Button::new("Xuất 3D và ảnh").small())
+                                            .on_hover_text("Xuất mô hình và ảnh thuộc bộ này. Dùng GLB hoặc PNG khi hỗ trợ, giữ định dạng gốc khi cần.")
+                                            .clicked()
+                                    {
+                                        export = Some(report.visual_assets(&self.assets).cloned().collect());
+                                    }
+                                });
+                            }
                             ui.separator();
                         }
                     });
                 } else {
                     ui.label("Chưa có tác vụ hoàn tất.");
+                }
+                if let Some((report, group)) = open {
+                    self.set_source_folder(report.source.parent().map(PathBuf::from), ctx);
+                    self.set_mpk_filter(Some(report));
+                    self.filter.clear();
+                    self.set_view(View::Group(group));
+                }
+                if let Some(assets) = export {
+                    self.choose_export_folder(assets, Format::Auto, ctx);
                 }
             }
             View::Settings => {
@@ -1335,7 +1711,11 @@ impl eframe::App for Studio {
         self.status(ctx);
         self.sidebar(ctx);
         if self.view.library() {
-            self.inspector(ctx);
+            self.inspector(ctx, || {
+                rfd::FileDialog::new()
+                    .set_title("Chọn thư mục lưu khung sprite")
+                    .pick_folder()
+            });
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.view.library() {
@@ -1348,6 +1728,19 @@ impl eframe::App for Studio {
             ctx.request_repaint();
         }
     }
+}
+
+fn open_export_folder(path: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::ensure!(path.is_dir(), "Thư mục không còn tồn tại");
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(path).spawn()?;
+    Ok(())
 }
 
 fn section(ui: &mut egui::Ui, label: &str) {
@@ -1394,9 +1787,110 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
     }
 }
 
-fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui::Rect) {
+fn sprite_padding_controls(ui: &mut egui::Ui, padding: &mut GridPadding, locked: bool) -> bool {
+    let mut changed = false;
+    egui::CollapsingHeader::new("Viền và khoảng cách (px)").show(ui, |ui| {
+        if locked {
+            ui.label("Bỏ các chuyển động đã thêm trước khi đổi kích thước lưới.");
+        }
+        ui.add_enabled_ui(!locked, |ui| {
+            for pair in [
+                [("Trái", &mut padding.left), ("Phải", &mut padding.right)],
+                [("Trên", &mut padding.top), ("Dưới", &mut padding.bottom)],
+                [
+                    ("Cách cột", &mut padding.gap_x),
+                    ("Cách hàng", &mut padding.gap_y),
+                ],
+            ] {
+                ui.horizontal_wrapped(|ui| {
+                    for (label, value) in pair {
+                        ui.label(label);
+                        changed |= ui
+                            .add(egui::DragValue::new(value).range(0..=8_192))
+                            .changed();
+                    }
+                });
+            }
+        });
+    });
+    changed
+}
+
+fn show_sprite_grid(
+    ui: &mut egui::Ui,
+    picture: &Picture,
+    layout: GridLayout,
+    selected: Option<[u32; 2]>,
+) -> Option<u32> {
+    let dimensions = egui::vec2(picture.size[0] as f32, picture.size[1] as f32);
+    let full_uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    let response = show_picture(ui, picture, dimensions, full_uv, Sense::click());
+    let rect = response.rect;
+    let scale = rect.size() / dimensions;
+    let hovered = response.hover_pos().and_then(|pos| {
+        let pixel = (pos - rect.min) / scale;
+        layout.frame_at(pixel.x as u32, pixel.y as u32)
+    });
+    let painter = ui.painter_at(rect);
+    let dst_rect = |frame: media::Frame| {
+        let min = rect.min + egui::vec2(frame.x as f32, frame.y as f32) * scale;
+        egui::Rect::from_min_size(
+            min,
+            egui::vec2(frame.width as f32, frame.height as f32) * scale,
+        )
+    };
+    if layout
+        .frame(0)
+        .is_some_and(|frame| dst_rect(frame).size().min_elem() >= 4.0)
+    {
+        let normal = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+        let fill = Color32::from_rgba_unmultiplied(91, 221, 182, 75);
+        for index in 0..layout.frame_count() {
+            if let Some(frame) = layout.frame(index) {
+                let bounds = dst_rect(frame);
+                let active =
+                    selected.is_some_and(|[first, last]| (first..=last).contains(&(index + 1)));
+                if active {
+                    painter.rect_filled(bounds, 0, fill);
+                }
+                painter.rect_stroke(
+                    bounds,
+                    0,
+                    if active {
+                        Stroke::new(1.0_f32, ACCENT)
+                    } else {
+                        normal
+                    },
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+    if let Some(index) = hovered {
+        if let Some(frame) = layout.frame(index) {
+            painter.rect_stroke(
+                dst_rect(frame),
+                0,
+                Stroke::new(2.0_f32, ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let clicked = response.clicked();
+        let _ = response.on_hover_text(format!("Khung {}", index + 1));
+        return clicked.then_some(index);
+    }
+    None
+}
+
+fn show_picture(
+    ui: &mut egui::Ui,
+    picture: &Picture,
+    dimensions: Vec2,
+    uv: egui::Rect,
+    sense: Sense,
+) -> egui::Response {
     let ratio = (ui.available_width() / dimensions.x).min(285.0 / dimensions.y);
-    let (rect, _) = ui.allocate_exact_size(dimensions * ratio, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(dimensions * ratio, sense);
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0, Color32::from_gray(45));
     let square = 14.0;
@@ -1415,6 +1909,7 @@ fn show_picture(ui: &mut egui::Ui, picture: &Picture, dimensions: Vec2, uv: egui
         }
     }
     painter.image(picture.texture.id(), rect, uv, Color32::WHITE);
+    response
 }
 
 struct MotionPlayer {

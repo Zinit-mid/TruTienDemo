@@ -4,30 +4,45 @@
 
 ## Chạy bản portable
 
-Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công, tải artifact **Game-Asset-Studio-Windows-x64**, giải nén rồi mở **Game-Asset-Studio.exe**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
+Tải ZIP Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases), giải nén rồi mở **Game-Asset-Studio.exe**. Để thử một nhánh đang phát triển, mở [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công và tải artifact **Game-Asset-Studio-Windows-x64**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
 
 ## Dùng ứng dụng
 
 1. Bấm **+ Thư mục** rồi chọn thư mục cài game. Bấm **+ Tệp / Gói** để chọn trực tiếp tài nguyên. Bạn cũng có thể kéo tệp và thư mục vào cửa sổ.
 2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
-3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS rồi phát lặp, tua hoặc chọn **Tách khung PNG + JSON**.
+3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS, rồi xem trước hoặc xuất từng đoạn chuyển động theo hướng dẫn bên dưới.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
    Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
 
+### Xuất chuyển động 2D từ sprite sheet
+
+Gói Windows có sẵn **Mau-Sprite.png**, một sprite sheet robot nền trong suốt. Chọn lưới **4 cột × 2 hàng**, dùng khung **1–4** cho `idle` và **5–8** cho `run`. Sau khi xuất, bấm **Mở thư mục xuất** ở thanh trạng thái để lấy cả thư mục đưa vào Godot.
+
+1. Mở ảnh lưới đều và bật **Xem chuyển động theo lưới sprite**. Nhập số hàng, số cột và FPS. Nếu sheet có chừa viền hoặc khoảng đệm giữa các khung, mở **Viền và khoảng cách (px)** và nhập số pixel cho từng mép, khoảng cách cột và hàng. App cắt theo kích thước ảnh nguồn. Khi đã thêm chuyển động vào bộ, bỏ các động tác đó trước khi đổi lưới hoặc viền.
+2. Bật **Chọn đoạn khung** và nhập khoảng khung cần dùng. App đếm từ 1, từ trái sang phải rồi xuống hàng. Ví dụ, sheet 2 hàng × 4 cột có thể xuất khung 1–4 thành `idle` và khung 5–8 thành `run` trong hai lượt. Nhập **Tên chuyển động** và bật **Phát một lần** cho đòn đánh hoặc hiệu ứng nếu cần.
+3. Bấm **Tách khung PNG + JSON**. PNG giữ alpha. `manifest.json` lưu tên, FPS, thời gian, pivot ở giữa mép dưới và vùng pixel có nội dung. Khi chọn đoạn khung, trường `source_index` là chỉ số khung gốc bắt đầu từ 0.
+4. Với Godot 4, bật **Tạo cảnh cho Godot 4** trước khi xuất. Chép cả thư mục đầu ra vào dự án rồi kéo `AnimatedSprite2D.tscn` vào cảnh 2D. `SpriteFrames.tres` giữ tham chiếu tương đối đến thư mục `Animations`, tên clip, FPS và chế độ lặp. Node đã đặt gốc ở giữa mép dưới. Có thể gọi `play()` trong game để chạy clip.
+
+Để gom nhiều động tác vào một cảnh, đặt tên và chọn đoạn khung cho từng động tác, rồi bấm **Thêm vào bộ Godot**. Có thể đặt FPS và bật **Phát một lần** riêng cho mỗi động tác. Để sửa một động tác trong bộ, bấm **Xem / Sửa** ở dòng tương ứng. Chỉnh tên, đoạn khung, FPS hoặc chế độ lặp rồi bấm **Cập nhật động tác** để giữ nguyên vị trí trong danh sách. **Hủy sửa** khôi phục phần xem trước trước khi sửa. Bấm **Xuất bộ chuyển động Godot** để tạo một `AnimatedSprite2D.tscn` chứa cả bộ. Trong game, gọi `play("run")` hoặc tên động tác bạn đã đặt. Nếu các động tác dùng chung khung, app chỉ xuất PNG của khung đó một lần. File JSON dùng schema 2 và tham chiếu các khung bằng chỉ số nguồn bắt đầu từ 0.
+
+Bấm **Lưu cấu hình sprite** để giữ lưới, viền, đoạn khung hiện tại và các chuyển động đã thêm vào bộ Godot cho ảnh đang mở. App nạp lại cấu hình khi bạn chọn ảnh đó lần sau, kể cả sau khi khởi động lại. Bấm **Nạp cấu hình đã lưu** nếu muốn bỏ các thay đổi vừa chỉnh. Nếu kích thước ảnh nguồn thay đổi, hãy thiết lập lại lưới rồi lưu cấu hình mới.
+
+Bật **Hiện lưới và chọn khung** để bấm trực tiếp trên sprite sheet. Bấm ô đầu rồi ô cuối của động tác. Vùng được tô là đoạn sẽ dùng khi phát thử, xuất PNG hoặc thêm vào bộ Godot. Viền và khoảng đệm nằm ngoài các ô chọn. Ô **Từ khung** và **Đến khung** vẫn có thể chỉnh bằng số.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
-**+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
+**+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
 
 Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn thư mục game để xem các tài nguyên thuộc đường dẫn đó. Có thể chọn thư mục thủ công cho dữ liệu đã quét ở bản trước. **Chọn mục đang hiện** chọn các mục khớp cả thư mục, nhóm và từ khóa. Khi đổi thư mục, app bỏ chọn các mục cũ. Chọn **Tất cả thư mục** để xem lại cả thư viện. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
 
 ### Đọc gói MPK của Messiah
 
-Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu nội dung của mục, sau khi giải nén nếu mục dùng ZZZ4 hoặc ZSTD tương thích.
+Chọn **+ Thư mục** để quét thư mục cài game, hoặc **+ Tệp / Gói** để mở `Resources.mpkinfo` hay một phần như `Resources1.mpk`. Giữ chỉ mục MPKINFO v3 và các phần mang cùng tên gốc trong cùng thư mục. Khi có nhiều bộ trùng tiền tố, app ưu tiên tên khớp hoàn toàn rồi đến tiền tố hợp lệ dài nhất. Trong **Nhật ký**, app báo tên gói thiếu chỉ mục và số phần còn thiếu của mỗi chỉ mục. Khi đọc được chỉ mục, app ghi đường dẫn bộ MPK, số mục đã lập chỉ mục, số mô hình 3D và ảnh hoặc texture nhận diện qua chữ ký, cùng số mục chưa nhận diện được nội dung. Bấm **Mở mô hình 3D** hoặc **Mở ảnh và texture** ngay dưới dòng kết quả của bộ MPK để lọc đúng các phần thuộc bộ đó. Bấm **Bỏ lọc gói** để quay lại kết quả theo thư mục. Bấm **Xuất 3D và ảnh** ngay trong Nhật ký để xuất chung mô hình, ảnh và texture đã nhận diện của bộ đó. Sau khi xuất xong, bấm **Lần quét MPK gần nhất** trong Nhật ký để chọn bộ khác. Lượt quét này vẫn còn khi mở lại app. Chọn thư mục lưu một lần. Mesh và texture tương thích được chuyển sang GLB và PNG. App giữ tệp ở định dạng gốc nếu không chuyển được và ghi lý do vào Nhật ký cùng manifest. Xem hoặc xuất từng tài nguyên để xác nhận app đọc được. App dùng mã tệp làm tên và nhận diện ảnh, GLB hoặc âm thanh tương thích từ đầu dữ liệu. **Nguyên bản** lưu nội dung của mục, sau khi giải nén nếu mục dùng ZZZ4 hoặc ZSTD tương thích.
 
 Mở `Mau-Messiah.mpkinfo` trong gói mẫu để thử với ảnh PNG, texture Messiah và dữ liệu nhị phân. Mỗi lượt mở MPKINFO hoặc một phần MPK liệt kê tối đa 100.000 mục. Nếu chạm giới hạn khi mở chỉ mục, mở riêng phần cần xem. App đọc mục có vị trí vật lý và tự giải nén khối ZZZ4 (một khối LZ4) hoặc ZSTD không mã hóa (một khung Zstandard), tối đa 64 MiB cho mỗi mục. Quá giới hạn quét thử 512 MiB mỗi lượt, hoặc gặp khối lỗi, app giữ mục tương ứng dưới dạng .zzz4 hoặc .zstd. Gói mẫu bọc texture BC1 trong một khối ZSTD để thử luồng này. EZST, bảng vá MPKDB và vị trí ảo vẫn chưa được giải mã.
 
-Để thử mô hình tĩnh, mở **Mau-Messiah.mpkinfo**, vào **Mô hình 3D** và chọn **0000000000445566.mesh**. Chọn **GLB** hoặc **Tự động** để xuất. App đọc subtype 8 có một khối hình học, chỉ mục 16 bit, bảng subgrid 32 byte và trailer 52 byte. App kiểm tra cả hai thứ tự bộ đệm đỉnh và chỉ mục rồi chỉ chuyển đổi khi tìm được một bố cục hợp lệ. GLB giữ màu đỉnh, pháp tuyến và UV khi có. Vật liệu, xương, chuyển động và nhiều khối LOD cần bộ đọc riêng.
+Để thử mô hình tĩnh, mở **Mau-Messiah.mpkinfo**, vào **Mô hình 3D** và chọn **0000000000445566.mesh**. Chọn **GLB** hoặc **Tự động** để xuất. App đọc subtype 8 có một khối hình học, chỉ mục 16 bit, bản ghi subgrid 16–128 byte căn chỉnh 4 byte và trailer 52 byte. App xác định độ dài bản ghi subgrid từ kích thước các bộ đệm và trailer, rồi kiểm tra cả hai thứ tự bộ đệm đỉnh và chỉ mục. App chỉ chuyển đổi khi tìm được một bố cục hợp lệ. GLB giữ màu đỉnh, pháp tuyến và UV khi có. Luồng T4H_B4H hợp lệ được chuyển thành tiếp tuyến glTF, gồm cả dấu xác định chiều binormal. Khung tiếp tuyến lỗi bị bỏ riêng và hình học vẫn xuất được. Vật liệu, xương, chuyển động và nhiều khối LOD cần bộ đọc riêng.
 
 Để xem ảnh riêng của engine, mở mục **Hình ảnh 2D** rồi chọn tệp có định dạng **MESSIAH TEXTURE**. App lấy mipmap ZSTD không mã hóa có độ phân giải lớn nhất trong tệp và hỗ trợ RGBA8, L8, A8, BC1–BC5 và BC7. Chọn **PNG** hoặc **Tự động** để lưu ảnh. Khi chỉ có khối EZST hoặc thiếu pixel cục bộ, **Nguyên bản** giữ tệp texture.
 
