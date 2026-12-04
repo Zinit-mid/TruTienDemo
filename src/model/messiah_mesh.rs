@@ -6,7 +6,8 @@ use serde_json::{json, Map};
 const TYPE8_HEADER: &[u8; 12] = b".MESSIAH\x08\0\0\0";
 const MAX_VERTICES: usize = 65_536;
 const MAX_INDICES: usize = 3_000_000;
-const SUBGRID_BYTES: usize = 32;
+const SUBGRID_RANGE_BYTES: usize = 16;
+const MAX_SUBGRID_BYTES: usize = 128;
 const TRAILER_BYTES: usize = 52;
 
 pub(super) fn recognizes(bytes: &[u8]) -> bool {
@@ -103,13 +104,14 @@ fn geometry(mut bytes: &[u8]) -> Result<Geometry<'_>> {
             && lower.abs().max(upper.abs()).max_element() <= 100_000.0,
         "Hộp bao Messiah không hợp lệ"
     );
-    let subgrid_data = take(&mut bytes, subgrids * SUBGRID_BYTES)?;
     let index_length = index_count * 2;
     let stream_length = vertex_count * (layout.stride + tangent_stride);
-    ensure!(
-        bytes.len() == index_length + stream_length + TRAILER_BYTES,
-        "Cần mesh tĩnh Messiah một khối với bảng subgrid 32 byte và trailer 52 byte"
-    );
+    let table_length = bytes
+        .len()
+        .checked_sub(index_length + stream_length + TRAILER_BYTES)
+        .context("Mesh Messiah thiếu bộ đệm hình học hoặc trailer")?;
+    let record_size = subgrid_record_size(table_length, subgrids)?;
+    let subgrid_data = take(&mut bytes, table_length)?;
     let pairs = [
         (
             &bytes[index_length..index_length + stream_length],
@@ -126,7 +128,7 @@ fn geometry(mut bytes: &[u8]) -> Result<Geometry<'_>> {
         let Some((min, max)) = vertex_bounds(vertices, &layout, lower, upper) else {
             continue;
         };
-        let Ok(parts) = index_ranges(indices, subgrid_data, vertex_count) else {
+        let Ok(parts) = index_ranges(indices, subgrid_data, record_size, vertex_count) else {
             continue;
         };
         ensure!(selected.is_none(), "Thứ tự bộ đệm mesh Messiah không rõ");
@@ -168,9 +170,28 @@ fn vertex_bounds(bytes: &[u8], layout: &Layout, lower: Vec3, upper: Vec3) -> Opt
     ((max - min).length() >= (0.5 * span - tolerance).max(f32::EPSILON)).then_some((min, max))
 }
 
+fn subgrid_record_size(table_length: usize, subgrid_count: usize) -> Result<usize> {
+    if subgrid_count == 0 {
+        ensure!(
+            table_length == 0,
+            "Có dữ liệu subgrid ngoài số lượng khai báo"
+        );
+        return Ok(SUBGRID_RANGE_BYTES);
+    }
+    let size = table_length / subgrid_count;
+    ensure!(
+        (SUBGRID_RANGE_BYTES..=MAX_SUBGRID_BYTES).contains(&size)
+            && size.is_multiple_of(4)
+            && size * subgrid_count == table_length,
+        "Kích thước bảng subgrid Messiah không hợp lệ"
+    );
+    Ok(size)
+}
+
 fn index_ranges(
     indices: &[u8],
     subgrids: &[u8],
+    record_size: usize,
     vertex_count: usize,
 ) -> Result<Vec<std::ops::Range<usize>>> {
     if subgrids.is_empty() {
@@ -179,12 +200,13 @@ fn index_ranges(
     }
     let mut ranges = Vec::new();
     let mut end = 0;
-    for record in subgrids.as_chunks::<SUBGRID_BYTES>().0 {
-        let start = word(record, 16);
-        let count = word(record, 20);
-        let vertex_start = word(record, 24);
+    for record in subgrids.chunks_exact(record_size) {
+        let fields = &record[record_size - SUBGRID_RANGE_BYTES..];
+        let start = word(fields, 0);
+        let count = word(fields, 4);
+        let vertex_start = word(fields, 8);
         let vertex_end = vertex_start
-            .checked_add(word(record, 28))
+            .checked_add(word(fields, 12))
             .context("Phạm vi đỉnh subgrid Messiah vượt giới hạn")?;
         ensure!(
             start == end / 2

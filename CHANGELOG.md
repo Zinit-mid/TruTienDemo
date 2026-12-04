@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.14
+
+- Đọc bảng subgrid của mesh tĩnh Messiah với bản ghi 16–128 byte căn chỉnh 4 byte. Tính độ dài từ bố cục tệp và kiểm tra phạm vi chỉ mục trước khi xuất GLB.
+- Gói MPK mẫu dùng bản ghi 48 byte. Kiểm thử tiếp tục bao phủ bố cục 32 byte và thêm trường hợp 16 byte.
+
 ## 0.18.13
 
 - Báo lý do khi bỏ clip, track hoặc cây xương cảnh của Mesh Unity. Lý do hiện trong cảnh báo tác vụ xuất và `asset.extras.gameAssetStudioNotes` của GLB.

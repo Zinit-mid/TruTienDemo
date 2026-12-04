@@ -3513,7 +3513,7 @@ mod messiah_mesh_fixture;
 fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()> {
     use game_asset_studio::media;
     let temp = tempfile::tempdir()?;
-    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5]);
+    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 48);
     let compressed = mpk_fixture::zzz4(&mesh);
     let mpk = temp.path().join("Static.mpk");
     fs::write(&mpk, &compressed)?;
@@ -3524,25 +3524,47 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     let loose = temp.path().join("IndexLast.mesh");
     fs::write(
         &loose,
-        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5]),
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 32),
     )?;
     let invalid = temp.path().join("BadSubgrid.mesh");
-    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6]);
+    let invalid_bytes = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 6], 24);
     fs::write(&invalid, &invalid_bytes)?;
+    let short = temp.path().join("CompactSubgrid.mesh");
+    fs::write(
+        &short,
+        messiah_mesh_fixture::pack(false, [0, 1, 2, 3, 4, 5], 16),
+    )?;
+    let unaligned = temp.path().join("BadTableSize.mesh");
+    fs::write(
+        &unaligned,
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 21),
+    )?;
+    let overlong = temp.path().join("UnexpectedExtraData.mesh");
+    fs::write(
+        &overlong,
+        messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 132),
+    )?;
     let rig = temp.path().join("Skeleton.mesh");
     let mut rig_data = mesh.clone();
     rig_data[8..12].copy_from_slice(&1u32.to_le_bytes());
     fs::write(&rig, rig_data)?;
 
     let db = catalog::database(&temp.path().join("mesh.sqlite3"))?;
-    let (assets, _) = scan(vec![mpk, loose, invalid, rig], &db)?;
+    let (assets, _) = scan(
+        vec![mpk, loose, invalid, short, unaligned, overlong, rig],
+        &db,
+    )?;
     let bundled = assets
         .iter()
         .find(|a| matches!(a.origin, Origin::Mpk(_)))
         .unwrap();
     let loose = assets.iter().find(|a| a.name == "IndexLast.mesh").unwrap();
     assert_eq!(bundled.name, "0000000000445566.mesh");
-    for asset in [bundled, loose] {
+    let short = assets
+        .iter()
+        .find(|a| a.name == "CompactSubgrid.mesh")
+        .unwrap();
+    for asset in [bundled, loose, short] {
         assert_eq!(asset.format, "MESSIAH MESH");
         let preview = model::preview(asset)?;
         assert_eq!(preview.surface_pose(None, 0.0, false).surfaces.len(), 2);
@@ -3569,6 +3591,11 @@ fn messiah_static_mesh_previews_and_exports_geometry_and_subgrids() -> Result<()
     assert_eq!(rig.group, Group::Unknown);
     let invalid = assets.iter().find(|a| a.name == "BadSubgrid.mesh").unwrap();
     assert!(model::mesh_glb(invalid).is_err());
+    for name in ["BadTableSize.mesh", "UnexpectedExtraData.mesh"] {
+        let asset = assets.iter().find(|a| a.name == name).unwrap();
+        let error = model::mesh_glb(asset).unwrap_err();
+        assert!(format!("{error:#}").contains("Kích thước bảng subgrid"));
+    }
     let target = jobs::output_dir(temp.path())?;
     let summary = jobs::execute(
         &db,
