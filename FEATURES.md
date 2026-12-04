@@ -6,7 +6,7 @@
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
 | Godot CTEX | Chữ ký GST2 | PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Dùng mipmap lớn nhất | PNG, WebP, TGA, JPEG hoặc nguyên tệp CTEX |
-| Sprite lưới đều | Người dùng nhập hàng, cột, viền từng mép, khoảng cách giữa các ô và chọn đoạn khung | FPS, timeline, từng khung, phát lặp hoặc một lần. Lưu và nạp cấu hình theo từng ảnh | PNG và JSON có pivot, alpha, khung bao, thời gian. Tùy chọn xuất SpriteFrames và cảnh AnimatedSprite2D cho Godot 4 với một hoặc nhiều chuyển động |
+| Sprite lưới đều | Người dùng nhập hàng, cột, viền từng mép, khoảng cách giữa các ô và chọn đoạn khung bằng số hoặc bấm trực tiếp trên lưới | FPS, timeline, từng khung, phát lặp hoặc một lần. Lưu và nạp cấu hình theo từng ảnh | PNG và JSON có pivot, alpha, khung bao, thời gian. Tùy chọn xuất SpriteFrames và cảnh AnimatedSprite2D cho Godot 4 với một hoặc nhiều chuyển động |
 | GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 có ID3 | Chữ ký | Chưa có nghe thử | Nguyên bản |

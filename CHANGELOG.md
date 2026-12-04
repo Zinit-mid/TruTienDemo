@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.25
+
+- Hiện lưới trên sprite sheet và chọn đoạn khung bằng cách bấm ô đầu, rồi ô cuối. Vùng chọn dùng chung cho xem trước, PNG và bộ chuyển động Godot.
+- Phép chọn bám theo tọa độ cắt, kể cả sprite sheet có viền hoặc khoảng cách giữa các ô.
+
 ## 0.18.24
 
 - Lưu cấu hình sprite theo từng ảnh, gồm lưới, viền, khoảng đệm, đoạn khung, FPS, chế độ lặp và danh sách động tác Godot.
