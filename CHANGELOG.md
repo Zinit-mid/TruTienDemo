@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.24
+
+- Lưu cấu hình sprite theo từng ảnh, gồm lưới, viền, khoảng đệm, đoạn khung, FPS, chế độ lặp và danh sách động tác Godot.
+- Ảnh được nạp lại với cấu hình đã lưu khi mở. Có thể khôi phục cấu hình bằng nút Nạp cấu hình đã lưu. App cảnh báo khi ảnh nguồn đổi kích thước.
+
 ## 0.18.23
 
 - Cắt sprite sheet có viền ngoài bất đối xứng và khoảng đệm giữa các ô. Xem trước, PNG và cảnh Godot dùng cùng tọa độ cắt theo ảnh nguồn.

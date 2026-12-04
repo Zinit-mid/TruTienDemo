@@ -24,6 +24,8 @@ Mở tab [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lư
 
 Để gom nhiều động tác vào một cảnh, đặt tên và chọn đoạn khung cho từng động tác, rồi bấm **Thêm vào bộ Godot**. Có thể đặt FPS và bật **Phát một lần** riêng cho mỗi động tác. Bấm **Xuất bộ chuyển động Godot** để tạo một `AnimatedSprite2D.tscn` chứa cả bộ. Trong game, gọi `play("run")` hoặc tên động tác bạn đã đặt. Nếu các động tác dùng chung khung, app chỉ xuất PNG của khung đó một lần. File JSON dùng schema 2 và tham chiếu các khung bằng chỉ số nguồn bắt đầu từ 0.
 
+Bấm **Lưu cấu hình sprite** để giữ lưới, viền, đoạn khung hiện tại và các chuyển động đã thêm vào bộ Godot cho ảnh đang mở. App nạp lại cấu hình khi bạn chọn ảnh đó lần sau, kể cả sau khi khởi động lại. Bấm **Nạp cấu hình đã lưu** nếu muốn bỏ các thay đổi vừa chỉnh. Nếu kích thước ảnh nguồn thay đổi, hãy thiết lập lại lưới rồi lưu cấu hình mới.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
