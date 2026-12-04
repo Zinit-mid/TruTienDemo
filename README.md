@@ -30,6 +30,8 @@ Bấm **Lưu cấu hình sprite** để giữ lưới, viền, đoạn khung hi�
 
 Bật **Hiện lưới và chọn khung** để bấm trực tiếp trên sprite sheet. Bấm ô đầu rồi ô cuối của động tác. Vùng được tô là đoạn sẽ dùng khi phát thử, xuất PNG hoặc thêm vào bộ Godot. Viền và khoảng đệm nằm ngoài các ô chọn. Ô **Từ khung** và **Đến khung** vẫn có thể chỉnh bằng số.
 
+Chọn **Phát xuôi**, **Phát ngược** hoặc **Phát qua lại** cho từng động tác. Ví dụ, ba khung 1–3 khi phát qua lại sẽ lặp theo thứ tự **1, 2, 3, 2**. Nếu bật **Phát một lần**, app phát **1, 2, 3, 2, 1** rồi dừng. PNG xuất lẻ được đánh số theo thứ tự phát. Bộ Godot dùng lại PNG của cùng một khung, kể cả khi động tác đi qua khung đó hai lần.
+
 ### Tự tìm dữ liệu từ thư mục cài game
 
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.

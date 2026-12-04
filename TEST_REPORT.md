@@ -1,7 +1,13 @@
-# Kiểm thử v0.18.27
+# Kiểm thử v0.18.28
+
+- Linux x86_64 đã qua format, Clippy và 54 bài kiểm thử. Kiểm tra nạp cấu hình cũ, thứ tự PNG khi phát ngược và các đoạn một, hai hoặc ba khung ở chế độ qua lại.
+- Ca giao diện egui chọn thứ tự phát từ danh sách, lưu cấu hình, xuất bộ và mở lại thư viện. Godot 4.7.2 headless đã nạp cảnh xuất và xác nhận thứ tự phát ngược, lượt qua lại phát một lần và các vị trí dùng chung PNG.
+
+## Kết quả v0.18.27
 
 - Linux x86_64 đã qua format, Clippy và 53 bài kiểm thử. Ca giao diện egui mô phỏng mở và quét PNG, chỉnh tốc độ động tác, lưu cấu hình, xuất cả bộ rồi mở lại thư viện để kiểm tra cấu hình đã lưu.
 - Godot 4.7.2 headless đã nạp cảnh xuất từ ca giao diện. Kiểm tra hai clip, số khung, tốc độ, chế độ lặp, texture dùng chung, gốc sprite ở giữa mép dưới và phát clip có tên tiếng Việt.
+- Đã kiểm thử mở EXE Windows với ảnh mẫu bằng OpenGL phần mềm trên máy ảo và phát hành gói portable. [Xem lượt chạy](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47392229473).
 
 ## Kết quả v0.18.26
 

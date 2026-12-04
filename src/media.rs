@@ -185,6 +185,48 @@ pub struct SpriteClip {
     pub frames: Option<[u32; 2]>,
     pub play_once: bool,
     pub godot: bool,
+    pub order: SpriteOrder,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpriteOrder {
+    #[default]
+    Forward,
+    Reverse,
+    PingPong,
+}
+
+pub struct SpriteSequence {
+    range: Range<u32>,
+    order: SpriteOrder,
+    count: u32,
+}
+
+impl SpriteSequence {
+    pub fn frame_count(&self) -> u32 {
+        self.count
+    }
+
+    fn source_index(&self, step: u32) -> u32 {
+        match self.order {
+            SpriteOrder::Forward => self.range.start + step,
+            SpriteOrder::Reverse => self.range.end - 1 - step,
+            SpriteOrder::PingPong => {
+                let last = self.range.end - self.range.start - 1;
+                self.range.start
+                    + if step <= last {
+                        step
+                    } else {
+                        last - (step - last)
+                    }
+            }
+        }
+    }
+
+    pub fn indices(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
+        (0..self.count).map(|step| self.source_index(step))
+    }
 }
 
 impl SpriteClip {
@@ -195,6 +237,24 @@ impl SpriteClip {
             "Chọn đoạn khung hợp lệ từ 1 đến {count}"
         );
         Ok(first - 1..last)
+    }
+
+    pub fn sequence(&self, count: u32) -> Result<SpriteSequence> {
+        let range = self.frame_range(count)?;
+        let length = range.end - range.start;
+        let count = if self.order == SpriteOrder::PingPong && length > 1 {
+            let return_frames = length - if self.play_once { 1 } else { 2 };
+            length
+                .checked_add(return_frames)
+                .context("Đoạn khung quá dài")?
+        } else {
+            length
+        };
+        Ok(SpriteSequence {
+            range,
+            order: self.order,
+            count,
+        })
     }
 }
 

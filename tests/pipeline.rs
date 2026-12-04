@@ -153,6 +153,7 @@ fn sprite_clip_exports_only_selected_frames_and_godot_scene() -> Result<()> {
             frames: Some([3, 4]),
             play_once: true,
             godot: true,
+            ..Default::default()
         },
     };
     let mut old_job = serde_json::to_value(&request)?;
@@ -293,6 +294,64 @@ fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Res
     };
     assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
     assert!(!invalid_target.join("Animations").exists());
+    Ok(())
+}
+
+#[test]
+fn sprites_export_reverse_order_and_ping_pong_endpoints() -> Result<()> {
+    use game_asset_studio::media::{SpriteClip, SpriteOrder};
+
+    let old: SpriteClip = serde_json::from_value(json!({"frames": [2, 4]}))?;
+    assert_eq!(old.sequence(4)?.indices().collect::<Vec<_>>(), [1, 2, 3]);
+    let mut clip = SpriteClip {
+        order: SpriteOrder::PingPong,
+        ..old
+    };
+    assert_eq!(
+        clip.sequence(4)?.indices().collect::<Vec<_>>(),
+        [1, 2, 3, 2]
+    );
+    clip.play_once = true;
+    assert_eq!(
+        clip.sequence(4)?.indices().collect::<Vec<_>>(),
+        [1, 2, 3, 2, 1]
+    );
+    clip.frames = Some([2, 2]);
+    assert_eq!(clip.sequence(4)?.indices().collect::<Vec<_>>(), [1]);
+    clip.frames = Some([2, 3]);
+    clip.play_once = false;
+    assert_eq!(clip.sequence(4)?.indices().collect::<Vec<_>>(), [1, 2]);
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sheet.png");
+    RgbaImage::from_fn(8, 2, |x, _| Rgba([x as u8, 0, 0, 127])).save(&path)?;
+    let db = catalog::database(&temp.path().join("sprite-order.sqlite3"))?;
+    let (mut assets, _) = scan(vec![path], &db)?;
+    let target = jobs::output_dir(temp.path())?;
+    let task = Job::Sprites {
+        target: target.clone(),
+        asset: Box::new(assets.pop().unwrap()),
+        grid: Grid::default(),
+        padding: Default::default(),
+        clip: SpriteClip {
+            order: SpriteOrder::Reverse,
+            godot: true,
+            ..Default::default()
+        },
+    };
+    let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 4);
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["playback_order"], "reverse");
+    for (index, entry) in manifest["frames"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(entry["index"], index);
+        assert_eq!(entry["source_index"], 3 - index);
+        let path = target.join(entry["path"].as_str().unwrap());
+        assert_eq!(
+            image::open(path)?.into_rgba8().get_pixel(0, 0).0,
+            [(6 - 2 * index) as u8, 0, 0, 127]
+        );
+    }
     Ok(())
 }
 

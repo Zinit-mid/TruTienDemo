@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteSetup},
+    media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteOrder, SpriteSetup},
     model,
     source::{self, MpkScanReport},
 };
@@ -723,7 +723,12 @@ impl Studio {
                     || "Cả lưới".to_owned(),
                     |[first, last]| format!("Khung {first}–{last}"),
                 );
-                ui.label(format!("{} · {range} · {} FPS", saved.clip.name, saved.fps));
+                let mut summary = format!("{} · {range} · {} FPS", saved.clip.name, saved.fps);
+                if saved.clip.order != SpriteOrder::Forward {
+                    summary.push_str(" · ");
+                    summary.push_str(sprite_order_label(saved.clip.order));
+                }
+                ui.label(summary);
                 if ui
                     .add_enabled(!editing, egui::Button::new("Xem / Sửa").small())
                     .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước.")
@@ -1283,7 +1288,11 @@ impl Studio {
                                                         }
                                                     };
                                                     self.sprite.clip.frames = Some([first.min(index) + 1, first.max(index) + 1]);
-                                                    self.frame = index - first.min(index);
+                                                    self.frame = if self.sprite.clip.order == SpriteOrder::Reverse {
+                                                        first.max(index) - index
+                                                    } else {
+                                                        index - first.min(index)
+                                                    };
                                                     self.playback = None;
                                                     ctx.request_repaint();
                                                 }
@@ -1302,16 +1311,27 @@ impl Studio {
                                                 self.sprite.clip.frames = None;
                                             }
                                             changed |= ui.checkbox(&mut self.sprite.clip.play_once, "Phát một lần").changed();
+                                            let previous_order = self.sprite.clip.order;
+                                            egui::ComboBox::from_id_salt("sprite-order")
+                                                .selected_text(sprite_order_label(previous_order))
+                                                .show_ui(ui, |ui| {
+                                                    for order in [SpriteOrder::Forward, SpriteOrder::Reverse, SpriteOrder::PingPong] {
+                                                        ui.selectable_value(&mut self.sprite.clip.order, order, sprite_order_label(order));
+                                                    }
+                                                })
+                                                .response
+                                                .on_hover_text("Thứ tự phát dùng cho xem trước và khi xuất");
+                                            changed |= previous_order != self.sprite.clip.order;
                                             if changed {
                                                 self.sprite_grid_anchor = None;
                                                 self.frame = 0;
                                                 self.playback = None;
                                             }
-                                            Ok((layout, self.sprite.clip.frame_range(total)?))
+                                            Ok((layout, self.sprite.clip.sequence(total)?))
                                         });
                                     match range {
-                                        Ok((layout, range)) => {
-                                            let count = range.end - range.start;
+                                        Ok((layout, sequence)) => {
+                                            let count = sequence.frame_count();
                                             valid_grid = true;
                                             self.frame = self.frame.min(count - 1);
                                             if let Some((started, from)) = self.playback {
@@ -1369,7 +1389,7 @@ impl Studio {
                                                 }
                                                 ui.label(format!("{}/{}", self.frame + 1, count));
                                             });
-                                            if let Some(frame) = layout.frame(range.start + self.frame) {
+                                            if let Some(frame) = sequence.indices().nth(self.frame as usize).and_then(|index| layout.frame(index)) {
                                                 let image_size = size;
                                                 size = Vec2::new(frame.width as f32, frame.height as f32);
                                                 let min = egui::pos2(frame.x as f32 / image_size.x, frame.y as f32 / image_size.y);
@@ -1784,6 +1804,14 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
             Ok(Some(Loaded::Text(catalog::pretty(&value))))
         }
         _ => Ok(None),
+    }
+}
+
+fn sprite_order_label(order: SpriteOrder) -> &'static str {
+    match order {
+        SpriteOrder::Forward => "Phát xuôi",
+        SpriteOrder::Reverse => "Phát ngược",
+        SpriteOrder::PingPong => "Phát qua lại",
     }
 }
 

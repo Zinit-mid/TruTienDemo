@@ -116,12 +116,20 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
         studio.sprite.clip.frames = Some(frames);
         studio.sprite.clip.play_once = once;
         studio.sprite.grid.fps = fps;
+        if once {
+            click_sprite_control(&mut studio, &ctx, destination, "Phát xuôi")?;
+            click_sprite_control(&mut studio, &ctx, destination, "Phát qua lại")?;
+            assert_eq!(studio.sprite.clip.order, SpriteOrder::PingPong);
+        }
         click_sprite_control(&mut studio, &ctx, destination, "Thêm vào bộ Godot")?;
     }
     assert_eq!(studio.sprite.animations.len(), 2);
     click_sprite_control(&mut studio, &ctx, destination, "Xem / Sửa")?;
     assert_eq!(studio.sprite.clip.name, "idle");
     studio.sprite.grid.fps = 8;
+    click_sprite_control(&mut studio, &ctx, destination, "Phát xuôi")?;
+    click_sprite_control(&mut studio, &ctx, destination, "Phát ngược")?;
+    assert_eq!(studio.sprite.clip.order, SpriteOrder::Reverse);
     click_sprite_control(&mut studio, &ctx, destination, "Cập nhật động tác")?;
     click_sprite_control(&mut studio, &ctx, destination, "Lưu cấu hình sprite")?;
     click_sprite_control(&mut studio, &ctx, destination, "Xuất bộ chuyển động Godot")?;
@@ -137,8 +145,8 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
     assert_eq!(
         manifest["clips"],
         serde_json::json!([
-            {"name": "idle", "fps": 8, "loop": true, "source_indices": [0, 1]},
-            {"name": "đánh", "fps": 12, "loop": false, "source_indices": [1, 2, 3]}
+            {"name": "idle", "fps": 8, "loop": true, "source_indices": [1, 0]},
+            {"name": "đánh", "fps": 12, "loop": false, "source_indices": [1, 2, 3, 2, 1]}
         ])
     );
     assert_eq!(manifest["frames"].as_array().unwrap().len(), 4);
@@ -161,7 +169,12 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
     })?;
     assert!(studio.sprite_mode);
     assert_eq!(studio.sprite.animations[0].fps, 8);
+    assert_eq!(studio.sprite.animations[0].clip.order, SpriteOrder::Reverse);
     assert_eq!(studio.sprite.animations[1].clip.name, "đánh");
+    assert_eq!(
+        studio.sprite.animations[1].clip.order,
+        SpriteOrder::PingPong
+    );
     Ok(())
 }
 
@@ -190,12 +203,16 @@ func _initialize():
     sprite.play("đánh")
     var valid = (
         frames.get_frame_count("idle") == 2
-        and frames.get_frame_count("đánh") == 3
+        and frames.get_frame_count("đánh") == 5
         and frames.get_animation_speed("idle") == 8
         and frames.get_animation_speed("đánh") == 12
         and frames.get_animation_loop("idle")
         and not frames.get_animation_loop("đánh")
-        and frames.get_frame_texture("idle", 1) == frames.get_frame_texture("đánh", 0)
+        and frames.get_frame_texture("idle", 0) == frames.get_frame_texture("đánh", 0)
+        and frames.get_frame_texture("idle", 1).get_image().get_pixel(0, 0).r8 == 0
+        and frames.get_frame_texture("đánh", 2).get_image().get_pixel(0, 0).r8 == 48
+        and frames.get_frame_texture("đánh", 3) == frames.get_frame_texture("đánh", 1)
+        and frames.get_frame_texture("đánh", 4) == frames.get_frame_texture("đánh", 0)
         and sprite.offset == Vector2(0, -8)
         and sprite.animation == &"đánh"
         and sprite.is_playing()

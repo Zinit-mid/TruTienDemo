@@ -2,7 +2,6 @@ use super::{atomic, Control};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::io::{BufWriter, Write};
-use std::ops::Range;
 use std::path::Path;
 
 pub(super) const FRAMES: &str = "SpriteFrames.tres";
@@ -12,7 +11,7 @@ pub(super) struct Animation<'a> {
     pub name: &'a str,
     pub fps: u32,
     pub looped: bool,
-    pub indices: Range<u32>,
+    pub indices: Vec<u32>,
 }
 
 pub(super) fn write(
@@ -42,9 +41,9 @@ pub(super) fn write(
         for (number, animation) in animations.iter().enumerate() {
             let start = if number == 0 { "animations = [{" } else { "{" };
             writeln!(file, "{start}\n\"frames\": [")?;
-            for index in animation.indices.clone() {
+            for (step, index) in animation.indices.iter().enumerate() {
                 control.check()?;
-                let comma = if index + 1 < animation.indices.end {
+                let comma = if step + 1 < animation.indices.len() {
                     ","
                 } else {
                     ""

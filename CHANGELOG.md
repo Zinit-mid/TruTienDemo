@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.28
+
+- Phát xuôi, phát ngược hoặc phát qua lại theo từng động tác sprite. Xem trước, tách PNG và cảnh Godot dùng cùng thứ tự khung.
+- Chế độ qua lại lặp không giữ khung ở hai đầu thêm một nhịp. Khi phát một lần, động tác trở về khung gốc rồi dừng.
+
 ## 0.18.27
 
 - Mở thư mục xuất trực tiếp từ thanh trạng thái hoặc nhật ký.

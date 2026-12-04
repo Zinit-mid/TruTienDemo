@@ -618,8 +618,9 @@ fn sprites(
     run.control.check()?;
     let image = media::decode(asset)?;
     let grid_frames = grid.frames_with_padding(image.width(), image.height(), padding)?;
-    let range = clip.frame_range(grid_frames.len() as u32)?;
-    let frames = &grid_frames[range.start as usize..range.end as usize];
+    let sequence = clip.sequence(grid_frames.len() as u32)?;
+    let count = sequence.frame_count() as usize;
+    let reordered = clip.order != media::SpriteOrder::Forward;
     let name = match clip.name.trim() {
         "" if clip.godot => "default",
         "" => asset.name.as_str(),
@@ -629,17 +630,18 @@ fn sprites(
         !clip.godot || !name.chars().any(char::is_control),
         "Tên chuyển động chứa ký tự điều khiển"
     );
-    run.progress.total = Some(frames.len());
-    let mut manifest = Vec::with_capacity(frames.len());
+    run.progress.total = Some(count);
+    let mut manifest = Vec::with_capacity(count);
     let directory = prepare_folder(target, "Animations")?;
-    for (index, frame) in frames.iter().copied().enumerate() {
+    for (index, source_index) in sequence.indices().enumerate() {
         run.control.check()?;
+        let frame = grid_frames[source_index as usize];
         let mut entry = write_sprite_frame(&directory, &image, frame, index as u32, run)?;
         entry["index"] = json!(index);
         entry["time_seconds"] = json!(index as f64 / f64::from(grid.fps));
         entry["duration_seconds"] = json!(1.0 / f64::from(grid.fps));
-        if clip.frames.is_some() {
-            entry["source_index"] = json!(range.start as usize + index);
+        if clip.frames.is_some() || reordered {
+            entry["source_index"] = json!(source_index);
         }
         manifest.push(entry);
     }
@@ -649,18 +651,32 @@ fn sprites(
     if padding != GridPadding::default() {
         value["padding"] = json!(padding);
     }
-    if clip.frames.is_some() || clip.godot || clip.play_once || !clip.name.trim().is_empty() {
+    if clip.frames.is_some()
+        || clip.godot
+        || clip.play_once
+        || reordered
+        || !clip.name.trim().is_empty()
+    {
         value["loop"] = json!(!clip.play_once);
+    }
+    if reordered {
+        value["playback_order"] = json!(clip.order);
     }
     if clip.godot {
         let animation = godot_sprite::Animation {
             name,
             fps: grid.fps,
             looped: !clip.play_once,
-            indices: 0..frames.len() as u32,
+            indices: (0..sequence.frame_count()).collect(),
         };
-        let used = animation.indices.clone().collect();
-        godot_sprite::write(target, &[animation], &used, frames[0].height, run.control)?;
+        let used = animation.indices.iter().copied().collect();
+        godot_sprite::write(
+            target,
+            &[animation],
+            &used,
+            grid_frames[0].height,
+            run.control,
+        )?;
         value["godot"] =
             json!({"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE});
     }
@@ -697,12 +713,16 @@ fn godot_sprite_batch(
             name,
             fps: named.fps,
             looped: !named.clip.play_once,
-            indices: named.clip.frame_range(frames.len() as u32)?,
+            indices: named
+                .clip
+                .sequence(frames.len() as u32)?
+                .indices()
+                .collect(),
         });
     }
     let used: BTreeSet<_> = animations
         .iter()
-        .flat_map(|clip| clip.indices.clone())
+        .flat_map(|clip| clip.indices.iter().copied())
         .collect();
     run.progress.total = Some(used.len());
     let directory = prepare_folder(target, "Animations")?;
@@ -720,7 +740,7 @@ fn godot_sprite_batch(
         .map(|animation| {
             json!({
                 "name": animation.name, "fps": animation.fps, "loop": animation.looped,
-                "source_indices": animation.indices.clone().collect::<Vec<_>>(),
+                "source_indices": animation.indices,
             })
         })
         .collect();
