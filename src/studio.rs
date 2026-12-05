@@ -27,6 +27,7 @@ mod audio;
 mod game_picker;
 mod library_restore;
 mod task_queue;
+mod thumbnails;
 mod updater;
 
 #[cfg(test)]
@@ -81,6 +82,8 @@ struct Settings {
     godot_atlas: bool,
     #[serde(default)]
     godot_atlas_page_size: Option<u32>,
+    #[serde(default)]
+    hide_thumbnails: bool,
 }
 
 impl Default for Settings {
@@ -93,6 +96,7 @@ impl Default for Settings {
             source_folder: None,
             godot_atlas: false,
             godot_atlas_page_size: None,
+            hide_thumbnails: false,
         }
     }
 }
@@ -166,6 +170,7 @@ pub struct Studio {
     preview_rx: mpsc::Receiver<PreviewEvent>,
     waiting_preview: Option<(u64, Asset)>,
     preview_busy: bool,
+    thumbnails: thumbnails::Thumbnails,
     audio_player: audio::Player,
     motion: MotionPlayer,
     model_sprite: SpriteRenderOptions,
@@ -250,6 +255,7 @@ impl Studio {
             preview_rx,
             waiting_preview: None,
             preview_busy: false,
+            thumbnails: thumbnails::Thumbnails::new(ctx),
             audio_player: audio::Player::default(),
             motion: MotionPlayer::default(),
             model_sprite: SpriteRenderOptions::default(),
@@ -1219,6 +1225,7 @@ impl Studio {
     }
 
     fn catalog_view(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        self.thumbnails.poll(ctx);
         ui.heading(self.view.title());
         ui.add_space(5.0);
         self.source_folder_picker(ctx, ui);
@@ -1256,6 +1263,11 @@ impl Studio {
         self.refresh_filter();
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{} mục", self.visible.len()));
+            let mut show_thumbnails = !self.settings.hide_thumbnails;
+            if ui.checkbox(&mut show_thumbnails, "Ảnh thu nhỏ").changed() {
+                self.settings.hide_thumbnails = !show_thumbnails;
+                self.save_settings(ctx);
+            }
             if ui.small_button("Chọn mục đang hiện").clicked() {
                 self.selected
                     .extend(self.visible.iter().map(|i| self.assets[*i].id.clone()));
@@ -1306,15 +1318,18 @@ impl Studio {
             return;
         }
         let mut focused = None;
+        let show_thumbnails = !self.settings.hide_thumbnails;
+        let row_height = if show_thumbnails { 48.0 } else { 32.0 };
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show_rows(ui, 32.0, self.visible.len(), |ui, rows| {
+            .show_rows(ui, row_height, self.visible.len(), |ui, rows| {
                 for row in rows {
                     let index = self.visible[row];
                     let asset = &self.assets[index];
                     let selected = self.selected.contains(&asset.id);
                     let mut checked = selected;
                     ui.horizontal(|ui| {
+                        ui.set_min_height(row_height);
                         if ui.checkbox(&mut checked, "").changed() {
                             if checked {
                                 self.selected.insert(asset.id.clone());
@@ -1322,6 +1337,26 @@ impl Studio {
                                 self.selected.remove(&asset.id);
                             }
                             focused = Some(index);
+                        }
+                        if show_thumbnails {
+                            let (rect, hit) =
+                                ui.allocate_exact_size(egui::vec2(48.0, 48.0), Sense::click());
+                            if let Some(texture) = self.thumbnails.get(asset) {
+                                let size = texture.size_vec2();
+                                let scale = (rect.width() / size.x).min(rect.height() / size.y);
+                                ui.painter().image(
+                                    texture.id(),
+                                    egui::Rect::from_center_size(rect.center(), size * scale),
+                                    egui::Rect::from_min_max(
+                                        egui::Pos2::ZERO,
+                                        egui::pos2(1.0, 1.0),
+                                    ),
+                                    Color32::WHITE,
+                                );
+                            }
+                            if hit.clicked() {
+                                focused = Some(index);
+                            }
                         }
                         let badge = RichText::new(&asset.format).small().monospace();
                         ui.add_sized([56.0, 24.0], egui::Label::new(badge).truncate());
@@ -1895,7 +1930,7 @@ impl Studio {
                     for (name, detail) in [
                         ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
                         ("RAR", "Bấm Trích xuất để giải nén RAR4/RAR5, nạp từng tệp vào thư viện và mở ảnh đầu tiên. App bỏ qua mục cần mật khẩu, đường dẫn lỗi và mục vượt ngưỡng."),
-                        ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
+                        ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP, PCX và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),
@@ -1908,7 +1943,7 @@ impl Studio {
                         ("Unity AnimationClip", "Phát và xuất GLB các clip Legacy, kể cả quaternion nén, hoặc Generic dùng StreamedClip, DenseClip và ConstantClip. Hỗ trợ vị trí, xoay quaternion hoặc Euler, và tỷ lệ khớp đường dẫn xương."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
                         ("Âm thanh", "Nghe thử trên Windows và xuất WAV 16-bit từ WAV, OGG Vorbis, OGG Opus, FLAC, MP3 và tài nguyên âm thanh Godot hoặc Unity tương thích."),
-                        ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
+                        ("Chuyển 3D thành 2D", "Dựng sprite từ mô hình và clip GLB/glTF ở 4, 8, 16 hoặc 32 hướng, lưu PNG, mốc thời gian và góc nhìn."),
                     ] {
                         ui.label(RichText::new(name).strong().size(17.0));
                         ui.label(detail);
@@ -1916,6 +1951,9 @@ impl Studio {
                     }
                     ui.collapsing("Giấy phép bộ đọc RAR", |ui| {
                         ui.monospace(include_str!("../licenses/rar-rs.txt"));
+                    });
+                    ui.collapsing("Giấy phép bộ đọc PCX", |ui| {
+                        ui.monospace(include_str!("../licenses/pcx.txt"));
                     });
                 });
             }
@@ -2297,8 +2335,9 @@ fn model_sprite_controls(
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Góc nhìn");
-                ui.selectable_value(&mut options.directions, 4, "4 hướng");
-                ui.selectable_value(&mut options.directions, 8, "8 hướng");
+                for count in model::SPRITE_DIRECTION_COUNTS {
+                    ui.selectable_value(&mut options.directions, count, format!("{count} hướng"));
+                }
                 egui::ComboBox::from_id_salt("model-sprite-size")
                     .selected_text(format!("{} px", options.size))
                     .show_ui(ui, |ui| {

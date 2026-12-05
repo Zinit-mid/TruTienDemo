@@ -3,8 +3,13 @@ use crate::media::{check_size, Grid, NamedSpriteClip, SpriteClip, SpriteSetup};
 use anyhow::{ensure, Context, Result};
 use glam::{Vec2, Vec3, Vec4};
 use image::{imageops, Rgba, RgbaImage};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeSet;
+
+pub const SPRITE_DIRECTION_COUNTS: [u32; 4] = [4, 8, 16, 32];
+
+// Quarter-degree units represent all four heading intervals exactly.
+const YAW_UNITS_PER_TURN: u32 = 360 * 4;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct SpriteRenderClip {
@@ -41,9 +46,22 @@ impl Default for SpriteRenderOptions {
 #[derive(Serialize)]
 pub(crate) struct Direction {
     name: String,
-    yaw_degrees: u32,
+    #[serde(rename = "yaw_degrees", serialize_with = "serialize_yaw")]
+    yaw_units: u32,
     first_frame: u32,
     last_frame: u32,
+}
+
+fn serialize_yaw<S: Serializer>(units: &u32, serializer: S) -> Result<S::Ok, S::Error> {
+    if units.is_multiple_of(4) {
+        serializer.serialize_u32(units / 4)
+    } else {
+        serializer.serialize_f32(*units as f32 / 4.0)
+    }
+}
+
+fn yaw_units(index: u32, directions: u32) -> u32 {
+    YAW_UNITS_PER_TURN * index / directions
 }
 
 pub(crate) struct Rendered {
@@ -141,10 +159,12 @@ fn plan_clips(
         };
         let directions = (0..settings.directions)
             .map(|i| {
-                let yaw = 360 * i / settings.directions;
+                let yaw = yaw_units(i, settings.directions);
+                let degrees = yaw / 4;
+                let fraction = ["", "_25", "_5", "_75"][(yaw % 4) as usize];
                 Direction {
-                    name: format!("{prefix}huong_{yaw:03}"),
-                    yaw_degrees: yaw,
+                    name: format!("{prefix}huong_{degrees:03}{fraction}"),
+                    yaw_units: yaw,
                     first_frame: total + i * count + 1,
                     last_frame: total + (i + 1) * count,
                 }
@@ -181,7 +201,7 @@ pub(crate) fn render_sprites(
         ..
     } = settings;
     ensure!(
-        [4, 8].contains(&directions)
+        SPRITE_DIRECTION_COUNTS.contains(&directions)
             && [64, 128, 256].contains(&size)
             && (1..=30).contains(&fps)
             && pitch_degrees <= 60,
@@ -242,8 +262,8 @@ pub(crate) fn render_sprites(
     ensure!(scale.is_finite(), "Kích thước mô hình không hợp lệ");
     let cameras: Vec<_> = (0..directions)
         .map(|i| {
-            let yaw_degrees = 360 * i / directions;
-            let (sin_yaw, cos_yaw) = (yaw_degrees as f32).to_radians().sin_cos();
+            let yaw_degrees = yaw_units(i, directions) as f32 / 4.0;
+            let (sin_yaw, cos_yaw) = yaw_degrees.to_radians().sin_cos();
             Camera {
                 center,
                 scale,

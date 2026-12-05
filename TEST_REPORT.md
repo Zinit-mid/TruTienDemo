@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.48
+# Kiểm thử v0.18.49
+
+- Linux x86_64 đã qua format, Clippy và 91 bài kiểm thử, gồm ca Godot 4.7.2 headless.
+- PCX bảng màu trong ZIP và PCX RGB rời cho đúng màu, kích thước và alpha đầu ra. PNG xuất lại khớp từng pixel. Ảnh PCX thiếu dòng bị từ chối dù vẫn có bảng màu.
+- Ảnh thu nhỏ được tạo ở luồng nền. Mẫu 180 × 90 px thu còn 72 × 36 px.
+- Kiểm thử giao diện chọn 16 và 32 hướng, kiểm tra mỗi góc và khoảng chỉ số khung trong manifest, giữ chế độ phát một lần. Các ca 4/8 hướng tiếp tục dùng tên và kiểu số góc trước đây.
+
+## Kết quả v0.18.48
 
 - Linux x86_64 đã qua format, Clippy và 88 bài kiểm thử, gồm ca Godot 4.7.2 headless.
 - Tác vụ RAR4 và RAR5 giải nén kho có dữ liệu thực sự được nén, giữ nguyên byte PNG, tệp `.pak` mẫu và kho nguồn. App lọc đúng thư mục kết quả, xóa từ khóa cũ và hiện ảnh trong khung xem trước.

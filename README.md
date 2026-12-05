@@ -13,7 +13,7 @@ ZIP portable có sẵn trong cùng trang phát hành. Giải nén rồi mở **G
 ## Dùng ứng dụng
 
 1. Bấm **+ Thư mục** rồi chọn thư mục cài game. Bấm **+ Tệp / Gói** để chọn trực tiếp tài nguyên. Bạn cũng có thể kéo tệp và thư mục vào cửa sổ.
-2. Tìm theo tên, định dạng hoặc nguồn. Bấm một mục để xem trước. Dùng ô chọn bên trái để xuất nhiều tệp.
+2. Tìm theo tên, định dạng hoặc nguồn. Mục **Ảnh thu nhỏ** tải ảnh theo các dòng đang hiện. Bấm ảnh hoặc tên để mở khung xem trước. Dùng ô chọn bên trái để xuất nhiều tệp. App xem được PCX dùng bảng màu hoặc RGB và có thể chuyển sang PNG.
 3. Với ảnh lưới sprite, bật **Xem chuyển động theo lưới sprite**. Nhập hàng, cột và FPS, rồi xem trước hoặc xuất từng đoạn chuyển động theo hướng dẫn bên dưới.
 4. Chọn định dạng đầu ra và bấm **Xuất tài nguyên**. Ứng dụng tạo thư mục GameAssets-… với thư mục theo nhóm và manifest.json.
    Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
@@ -74,7 +74,7 @@ Sau khi nhập, app tự mở `Sprite-Atlas.png` với lưới và vùng khung �
 
 ### Tạo sprite nhiều hướng từ mô hình 3D
 
-Mở `Mau-Chuyen-Dong.glb` từ gói mẫu hoặc một GLB/glTF tương thích. Chọn **Tư thế gốc** hoặc một clip, rồi mở **Sprite 2D nhiều hướng**. Chọn **4 hướng** hoặc **8 hướng**, kích thước ô **64**, **128** hoặc **256 px**, FPS và góc nhìn từ trên. Bấm **Dựng sprite từ mô hình** và chọn thư mục lưu.
+Mở `Mau-Chuyen-Dong.glb` từ gói mẫu hoặc một GLB/glTF tương thích. Chọn **Tư thế gốc** hoặc một clip, rồi mở **Sprite 2D nhiều hướng**. Chọn **4, 8, 16 hoặc 32 hướng**, kích thước ô **64**, **128** hoặc **256 px**, FPS và góc nhìn từ trên. Bấm **Dựng sprite từ mô hình** và chọn thư mục lưu. Manifest `sprite-3d.json` ghi góc của từng hướng theo độ, ví dụ `11.25` cho bước quay của bộ 32 hướng.
 
 App dựng `Sprite-3D.png` nền trong suốt với cùng kích thước và vị trí camera trong cả lượt. `sprite-3d.json` ghi góc xoay và các mốc thời gian. Chế độ lặp lấy mẫu từ đầu đến trước mốc kết thúc. Khi bỏ chọn **Lặp**, app lấy thêm tư thế cuối. Sau khi dựng, sheet tự mở với các động tác `huong_000`, `huong_090` hoặc những góc tương ứng. Bấm **Xuất bộ chuyển động Godot** để xuất tất cả thành một `AnimatedSprite2D.tscn`.
 

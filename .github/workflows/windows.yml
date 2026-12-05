@@ -72,6 +72,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md,FEATURES.md,DEPENDENCIES.md,TEST_REPORT.md dist/
           Copy-Item licenses/rar-rs.txt dist/rar-rs-LICENSE.txt
+          Copy-Item licenses/pcx.txt dist/pcx-LICENSE.txt
           Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"

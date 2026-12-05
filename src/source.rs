@@ -57,6 +57,9 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
     if head.starts_with(b"BM") && head.len() >= 26 {
         return Some("BMP");
     }
+    if crate::media::is_pcx(head) {
+        return Some("PCX");
+    }
     if ext == "tga"
         && head.len() >= 18
         && matches!(head[2], 1..=3 | 9..=11)

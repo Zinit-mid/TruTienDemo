@@ -1,5 +1,6 @@
 # Tiến độ
 
+- Luồng 2D có trích xuất RAR4/RAR5, tự nạp kết quả và mở ảnh, ảnh thu nhỏ nạp theo vùng nhìn và PCX. Bộ dựng sprite GLB/glTF hỗ trợ 4/8/16/32 hướng và giữ góc chính xác trong manifest.
 - Repo bắt đầu từ nhánh main đã dọn bản demo Python, dùng cùng địa chỉ GitHub cho Game Asset Studio.
 - Giai đoạn 0 hoàn tất cho phạm vi ZIP, ảnh và glTF. Dùng SQLite nhúng, eframe desktop, bộ kiểm thử tạo fixture trong thư mục tạm và Cargo.lock.
 - Giai đoạn 1 triển khai giao diện, quét / xem / xuất thực tế, sprites, tác vụ nền, nhật ký, SHA-256, phân loại và sao lưu.

@@ -89,6 +89,35 @@ fn poll_until(
 }
 
 #[test]
+fn thumbnails_are_loaded_in_background_and_keep_image_aspect_ratio() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("wide.png");
+    image::RgbaImage::from_pixel(180, 90, image::Rgba([40, 160, 230, 160])).save(&path)?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("studio"));
+    studio.open_inputs(vec![path], &ctx);
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && !studio.assets.is_empty()
+    })?;
+    let image = &studio.assets[0];
+    assert!(studio.thumbnails.get(image).is_none());
+    let started = Instant::now();
+    loop {
+        studio.thumbnails.poll(&ctx);
+        if let Some(texture) = studio.thumbnails.get(image) {
+            assert_eq!(texture.size(), [72, 36]);
+            break;
+        }
+        anyhow::ensure!(
+            started.elapsed() < Duration::from_secs(10),
+            "Không nạp được ảnh thu nhỏ"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+#[test]
 fn rar_extraction_loads_individual_files_and_opens_image_preview() -> Result<()> {
     use rar_rs::{
         ArchiveVersion, ArchiveWriter, CompressionLevel, EntryWriteOptions, WriterOptions,
@@ -711,6 +740,65 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
         studio.sprite.animations[1].clip.order,
         SpriteOrder::PingPong
     );
+    Ok(())
+}
+
+#[test]
+fn model_sprite_controls_render_16_and_32_exact_headings() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("multi-angle.glb");
+    fs::write(&source, rig_fixture::glb(true))?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("studio"));
+    studio.open_inputs(vec![source], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+
+    for (count, step, expected) in [(16, 22.5, "huong_022_5"), (32, 11.25, "huong_011_25")] {
+        let index = studio
+            .assets
+            .iter()
+            .position(|asset| asset.name == "multi-angle.glb")
+            .unwrap();
+        studio.focus(index);
+        poll_until(&mut studio, &ctx, |studio| {
+            matches!(studio.photo, Preview::Model(_))
+        })?;
+        studio.motion.clip = Some(0);
+        studio.motion.repeat = false;
+        studio.model_sprite.fps = 1;
+        studio.model_sprite.size = 64;
+        click_sprite_control(&mut studio, &ctx, temp.path(), &format!("{count} hướng"))?;
+        click_sprite_control(&mut studio, &ctx, temp.path(), "Dựng sprite từ mô hình")?;
+        poll_until(&mut studio, &ctx, |studio| {
+            studio.job.is_none() && matches!(studio.photo, Preview::Picture(_))
+        })?;
+        let output = studio
+            .summary
+            .as_ref()
+            .and_then(|r| r.output.as_ref())
+            .context("Thiếu thư mục sprite")?;
+        let manifest: Value = serde_json::from_slice(&fs::read(output.join("sprite-3d.json"))?)?;
+        let headings = manifest["directions"]
+            .as_array()
+            .context("Thiếu danh sách hướng")?;
+        assert_eq!(headings.len(), count);
+        assert_eq!(headings[1]["name"], expected);
+        assert_eq!(
+            manifest["sample_seconds"],
+            serde_json::json!([0.0, 1.0, 2.0])
+        );
+        for (index, direction) in headings.iter().enumerate() {
+            assert_eq!(direction["yaw_degrees"].as_f64(), Some(index as f64 * step));
+            assert_eq!(direction["first_frame"], index * 3 + 1);
+            assert_eq!(direction["last_frame"], index * 3 + 3);
+        }
+        assert_eq!(studio.sprite.animations.len(), count);
+        assert!(studio
+            .sprite
+            .animations
+            .iter()
+            .all(|animation| animation.clip.play_once));
+    }
     Ok(())
 }
 

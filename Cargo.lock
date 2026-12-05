@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.18.48"
+version = "0.18.49"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1319,6 +1319,7 @@ dependencies = [
  "md-5",
  "ogg",
  "opus-decoder",
+ "pcx",
  "percent-encoding",
  "rar-rs",
  "rfd",
@@ -2675,6 +2676,15 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "pcx"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dffa08d8cdb97709f15a9cf1bc0edd439a96e8c1d05687272b430b7a3cd8a64b"
+dependencies = [
+ "byteorder",
+]
 
 [[package]]
 name = "pem-rfc7468"

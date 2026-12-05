@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.18.49
+
+- Hiển thị ảnh thu nhỏ theo từng dòng trong thư viện. App nạp ảnh khi cuộn tới và cho phép tắt bằng ô **Ảnh thu nhỏ**.
+- Đọc PCX có bảng màu hoặc RGB, kể cả trong gói đã hỗ trợ. Có thể xem trước và xuất PNG.
+- Dựng sprite 16 hoặc 32 hướng từ GLB/glTF với góc chia đều và giữ tên của các hướng 4/8 trước đây.
+
 ## 0.18.48
 
 - Thêm nút **Trích xuất** khi chọn tệp RAR. App giải nén, nạp từng tệp vào thư viện và chuyển ngay sang thư mục kết quả.

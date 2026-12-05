@@ -14,6 +14,8 @@ pub(crate) use audio::{godot_audio_format, is_ogg_opus};
 mod bc;
 mod ctex;
 mod messiah_texture;
+mod pcx;
+pub(crate) use pcx::is_pcx;
 mod unity_texture;
 
 pub(crate) const MAX_IMAGE_AREA: u64 = 32 * 1024 * 1024;
@@ -41,6 +43,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
         ctex::decode(&data)
     } else if is_messiah_texture(&data) {
         messiah_texture::decode(&data)
+    } else if asset.format == "PCX" || is_pcx(&data) {
+        pcx::decode(&data)
     } else {
         decode_raster(&data, (asset.format == "TGA").then_some(ImageFormat::Tga))
     }

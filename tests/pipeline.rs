@@ -32,6 +32,78 @@ fn scan(roots: Vec<PathBuf>, db: &rusqlite::Connection) -> Result<(Vec<Asset>, j
 }
 
 #[test]
+fn pcx_palette_rgb_and_png_export_preserve_pixels() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = catalog::database(&temp.path().join("pcx.sqlite3"))?;
+    let header = |planes| {
+        let mut header = vec![0; 128];
+        header[..4].copy_from_slice(&[0x0a, 5, 1, 8]);
+        header[8..10].copy_from_slice(&2u16.to_le_bytes());
+        header[65] = planes;
+        header[66..68].copy_from_slice(&4u16.to_le_bytes());
+        header
+    };
+    let mut table = vec![0; 769];
+    table[0] = 0x0c;
+    table[7..10].copy_from_slice(&[17, 220, 88]);
+    table[13..16].copy_from_slice(&[128, 31, 240]);
+    let mut indexed = header(1);
+    indexed.extend_from_slice(&[0xc2, 2, 4, 0]);
+    indexed.extend(&table);
+    let mut rgb = header(3);
+    rgb.extend([17, 17, 128, 0, 0xc2, 220, 31, 0, 88, 88, 0xc1, 240, 0]);
+    let mut truncated = header(1);
+    truncated.extend([2]);
+    truncated.extend(&table);
+
+    let pack = temp.path().join("images.zip");
+    let mut zip = ZipWriter::new(File::create(&pack)?);
+    zip.start_file("palette.dat", SimpleFileOptions::default())?;
+    zip.write_all(&indexed)?;
+    zip.finish()?;
+    let rgb_path = temp.path().join("rgb.pcx");
+    let truncated_path = temp.path().join("short.pcx");
+    fs::write(&rgb_path, rgb)?;
+    fs::write(&truncated_path, truncated)?;
+    let (items, _) = scan(vec![pack, rgb_path, truncated_path], &db)?;
+    let expected = [
+        Rgba([17, 220, 88, 255]),
+        Rgba([17, 220, 88, 255]),
+        Rgba([128, 31, 240, 255]),
+    ];
+    let mut assets = Vec::new();
+    for name in ["palette.dat", "rgb.pcx"] {
+        let asset = items.iter().find(|a| a.name == name).unwrap();
+        assert_eq!((asset.group, asset.format.as_str()), (Group::Image, "PCX"));
+        let image = game_asset_studio::media::decode(asset)?;
+        assert_eq!(image.dimensions(), (3, 1));
+        assert_eq!(image.pixels().copied().collect::<Vec<_>>(), expected);
+        assets.push(asset.clone());
+    }
+    assert!(game_asset_studio::media::decode(
+        items.iter().find(|a| a.name == "short.pcx").unwrap()
+    )
+    .is_err());
+    let target = jobs::output_dir(temp.path())?;
+    jobs::execute(
+        &db,
+        &Job::Export {
+            target: target.clone(),
+            assets,
+            format: Format::Png,
+        },
+        &Control::default(),
+        |_| {},
+    )?;
+    let manifest = read_json(&target.join("manifest.json"))?;
+    for entry in manifest["assets"].as_array().unwrap() {
+        let image = image::open(target.join(entry["path"].as_str().unwrap()))?.into_rgba8();
+        assert_eq!(image.pixels().copied().collect::<Vec<_>>(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn discovers_steam_libraries_and_skips_unfinished_or_invalid_manifests() -> Result<()> {
     use game_asset_studio::installed_games::{discover_from, Launcher};
     let temp = tempfile::tempdir()?;
