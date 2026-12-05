@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.43
+# Kiểm thử v0.18.44
+
+- Linux x86_64 đã qua format, Clippy và 84 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca GLB dùng hai morph target, hai node dùng chung mesh và cả ba kiểu nội suy. Đối chiếu tọa độ khi node ghi đè trọng số mesh, sau đó dựng PNG và xác nhận hình thay đổi giữa hai khung của cùng clip.
+- Quy trình Windows kiểm tra SHA-256 của bộ cài 0.18.42 trên GitHub trước khi cài, rồi xác minh nâng cấp, lối mở Start Menu, tệp dữ liệu và gỡ cài đặt.
+
+## Kết quả v0.18.43
 
 - Linux x86_64 đã chạy 83 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Mẫu Opus stereo 48 kHz tạo bằng FFmpeg giải mã đúng 48.144 khung và có tín hiệu. Ca kiểm thử mono/stereo kiểm tra số mẫu bị bỏ đầu luồng và điểm kết thúc.

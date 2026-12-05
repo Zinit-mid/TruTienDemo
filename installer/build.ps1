@@ -2,11 +2,16 @@ param(
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $StudioExe,
     [Parameter(Mandatory)] [string] $Destination,
-    [switch] $TestInstall
+    [switch] $TestInstall,
+    [string] $PreviousInstaller,
+    [string] $PreviousVersion
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid MSI version: $Version" }
+if ($PreviousInstaller -and (!$TestInstall -or $PreviousVersion -notmatch '^\d+\.\d+\.\d+$' -or [version]$PreviousVersion -ge [version]$Version)) {
+    throw 'A previous installer requires -TestInstall and a version lower than the MSI being built.'
+}
 $wixBin = if ($env:WIX) {
     Join-Path $env:WIX 'bin'
 } else {
@@ -43,7 +48,13 @@ try {
     Build-Msi $Version $package
 
     if ($TestInstall) {
-        $previous = Join-Path $work 'previous.msi'
+        if ($PreviousInstaller) {
+            $previous = (Resolve-Path -LiteralPath $PreviousInstaller).Path
+        } else {
+            $PreviousVersion = '0.0.1'
+            $previous = Join-Path $work 'previous.msi'
+            Build-Msi $PreviousVersion $previous
+        }
         $program = Join-Path $env:LOCALAPPDATA 'GameAssetStudioApp/Game-Asset-Studio.exe'
         $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Game Asset Studio.lnk'
         $registry = 'HKCU:\Software\GameAssetStudio\Installer'
@@ -53,10 +64,9 @@ try {
         New-Item -ItemType Directory -Force -Path $data | Out-Null
         Set-Content -LiteralPath $marker -Value 'Keep the user library'
         try {
-            Build-Msi '0.0.1' $previous
             Run-Msi '/i' $previous
             if (!(Test-Path $program) -or !(Test-Path $shortcut)) { throw 'Initial MSI installation failed.' }
-            if ((Get-ItemPropertyValue $registry 'Version') -ne '0.0.1') { throw 'Initial version is incorrect.' }
+            if ((Get-ItemPropertyValue $registry 'Version') -ne $PreviousVersion) { throw 'Initial version is incorrect.' }
             Run-Msi '/i' $package
             if ((Get-ItemPropertyValue $registry 'Version') -ne $Version) { throw 'Upgrade did not install the new version.' }
             if ((Get-FileHash $program).Hash -ne (Get-FileHash $exe).Hash) { throw 'Installed EXE checksum differs.' }

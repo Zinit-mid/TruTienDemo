@@ -7,6 +7,9 @@ use gltf::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod morph;
+use morph::MorphTrack;
+
 const MAX_TRIANGLES: usize = 13_333;
 const MAX_NODES: usize = 32_768;
 const MAX_KEYFRAMES: usize = 1_000_000;
@@ -40,6 +43,17 @@ pub struct Clip {
     pub has_morph: bool,
     pub playable: bool,
     tracks: Vec<Track>,
+    morph_tracks: Vec<MorphTrack>,
+}
+
+impl Clip {
+    fn time(&self, seconds: f32) -> f32 {
+        if seconds.is_finite() {
+            seconds.clamp(0.0, self.duration)
+        } else {
+            0.0
+        }
+    }
 }
 
 pub struct SpriteAnchorNode {
@@ -148,6 +162,7 @@ struct Primitive {
     textured: bool,
     vertices: Vec<Vertex>,
     triangles: Vec<[usize; 3]>,
+    morph_positions: Vec<Option<Vec<Vec3>>>,
 }
 
 struct Vertex {
@@ -163,6 +178,7 @@ pub(super) struct Scene {
     order: Vec<usize>,
     skins: Vec<Option<Skin>>,
     primitives: Vec<Primitive>,
+    morph_defaults: HashMap<usize, Vec<f32>>,
     bone_edges: Vec<[usize; 2]>,
     pub(super) clips: Vec<Clip>,
     pub(super) sprite_anchors: Vec<SpriteAnchorNode>,
@@ -289,13 +305,15 @@ impl Scene {
             })
             .collect();
         sprite_anchors.sort_unstable_by_key(|node| (depth[node.index], node.index));
-        let clips = read_clips(doc, &locals, data, &mut warnings);
+        let morph_defaults = morph::default_weights(&nodes, &primitives)?;
+        let clips = read_clips(doc, &locals, &morph_defaults, data, &mut warnings);
         let mut scene = Self {
             locals,
             parents,
             order,
             skins,
             primitives,
+            morph_defaults,
             bone_edges,
             clips,
             sprite_anchors,
@@ -345,7 +363,8 @@ impl Scene {
         solid: bool,
     ) -> Pose {
         let world = self.world_matrices(clip, time);
-        self.pose_from_world(&world, show_bones, solid, Vec3::ZERO)
+        let weights = self.morph_weights(clip, time);
+        self.pose_from_world(&world, &weights, show_bones, solid, Vec3::ZERO)
     }
 
     pub(super) fn sprite_anchor(&self, index: usize) -> Result<Vec3> {
@@ -375,7 +394,7 @@ impl Scene {
             None
         };
         Ok((
-            self.pose_from_world(&world, false, true, offset),
+            self.pose_from_world(&world, &self.morph_weights(clip, time), false, true, offset),
             root_motion,
         ))
     }
@@ -383,11 +402,7 @@ impl Scene {
     fn world_matrices(&self, clip: Option<usize>, time: f32) -> Vec<Mat4> {
         let mut local = self.locals.clone();
         if let Some(clip) = clip.and_then(|index| self.clips.get(index)) {
-            let time = if time.is_finite() {
-                time.clamp(0.0, clip.duration)
-            } else {
-                0.0
-            };
+            let time = clip.time(time);
             for track in &clip.tracks {
                 let value = track.sample(time);
                 if value.is_finite()
@@ -406,7 +421,26 @@ impl Scene {
         world
     }
 
-    fn pose_from_world(&self, world: &[Mat4], show_bones: bool, solid: bool, offset: Vec3) -> Pose {
+    fn morph_weights(&self, clip: Option<usize>, time: f32) -> HashMap<usize, Vec<f32>> {
+        clip.and_then(|index| self.clips.get(index))
+            .map(|clip| {
+                let time = clip.time(time);
+                clip.morph_tracks
+                    .iter()
+                    .filter_map(|track| track.sample(time).map(|weights| (track.node, weights)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn pose_from_world(
+        &self,
+        world: &[Mat4],
+        weights: &HashMap<usize, Vec<f32>>,
+        show_bones: bool,
+        solid: bool,
+        offset: Vec3,
+    ) -> Pose {
         let palettes: Vec<_> = self
             .skins
             .iter()
@@ -424,21 +458,41 @@ impl Scene {
         let mut result = Pose::default();
         for primitive in &self.primitives {
             let palette = primitive.skin.and_then(|skin| palettes[skin].as_deref());
+            let weights = weights
+                .get(&primitive.node)
+                .or_else(|| self.morph_defaults.get(&primitive.node));
+            let active_targets: Vec<_> = weights
+                .into_iter()
+                .flatten()
+                .zip(&primitive.morph_positions)
+                .filter_map(|(&weight, target)| {
+                    target
+                        .as_deref()
+                        .filter(|_| weight != 0.0)
+                        .map(|deltas| (weight, deltas))
+                })
+                .collect();
             let points: Vec<_> = primitive
                 .vertices
                 .iter()
-                .map(|vertex| {
+                .enumerate()
+                .map(|(index, vertex)| {
+                    let position = active_targets
+                        .iter()
+                        .fold(vertex.point, |point, (weight, deltas)| {
+                            point + deltas[index] * *weight
+                        });
                     let point = if let Some(palette) = palette {
                         // The joint palette is in world space, so applying the mesh node again would double-transform it.
                         vertex
                             .weights
                             .iter()
                             .map(|&(joint, weight)| {
-                                palette[joint].transform_point3(vertex.point) * weight
+                                palette[joint].transform_point3(position) * weight
                             })
                             .sum()
                     } else {
-                        world[primitive.node].transform_point3(vertex.point)
+                        world[primitive.node].transform_point3(position)
                     };
                     normalize(point)
                 })
@@ -708,6 +762,8 @@ fn read_meshes<'a>(
                 triangles.push(triangle);
             }
             remaining -= triangles.len();
+            let morph_positions =
+                morph::positions(&primitive, data, count, &remap, &mut attributes)?;
             result.push(Primitive {
                 node,
                 skin,
@@ -715,6 +771,7 @@ fn read_meshes<'a>(
                 textured: uvs.is_some(),
                 vertices,
                 triangles,
+                morph_positions,
             });
             if remaining == 0 && indices.next().is_some() {
                 warnings.push(format!("Xem trước tối đa {MAX_TRIANGLES} tam giác"));
@@ -748,6 +805,7 @@ fn preview_uv(
 fn read_clips<'a>(
     doc: &gltf::Document,
     locals: &[Local],
+    morph_defaults: &HashMap<usize, Vec<f32>>,
     data: impl Fn(gltf::Buffer<'_>) -> Option<&'a [u8]> + Copy,
     warnings: &mut Vec<String>,
 ) -> Vec<Clip> {
@@ -766,6 +824,7 @@ fn read_clips<'a>(
                 playable: false,
                 has_morph: false,
                 tracks: Vec::new(),
+                morph_tracks: Vec::new(),
             };
             for channel in animation.channels() {
                 use gltf::animation::Property as Target;
@@ -775,6 +834,16 @@ fn read_clips<'a>(
                     Target::Scale => Property::Scale,
                     Target::MorphTargetWeights => {
                         clip.has_morph = true;
+                        let node = channel.target().node().index();
+                        match morph_defaults.get(&node).and_then(|defaults| {
+                            MorphTrack::read(channel, data, defaults.len(), &mut budget)
+                        }) {
+                            Some(track) => {
+                                clip.duration = clip.duration.max(track.duration());
+                                clip.morph_tracks.push(track);
+                            }
+                            None => invalid += 1,
+                        }
                         continue;
                     }
                 };
@@ -841,7 +910,7 @@ fn read_clips<'a>(
                     interpolation,
                 });
             }
-            clip.playable = !clip.tracks.is_empty();
+            clip.playable = !clip.tracks.is_empty() || !clip.morph_tracks.is_empty();
             clip
         })
         .collect();

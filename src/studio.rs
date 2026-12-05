@@ -2179,11 +2179,8 @@ impl MotionPlayer {
         let Some(clip) = self.clip.map(|index| &clips[index]) else {
             return;
         };
-        if clip.has_morph {
-            ui.label("Xem trước bỏ qua kênh morph target.");
-        }
         if !clip.playable {
-            ui.label("Clip không có kênh di chuyển, xoay hoặc tỷ lệ đọc được.");
+            ui.label("Clip không có kênh chuyển động đọc được.");
             return;
         }
         if clip.duration <= 0.0 {

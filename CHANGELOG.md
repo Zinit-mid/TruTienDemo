@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.44
+
+- Xem và dựng sprite từ GLB/glTF có morph target vị trí. Clip dùng được cả khi chỉ có kênh trọng số morph.
+- Kiểm thử nâng cấp MSI từ bộ cài 0.18.42 đã phát hành trên GitHub.
+
 ## 0.18.43
 
 - Nghe thử và xuất WAV từ OGG Opus mono/stereo, giữ đúng phần mẫu đầu và cuối.

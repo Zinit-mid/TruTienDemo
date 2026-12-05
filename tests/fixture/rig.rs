@@ -140,6 +140,10 @@ fn make_glb(textured: bool, root_motion: bool) -> Vec<u8> {
         doc["samplers"] = json!([{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33648}]);
         doc["images"] = json!([{"bufferView":view,"mimeType":"image/png"}]);
     }
+    pack(doc, data)
+}
+
+fn pack(mut doc: Value, data: Binary) -> Vec<u8> {
     doc["bufferViews"] = json!(data.views);
     doc["accessors"] = json!(data.accessors);
     doc["buffers"] = json!([{"byteLength":data.bytes.len()}]);
@@ -157,4 +161,49 @@ fn make_glb(textured: bool, root_motion: bool) -> Vec<u8> {
     result.extend(b"BIN\0");
     result.extend(data.bytes);
     result
+}
+
+#[allow(dead_code)] // The generated release samples use the regular rig.
+pub fn morph_glb() -> Vec<u8> {
+    let mut data = Binary::default();
+    let position = data.floats(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], "VEC3");
+    data.accessors[position]["min"] = json!([0., 0., 0.]);
+    data.accessors[position]["max"] = json!([1., 1., 0.]);
+    let raise = data.floats(&[[0., 0., 0.], [0., 0., 0.], [0., 2., 0.]], "VEC3");
+    data.accessors[raise]["min"] = json!([0., 0., 0.]);
+    data.accessors[raise]["max"] = json!([0., 2., 0.]);
+    let sideways = data.floats(&[[0., 0., 0.], [0., 0., 0.], [1., 0., 0.]], "VEC3");
+    data.accessors[sideways]["min"] = json!([0., 0., 0.]);
+    data.accessors[sideways]["max"] = json!([1., 0., 0.]);
+    let times = data.floats(&[[0.], [2.]], "SCALAR");
+    data.accessors[times]["min"] = json!([0.]);
+    data.accessors[times]["max"] = json!([2.]);
+    let weights = data.floats(&[[0.], [1.], [1.], [0.]], "SCALAR");
+    // Each key stores the incoming tangent, weights and outgoing tangent.
+    let cubic_keys = [[0., 0.], [0., 1.], [2., 0.], [0., 0.], [1., 0.], [0., 0.]];
+    let cubic_values: Vec<_> = cubic_keys
+        .into_iter()
+        .flatten()
+        .map(|value| [value])
+        .collect();
+    let cubic = data.floats(&cubic_values, "SCALAR");
+    let animation = |name, output, interpolation| {
+        json!({
+            "name":name,
+            "channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],
+            "samplers":[{"input":times,"output":output,"interpolation":interpolation}]
+        })
+    };
+    pack(
+        json!({
+            "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+            "nodes":[{"mesh":0,"weights":[0.5,0.]},{"mesh":0,"translation":[3.,0.,0.]}],
+            "meshes":[{"weights":[1.,0.],"primitives":[{
+                "attributes":{"POSITION":position}, "targets":[{"POSITION":raise},{"POSITION":sideways}]
+            }]}],
+            "animations":[animation("Linear",weights,"LINEAR"),animation("Step",weights,"STEP"),
+                          animation("Cubic",cubic,"CUBICSPLINE")]
+        }),
+        data,
+    )
 }

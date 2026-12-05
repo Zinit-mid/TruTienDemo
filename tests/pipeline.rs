@@ -1569,6 +1569,84 @@ fn same_size_source_change_invalidates_catalog_hash() -> Result<()> {
 mod rig_fixture;
 
 #[test]
+fn model_morph_targets_follow_node_weights_and_animation_interpolation() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("morph.glb");
+    fs::write(&path, rig_fixture::morph_glb())?;
+    let db = catalog::database(&temp.path().join("morph.sqlite3"))?;
+    let (assets, _) = scan(vec![path], &db)?;
+    let model = model::preview(&assets[0])?;
+    assert!(model
+        .clips()
+        .iter()
+        .all(|clip| clip.playable && clip.duration == 2.0));
+
+    let points = |clip, time| {
+        let mut triangles: Vec<_> = model
+            .surface_pose(clip, time, false)
+            .surfaces
+            .into_iter()
+            .map(|part| {
+                assert_eq!(part.vertices.len(), 3);
+                let [a, c] = [part.vertices[0], part.vertices[2]];
+                (
+                    a.position[0],
+                    (c.position[0] - a.position[0], c.position[1] - a.position[1]),
+                )
+            })
+            .collect();
+        triangles.sort_by(|a, b| a.0.total_cmp(&b.0));
+        [triangles[0].1, triangles[1].1]
+    };
+    let expect = |clip, time, expected: (f32, f32)| {
+        let [actual, unchanged] = points(clip, time);
+        assert!(
+            (actual.0 - expected.0 / 4.0).abs() < 1.0e-6,
+            "clip {clip:?}, time {time}, actual {actual:?}"
+        );
+        assert!(
+            (actual.1 - expected.1 / 4.0).abs() < 1.0e-6,
+            "clip {clip:?}, time {time}, actual {actual:?}"
+        );
+        assert_eq!(unchanged, (0.0, 0.75));
+    };
+    expect(None, 0., (0., 2.));
+    expect(Some(0), 1., (0.5, 2.));
+    expect(Some(1), 1., (1., 1.));
+    expect(Some(1), 2., (0., 3.));
+    expect(Some(2), 1., (0.5, 3.));
+
+    let target = jobs::output_dir(temp.path())?;
+    let job = Job::RenderModelSprites {
+        asset: Box::new(assets[0].clone()),
+        target: target.clone(),
+        options: model::SpriteRenderOptions {
+            size: 64,
+            fps: 1,
+            clip: Some(2),
+            looped: false,
+            ..Default::default()
+        },
+        clips: Vec::new(),
+    };
+    let rendered = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+    let sheet = image::open(target.join("Sprite-3D.png"))?.into_rgba8();
+    let setup = catalog::load_sprite_setup(
+        &db,
+        rendered.imported_asset.as_ref().expect("sprite sheet"),
+        [sheet.width(), sheet.height()],
+    )?
+    .expect("sprite setup");
+    let frames = setup.grid.frames(sheet.width(), sheet.height())?;
+    let start = game_asset_studio::media::frame_image(&sheet, frames[0]);
+    let middle = game_asset_studio::media::frame_image(&sheet, frames[1]);
+    assert!(start.pixels().any(|pixel| pixel[3] == 255));
+    assert!(middle.pixels().any(|pixel| pixel[3] == 255));
+    assert_ne!(start, middle);
+    Ok(())
+}
+
+#[test]
 fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Result<()> {
     use model::SpriteRenderOptions;
 

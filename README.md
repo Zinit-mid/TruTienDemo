@@ -144,6 +144,8 @@ Chọn một texture **CTEX** trong danh mục. Đánh dấu tệp, chọn **PNG
 
 Chọn một tệp GLB/glTF trong thư viện. Trong khung **Xem trước**, chọn tên clip thay cho **Tư thế gốc**, rồi bấm **Phát** hoặc kéo thanh thời gian. Bật **Hiện bộ xương** để đối chiếu khớp với lưới đang biến dạng. Bật **Hiện vật liệu và texture** để xem màu trên mô hình. Bản Windows kèm **Mau-Chuyen-Dong.glb** với texture PNG nhúng và bốn clip. Texture rời của glTF cần nằm đúng đường dẫn được tham chiếu trong tệp.
 
+Clip GLB/glTF có kênh trọng số morph dùng được trong phần xem trước và **Sprite 2D nhiều hướng**. App cập nhật vị trí đỉnh theo trọng số của node hoặc theo clip đang phát. App hỗ trợ STEP, LINEAR và CUBICSPLINE cho trọng số.
+
 ### Sao lưu và khôi phục thư viện
 
 Trong **Cài đặt**, chọn **Sao lưu thư viện** để tạo tệp `thu-vien-….sqlite3`. Khi cần khôi phục, chọn **Khôi phục thư viện…** rồi chọn tệp sao lưu. Sau khi bạn xác nhận, app kiểm tra tệp và lưu thư viện hiện tại trong thư mục `sao-luu-truoc-khoi-phuc` cạnh cơ sở dữ liệu. App nạp lại thư viện ngay sau khi hoàn tất. Có thể chọn bản dự phòng này để quay lại trạng thái trước lần khôi phục.
