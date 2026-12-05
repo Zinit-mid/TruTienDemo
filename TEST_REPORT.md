@@ -1,6 +1,7 @@
 # Kiểm thử v0.18.53
 
-- Thêm ca quét thư mục hỗn hợp, giữ gói nhận diện và ứng viên chưa xác minh. Bản kết hợp đang chờ CI Windows; chưa xác nhận kết quả.
+- Windows x64: format, Clippy và 98 bài kiểm thử đều đạt. Build release, checksum SHA-256, kiểm thử MSI và chạy ứng dụng với sprite mẫu đều thành công. MSI và ZIP đã phát hành tại v0.18.53. [Lượt CI](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47580542031).
+- Ca quét thư mục hỗn hợp xác minh giữ gói nhận diện và ứng viên chưa xác minh, phân biệt PAK không rõ định dạng với Quake PAK.
 
 - Ba ca tích hợp dùng fixture tự tạo để đối chiếu byte mục Quake PAK, VPK v1 nhúng, VPK v2 nhiều phần và pixel VTF xuất PNG.
 - Ca sai dữ liệu kiểm tra mục vượt vùng, đường dẫn đi lên, thiếu phần, CRC-32 sai, nguồn bị đổi và offset VTF không hợp lệ.
