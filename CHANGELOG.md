@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.50
+
+- Thêm **Chỉnh ảnh 2D** để bỏ nền màu nối với mép, cắt viền trong suốt và đổi kích thước. Lưu PNG mới kèm tọa độ cắt và nạp ảnh kết quả vào thư viện.
+- Kiểm thử Windows tự gây lỗi ở gói nâng cấp thử nghiệm để đối chiếu việc khôi phục bản đang cài, thư mục và dữ liệu thư viện mẫu.
+
 ## 0.18.49
 
 - Hiển thị ảnh thu nhỏ theo từng dòng trong thư viện. App nạp ảnh khi cuộn tới và cho phép tắt bằng ô **Ảnh thu nhỏ**.

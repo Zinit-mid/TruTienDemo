@@ -25,6 +25,10 @@ Bạn có thể thêm lượt quét, nhập atlas, tính SHA-256, xuất tài ng
 
 Khi mở lại app, chọn **Chạy tiếp** hoặc **Bỏ tác vụ** nếu có lượt dang dở. Nếu chỉ còn các lượt đang chờ, bấm **Chạy hàng đợi**. Một lượt lỗi cần được chạy lại hoặc bỏ qua trước khi app chuyển sang lượt kế tiếp.
 
+### Chỉnh ảnh 2D
+
+Chọn ảnh và mở **Chỉnh ảnh 2D** trong khung xem trước. Bật **Bỏ nền màu nối với mép** để chọn màu và dung sai trên mỗi kênh RGB. App xóa phần cùng màu liên thông từ mép, rồi **Cắt viền trong suốt** nếu được chọn. **Đổi kích thước** dùng điểm ảnh gần nhất để giữ cạnh nét của sprite. Bấm **Lưu ảnh đã chỉnh…**. App tạo `Anh-da-chinh.png`, mở ảnh mới trong thư viện và ghi kích thước, vùng cắt trên ảnh gốc cùng SHA-256 vào `image-edit.json`.
+
 ### Trích xuất gói RAR
 
 Chọn tệp `.rar` trong thư viện hoặc mở bằng **+ Tệp / Gói**. Bấm **Trích xuất** ở khung **Xem trước**, rồi chọn nơi lưu. App tạo thư mục `GameAssets-…`, giữ cấu trúc tệp bên trong, nạp kết quả vào thư viện và mở ảnh đầu tiên. Bấm từng ảnh trong danh sách để xem trước. Nếu kết quả chỉ có tệp gói như `.pak`, khả năng xem ảnh phụ thuộc vào định dạng của gói đó.

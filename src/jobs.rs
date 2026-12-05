@@ -1,11 +1,11 @@
 use crate::{
     catalog::{self, Asset, Group},
-    media::{self, Format, Grid, GridPadding, NamedSpriteClip, SpriteClip, SpriteSetup},
+    media::{self, Format, Grid, GridPadding, ImageEdit, NamedSpriteClip, SpriteClip, SpriteSetup},
     model::{self, SpriteRenderClip, SpriteRenderOptions},
     source::{self, MpkScanReport, ScanItem},
 };
 use anyhow::{anyhow, ensure, Result};
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,6 +56,11 @@ pub enum Job {
         asset: Box<Asset>,
         target: PathBuf,
     },
+    EditImage {
+        asset: Box<Asset>,
+        target: PathBuf,
+        edit: ImageEdit,
+    },
     Sprites {
         target: PathBuf,
         asset: Box<Asset>,
@@ -91,6 +96,7 @@ impl Job {
             Self::RenderModelSprites { .. } => "Dựng sprite 3D nhiều hướng",
             Self::Export { .. } => "Xuất tài nguyên",
             Self::ExtractRar { .. } => "Trích xuất RAR",
+            Self::EditImage { .. } => "Chỉnh ảnh 2D",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
             Self::Hash { .. } => "Tính SHA-256",
@@ -290,6 +296,14 @@ pub fn execute(
             }),
             Some(target.clone()),
         ),
+        Job::EditImage {
+            asset,
+            target,
+            edit,
+        } => (
+            edit_image(db, asset, target, *edit, &mut run).map(|id| imported_asset = Some(id)),
+            Some(target.clone()),
+        ),
         Job::Sprites {
             target,
             asset,
@@ -347,6 +361,53 @@ pub fn execute(
     })
 }
 
+fn edit_image(
+    db: &Connection,
+    asset: &Asset,
+    target: &Path,
+    edit: ImageEdit,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<String> {
+    let control = run.control;
+    control.check()?;
+    ensure!(
+        media::is_previewable_image(asset),
+        "Nguồn không phải ảnh có thể đọc"
+    );
+    ensure!(
+        fs::symlink_metadata(target)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    let target = target.canonicalize()?;
+    run.progress.total = Some(1);
+    run.change(format!("Đang chỉnh {}", asset.name));
+    let result = media::image_edit::apply(media::decode(asset)?, edit, || control.check())?;
+    let dimensions = [result.pixels.width(), result.pixels.height()];
+    let path = target.join("Anh-da-chinh.png");
+    let (sha256, bytes) = write_png(&path, result.pixels, control)?;
+    write_json(
+        &target.join("image-edit.json"),
+        &json!({
+            "schema_version": 1, "source": asset.origin.display(), "source_id": asset.id,
+            "source_size": result.source_size, "source_rect": result.source_rect,
+            "size": dimensions, "edit": edit, "path": "Anh-da-chinh.png", "sha256": sha256,
+        }),
+        control,
+    )?;
+    let mut edited = source::inspect(&path)?;
+    edited.detail = Some(format!("Ảnh 2D từ {}", asset.name));
+    edited.sha256 = Some(sha256);
+    control.check()?;
+    catalog::put(db, &edited)?;
+    run.progress.bytes = bytes;
+    run.progress.done = 1;
+    run.record(format!(
+        "Đã tạo ảnh {} × {} px",
+        dimensions[0], dimensions[1]
+    ));
+    Ok(edited.id)
+}
+
 fn import_atlas(
     db: &Connection,
     metadata: &Path,
@@ -370,7 +431,7 @@ fn import_atlas(
     )?;
     let dimensions = [normalized.image.width(), normalized.image.height()];
     let sheet = target.join("Sprite-Atlas.png");
-    let (sha256, bytes) = write_sprite_sheet(&sheet, normalized.image, control)?;
+    let (sha256, bytes) = write_png(&sheet, normalized.image, control)?;
     write_json(
         &target.join("atlas-frames.json"),
         &json!({
@@ -429,7 +490,7 @@ fn render_model_sprites(
     )?;
     let dimensions = [rendered.image.width(), rendered.image.height()];
     let sheet = target.join("Sprite-3D.png");
-    let (sha256, bytes) = write_sprite_sheet(&sheet, rendered.image, control)?;
+    let (sha256, bytes) = write_png(&sheet, rendered.image, control)?;
     let mut manifest = json!({
         "schema_version": if clips.is_empty() { 1 } else { 2 },
         "source": asset.origin.display(), "sheet": "Sprite-3D.png", "sha256": sha256,
@@ -471,12 +532,12 @@ fn render_model_sprites(
     Ok(id)
 }
 
-fn write_sprite_sheet(path: &Path, image: RgbaImage, control: &Control) -> Result<(String, u64)> {
+fn write_png(path: &Path, image: RgbaImage, control: &Control) -> Result<(String, u64)> {
     atomic(path, control, None, |file| {
         Format::Png.encode(image, &mut *file)?;
         ensure!(
             file.metadata()?.len() <= media::READ_LIMIT,
-            "Sheet PNG vượt giới hạn 128 MiB"
+            "PNG vượt giới hạn 128 MiB"
         );
         Ok(())
     })
@@ -1110,7 +1171,7 @@ fn write_godot_atlas(
             run.progress.done += 1;
             run.change(format!("{path} · khung {}", index + 1));
         }
-        let (sha256, bytes) = write_sprite_sheet(&target.join(&path), sheet, run.control)?;
+        let (sha256, bytes) = write_png(&target.join(&path), sheet, run.control)?;
         run.progress.bytes += bytes;
         pages.push(godot_sprite::AtlasPage {
             path,
@@ -1151,21 +1212,8 @@ fn sprite_frame_metadata(path: &str, frame: media::Frame, pixels: &RgbaImage) ->
         "path": path,
         "source_rect": [frame.x, frame.y, frame.width, frame.height],
         "pivot": [frame.width as f64 / 2.0, frame.height],
-        "bounding_box": bounding_box(pixels),
+        "bounding_box": media::image_edit::alpha_bounds(pixels),
     })
-}
-
-fn bounding_box(image: &RgbaImage) -> Option<[u32; 4]> {
-    let (mut x1, mut y1, mut x2, mut y2) = (image.width(), image.height(), 0, 0);
-    for (x, y, Rgba([_, _, _, alpha])) in image.enumerate_pixels() {
-        if *alpha > 0 {
-            x1 = x1.min(x);
-            y1 = y1.min(y);
-            x2 = x2.max(x + 1);
-            y2 = y2.max(y + 1);
-        }
-    }
-    (x1 < x2).then(|| [x1, y1, x2 - x1, y2 - y1])
 }
 
 fn write_json(path: &Path, value: &Value, control: &Control) -> Result<()> {

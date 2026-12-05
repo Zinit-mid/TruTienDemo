@@ -24,19 +24,27 @@ $output = New-Item -ItemType Directory -Force -Path $Destination
 $work = Join-Path ([IO.Path]::GetTempPath()) ('gas-msi-' + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 
-function Build-Msi([string] $ProductVersion, [string] $Path) {
+function Build-Msi([string] $ProductVersion, [string] $Path, [switch] $TestFailure) {
     $object = Join-Path $work "studio-$ProductVersion.wixobj"
-    & (Join-Path $wixBin 'candle.exe') -nologo -arch x64 "-dProductVersion=$ProductVersion" "-dStudioExe=$exe" "-dStudioIcon=$icon" -out $object $source
+    $defines = @("-dProductVersion=$ProductVersion", "-dStudioExe=$exe", "-dStudioIcon=$icon")
+    if ($TestFailure) { $defines += '-dTestFailureAfterRemoval=1' }
+    & (Join-Path $wixBin 'candle.exe') -nologo -arch x64 @defines -out $object $source
     if ($LASTEXITCODE -ne 0) { throw "candle.exe failed: $LASTEXITCODE" }
     & (Join-Path $wixBin 'light.exe') -nologo -spdb -ext WixUIExtension -out $Path $object
     if ($LASTEXITCODE -ne 0) { throw "light.exe failed: $LASTEXITCODE" }
 }
 
-function Run-Msi([string] $Action, [string] $Package, [string] $Ui = '/qn') {
+function Run-Msi([string] $Action, [string] $Package, [string] $Ui = '/qn', [switch] $ExpectRollback) {
     $log = Join-Path $work ('msiexec-' + [Guid]::NewGuid() + '.log')
     $arguments = "$Action `"$Package`" $Ui /norestart /L*v `"$log`""
     $installer = Start-Process -FilePath "$env:SystemRoot/System32/msiexec.exe" -ArgumentList $arguments -Wait -PassThru
-    if ($installer.ExitCode -ne 0) {
+    if ($ExpectRollback) {
+        $content = Get-Content -LiteralPath $log -Raw
+        if ($installer.ExitCode -ne 1603 -or $content -notmatch 'RemoveExistingProducts\. Return value 1\.' -or $content -notmatch 'Synthetic Game Asset Studio upgrade failure after removal\.') {
+            Get-Content -LiteralPath $log -Tail 120
+            throw "The failed update did not reach the intended rollback. Exit code: $($installer.ExitCode)"
+        }
+    } elseif ($installer.ExitCode -ne 0) {
         Get-Content $log -Tail 100
         throw "msiexec $Action failed: $($installer.ExitCode)"
     }
@@ -90,6 +98,16 @@ try {
 
             $current = [version]$Version
             $nextVersion = "$($current.Major).$($current.Minor).$($current.Build + 1)"
+            $failedInstaller = Join-Path $work 'failed-update.msi'
+            Build-Msi $nextVersion $failedInstaller -TestFailure
+            Run-Msi '/i' $failedInstaller -ExpectRollback
+            if ((Get-ItemPropertyValue $registry 'Version') -ne $Version -or !(Test-Path $program) -or !(Test-Path $shortcut)) {
+                throw 'Rollback did not restore the previous installation and shortcut.'
+            }
+            if ((Get-FileHash $program).Hash -ne (Get-FileHash $exe).Hash -or (Get-Content $marker -Raw).Trim() -ne 'Keep the user library') {
+                throw 'Rollback modified the program or library.'
+            }
+            Write-Output "Rollback restored $Version with the original program, shortcut and library marker."
             $nextInstaller = Join-Path $work 'next-update.msi'
             Build-Msi $nextVersion $nextInstaller
             Run-Msi '/i' $nextInstaller '/qb!'

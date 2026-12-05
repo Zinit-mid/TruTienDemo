@@ -7,6 +7,12 @@
              InstallPrivileges="limited" Platform="x64" />
     <MajorUpgrade Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of Game Asset Studio is already installed." />
+    <?ifdef TestFailureAfterRemoval ?>
+    <CustomAction Id="FailRollbackFixture" Error="Synthetic Game Asset Studio upgrade failure after removal." />
+    <InstallExecuteSequence>
+      <Custom Action="FailRollbackFixture" After="RemoveExistingProducts">WIX_UPGRADE_DETECTED</Custom>
+    </InstallExecuteSequence>
+    <?endif ?>
     <MediaTemplate EmbedCab="yes" />
     <Condition Message="Game Asset Studio requires 64-bit Windows.">VersionNT64</Condition>
     <Icon Id="StudioIcon" SourceFile="$(var.StudioIcon)" />

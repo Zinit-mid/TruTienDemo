@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.49
+# Kiểm thử v0.18.50
+
+- Linux x86_64 đã qua format, Clippy và 92 bài kiểm thử, gồm ca Godot 4.7.2 headless.
+- Ca giao diện chặn xóa màu cùng sắc bị bao kín trong nhân vật, giữ alpha của pixel bán trong suốt và đối chiếu từng pixel sau khi cắt 7 × 7 xuống 3 × 3 rồi đổi thành 6 × 6. PNG mới tự mở trong thư viện. Byte nguồn và vùng cắt trên manifest được đối chiếu.
+- Quy trình Windows dựng một MSI thử riêng với lỗi sau bước gỡ bản cũ. Test kiểm tra đúng lỗi đã gây, phiên bản và checksum chương trình sau khôi phục, lối mở Start Menu và tệp thư viện mẫu. MSI phát hành được dựng riêng bằng cấu hình bình thường.
+
+## Kết quả v0.18.49
 
 - Linux x86_64 đã qua format, Clippy và 91 bài kiểm thử, gồm ca Godot 4.7.2 headless.
 - PCX bảng màu trong ZIP và PCX RGB rời cho đúng màu, kích thước và alpha đầu ra. PNG xuất lại khớp từng pixel. Ảnh PCX thiếu dòng bị từ chối dù vẫn có bảng màu.

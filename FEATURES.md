@@ -7,6 +7,7 @@
 | RAR4/RAR5 | Chữ ký, danh mục khi bấm Trích xuất | Từng tệp được nạp vào thư viện sau khi giải nén. Tự mở ảnh đầu tiên tương thích | Giữ cấu trúc thư mục và từng tệp nguyên bản |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
 | PCX | Đầu tệp, kích thước và bố cục kênh màu | Ảnh bảng màu hoặc RGB, gồm PCX nén RLE | PNG, WebP, JPEG, TGA hoặc nguyên bản |
+| Chỉnh ảnh 2D | Ảnh tương thích trong thư viện | Bỏ nền màu nối mép, cắt viền trong suốt, đổi chiều rộng và cao bằng điểm ảnh gần nhất | PNG mới và JSON kích thước, vùng cắt, SHA-256 |
 | Godot CTEX | Chữ ký GST2 | PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Dùng mipmap lớn nhất | PNG, WebP, TGA, JPEG hoặc nguyên tệp CTEX |
 | Sprite lưới đều | Người dùng nhập hàng, cột, viền từng mép, khoảng cách giữa các ô và chọn đoạn khung bằng số hoặc bấm trực tiếp trên lưới | FPS, timeline, từng khung, phát xuôi, ngược hoặc qua lại, lặp hoặc một lần. Lưu và nạp cấu hình theo từng ảnh. Xem trước và sửa từng động tác trong bộ Godot | PNG và JSON có pivot, alpha, khung bao, thời gian. SpriteFrames và AnimatedSprite2D cho Godot 4 hỗ trợ PNG riêng hoặc atlas nhiều trang với giới hạn kích thước tùy chọn |
 | Atlas TexturePacker | JSON Hash hoặc Array, một hoặc nhiều trang liên kết, khung chữ nhật hoặc đa giác có thể xoay và cắt viền | Sheet lưới đã phục hồi với các khung được chọn sẵn | Sheet PNG, ánh xạ tên khung JSON, cùng các đầu ra của sprite lưới |

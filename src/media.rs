@@ -13,6 +13,8 @@ pub mod audio;
 pub(crate) use audio::{godot_audio_format, is_ogg_opus};
 mod bc;
 mod ctex;
+pub(crate) mod image_edit;
+pub use image_edit::{ColorKey, ImageEdit};
 mod messiah_texture;
 mod pcx;
 pub(crate) use pcx::is_pcx;

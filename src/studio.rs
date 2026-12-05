@@ -4,7 +4,10 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
     jobs::{self, queue, Control, Job, Mode, Progress, Summary},
-    media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteOrder, SpriteSetup},
+    media::{
+        self, ColorKey, Format, GridLayout, GridPadding, ImageEdit, SpriteClipEdit, SpriteOrder,
+        SpriteSetup,
+    },
     model::{self, SpriteRenderClip, SpriteRenderOptions},
     source::{self, MpkScanReport},
 };
@@ -179,6 +182,7 @@ pub struct Studio {
     model_renderer: Result<Arc<std::sync::Mutex<Renderer>>, String>,
     solid_model: bool,
     sprite: SpriteSetup,
+    image_edit: ImageEdit,
     sprite_edit: Option<SpriteClipEdit>,
     restore_sprite_on_preview: bool,
     sprite_mode: bool,
@@ -267,6 +271,7 @@ impl Studio {
                 .map(|renderer| Arc::new(std::sync::Mutex::new(renderer))),
             solid_model: true,
             sprite: SpriteSetup::default(),
+            image_edit: ImageEdit::default(),
             sprite_edit: None,
             restore_sprite_on_preview: false,
             sprite_mode: false,
@@ -535,6 +540,7 @@ impl Studio {
         if self.focused != Some(index) {
             self.focused = Some(index);
             self.sprite = SpriteSetup::default();
+            self.image_edit = ImageEdit::default();
             self.sprite_edit = None;
             self.restore_sprite_on_preview = true;
             self.request_preview();
@@ -1386,7 +1392,7 @@ impl Studio {
         }
     }
 
-    fn inspector(&mut self, ctx: &egui::Context, pick_sprite_folder: impl Fn() -> Option<PathBuf>) {
+    fn inspector(&mut self, ctx: &egui::Context, pick_output_folder: impl Fn() -> Option<PathBuf>) {
         egui::SidePanel::right("inspector")
             .default_width(395.0)
             .width_range(310.0..=660.0)
@@ -1421,7 +1427,9 @@ impl Studio {
                         let mut export_sprite_batch = false;
                         let mut render_model_sprite = false;
                         let mut export_audio = false;
+                        let mut image_edit = None;
                         let mut setup_action = None;
+                        let can_submit = self.can_submit();
                         match &self.photo {
                             Preview::Loading => {
                                 ui.spinner();
@@ -1457,6 +1465,7 @@ impl Studio {
                                 if picture.gpu_downscaled {
                                     ui.label("Ảnh xem trước đã thu nhỏ. Xuất từ ảnh nguồn.");
                                 }
+                                image_edit = image_edit_controls(ui, &mut self.image_edit, picture.size, can_submit);
                                 if ui.checkbox(
                                     &mut self.sprite_mode,
                                     "Xem chuyển động theo lưới sprite",
@@ -1709,8 +1718,14 @@ impl Studio {
                         if export_audio {
                             self.choose_export_folder(vec![self.assets[i].clone()], Format::Wav, ctx);
                         }
+                        if let Some((edit, parent)) = image_edit.and_then(|edit| pick_output_folder().map(|parent| (edit, parent))) {
+                            match jobs::output_dir(&parent) {
+                                Ok(target) => self.start(Job::EditImage { asset: Box::new(self.assets[i].clone()), target, edit }, ctx),
+                                Err(error) => self.message = format!("Không tạo được thư mục xuất ảnh: {error:#}"),
+                            }
+                        }
                         if let Some(parent) = (export_sprite_batch || export_sprite || render_model_sprite)
-                            .then(pick_sprite_folder)
+                            .then(pick_output_folder)
                             .flatten()
                         {
                             if render_model_sprite {
@@ -1991,7 +2006,7 @@ impl eframe::App for Studio {
         if self.view.library() && self.restore_task.is_none() {
             self.inspector(ctx, || {
                 rfd::FileDialog::new()
-                    .set_title("Chọn thư mục lưu khung sprite")
+                    .set_title("Chọn thư mục lưu ảnh hoặc sprite")
                     .pick_folder()
             });
         }
@@ -2008,6 +2023,53 @@ impl eframe::App for Studio {
             ctx.request_repaint();
         }
     }
+}
+
+fn image_edit_controls(
+    ui: &mut egui::Ui,
+    edit: &mut ImageEdit,
+    size: [u32; 2],
+    ready: bool,
+) -> Option<ImageEdit> {
+    egui::CollapsingHeader::new("Chỉnh ảnh 2D")
+        .show(ui, |ui| {
+            let mut keying = edit.background.is_some();
+            if ui.checkbox(&mut keying, "Bỏ nền màu nối với mép").changed() {
+                edit.background = keying.then_some(ColorKey {
+                    rgb: [255, 0, 255],
+                    tolerance: 0,
+                });
+            }
+            if let Some(key) = &mut edit.background {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Màu nền");
+                    ui.color_edit_button_srgb(&mut key.rgb);
+                    ui.label("Dung sai");
+                    ui.add(egui::DragValue::new(&mut key.tolerance).range(0..=255));
+                });
+            }
+            ui.checkbox(&mut edit.trim_transparent, "Cắt viền trong suốt");
+            let mut resize = edit.resize.is_some();
+            if ui.checkbox(&mut resize, "Đổi kích thước").changed() {
+                edit.resize = resize.then_some(size);
+            }
+            if let Some([width, height]) = &mut edit.resize {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Rộng");
+                    ui.add(egui::DragValue::new(width).range(1..=8192).suffix(" px"));
+                    ui.label("Cao");
+                    ui.add(egui::DragValue::new(height).range(1..=8192).suffix(" px"));
+                });
+            }
+            ui.add_enabled(
+                ready && !edit.is_empty(),
+                egui::Button::new("Lưu ảnh đã chỉnh…"),
+            )
+            .clicked()
+            .then_some(*edit)
+        })
+        .body_returned
+        .flatten()
 }
 
 fn open_export_folder(path: &std::path::Path) -> anyhow::Result<()> {

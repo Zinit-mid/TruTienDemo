@@ -118,6 +118,74 @@ fn thumbnails_are_loaded_in_background_and_keep_image_aspect_ratio() -> Result<(
 }
 
 #[test]
+fn image_editor_removes_border_color_crops_resizes_and_focuses_the_new_png() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("sprite-background.png");
+    let background = image::Rgba([253, 4, 250, 255]);
+    let foreground = image::Rgba([9, 20, 147, 181]);
+    let mut image = image::RgbaImage::from_pixel(7, 7, background);
+    for y in 2..5 {
+        for x in 2..5 {
+            image.put_pixel(x, y, foreground);
+        }
+    }
+    image.put_pixel(3, 3, background);
+    image.save(&path)?;
+    let original = fs::read(&path)?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("studio"));
+    studio.open_inputs(vec![path.clone()], &ctx);
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && !studio.assets.is_empty()
+    })?;
+    studio.focus(0);
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Picture(_))
+    })?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Chỉnh ảnh 2D")?;
+    studio.image_edit = ImageEdit {
+        trim_transparent: true,
+        background: Some(ColorKey {
+            rgb: [255, 0, 255],
+            tolerance: 5,
+        }),
+        resize: Some([6, 6]),
+    };
+    for _ in 0..15 {
+        paint_inspector(&mut studio, &ctx, temp.path(), Vec::new());
+    }
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Lưu ảnh đã chỉnh…")?;
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none()
+            && studio
+                .focused
+                .is_some_and(|i| studio.assets[i].name == "Anh-da-chinh.png")
+            && matches!(studio.photo, Preview::Picture(_))
+    })?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|s| s.output.as_ref())
+        .context("Thiếu thư mục ảnh")?;
+    let pixels = image::open(target.join("Anh-da-chinh.png"))?.into_rgba8();
+    assert_eq!(pixels.dimensions(), (6, 6));
+    for (x, y, pixel) in pixels.enumerate_pixels() {
+        let expected = if (2..4).contains(&x) && (2..4).contains(&y) {
+            background
+        } else {
+            foreground
+        };
+        assert_eq!(*pixel, expected);
+    }
+    let manifest: Value = serde_json::from_slice(&fs::read(target.join("image-edit.json"))?)?;
+    assert_eq!(manifest["source_rect"], serde_json::json!([2, 2, 3, 3]));
+    assert_eq!(manifest["source_size"], serde_json::json!([7, 7]));
+    assert_eq!(manifest["size"], serde_json::json!([6, 6]));
+    assert_eq!(fs::read(path)?, original);
+    Ok(())
+}
+
+#[test]
 fn rar_extraction_loads_individual_files_and_opens_image_preview() -> Result<()> {
     use rar_rs::{
         ArchiveVersion, ArchiveWriter, CompressionLevel, EntryWriteOptions, WriterOptions,

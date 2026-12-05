@@ -1,5 +1,6 @@
 # Bàn giao
 
+- Chỉnh ảnh chạy qua `Job::EditImage` và `src/media/image_edit.rs`, xuất PNG mới kèm `image-edit.json`, có ca đối chiếu pixel và byte nguồn. Kiểm tra luồng Windows trong workflow sau khi đổi WiX. Các bước tiếp theo của 2D gồm preset xuất Bevy và nghiệm thu trên Windows thật theo từng phạm vi.
 - Luồng 2D ưu tiên thao tác chỉnh ảnh và sprite trước khi mở rộng thêm engine. Ảnh thu nhỏ do `src/studio/thumbnails.rs` nạp theo dòng đang hiện. Bộ đọc PCX ở `src/media/pcx.rs`. Kiểm thử góc 16/32 hướng dùng GLB tự tạo. Where Winds Meet chưa được nghiệm thu trên dữ liệu thực tế được cấp phép.
 - Mục tiêu hiện tại là công cụ nhập, kiểm tra và xuất tài nguyên với ưu tiên nhân vật và chuyển động.
 - v0.3 mở rộng fixture GLB có hai xương và bốn clip với PNG nhúng. Lõi đọc vật liệu trong src/model/appearance.rs và tư thế trong src/model/motion.rs. Khung xem OpenGL nằm ở src/model_view.rs.

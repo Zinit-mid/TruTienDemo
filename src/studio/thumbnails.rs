@@ -46,19 +46,22 @@ impl Thumbnails {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             while let Ok((key, asset)) = incoming.recv() {
-                let image = media::decode(&asset).ok().map(|image| {
-                    let thumbnail = if image.width().max(image.height()) > SIDE {
-                        image::DynamicImage::ImageRgba8(image)
-                            .thumbnail(SIDE, SIDE)
-                            .into_rgba8()
-                    } else {
-                        image
-                    };
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [thumbnail.width() as usize, thumbnail.height() as usize],
-                        thumbnail.as_raw(),
-                    )
-                });
+                let image = std::panic::catch_unwind(|| media::decode(&asset))
+                    .ok()
+                    .and_then(Result::ok)
+                    .map(|image| {
+                        let thumbnail = if image.width().max(image.height()) > SIDE {
+                            image::DynamicImage::ImageRgba8(image)
+                                .thumbnail(SIDE, SIDE)
+                                .into_rgba8()
+                        } else {
+                            image
+                        };
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            [thumbnail.width() as usize, thumbnail.height() as usize],
+                            thumbnail.as_raw(),
+                        )
+                    });
                 if outgoing.send((key, image)).is_err() {
                     break;
                 }

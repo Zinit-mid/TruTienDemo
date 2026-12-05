@@ -126,6 +126,7 @@ fn description(job: &Job) -> String {
         }
         Job::RenderModelSprites { asset, target, .. }
         | Job::ExtractRar { asset, target }
+        | Job::EditImage { asset, target, .. }
         | Job::Sprites { asset, target, .. }
         | Job::GodotSpriteBatch { asset, target, .. } => {
             format!("{} → {}", asset.name, name(target))
