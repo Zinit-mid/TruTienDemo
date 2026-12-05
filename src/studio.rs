@@ -149,6 +149,12 @@ enum SpriteSetupAction {
     Reload([u32; 2]),
 }
 
+enum SpriteExport {
+    Frames,
+    Godot,
+    Bevy,
+}
+
 pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
@@ -725,7 +731,7 @@ impl Studio {
         }
     }
 
-    fn begin_sprites(&mut self, ctx: &egui::Context, batch: bool, parent: PathBuf) {
+    fn begin_sprites(&mut self, ctx: &egui::Context, export: SpriteExport, parent: PathBuf) {
         let Some(index) = self.focused else {
             return;
         };
@@ -733,8 +739,8 @@ impl Studio {
             Ok(target) => {
                 let asset = Box::new(self.assets[index].clone());
                 let grid = self.sprite.grid;
-                let job = if batch {
-                    Job::GodotSpriteBatch {
+                let job = match export {
+                    SpriteExport::Godot => Job::GodotSpriteBatch {
                         target,
                         asset,
                         grid,
@@ -742,15 +748,21 @@ impl Studio {
                         clips: self.sprite.animations.clone(),
                         atlas: self.settings.godot_atlas,
                         atlas_page_size: self.settings.godot_atlas_page_size,
-                    }
-                } else {
-                    Job::Sprites {
+                    },
+                    SpriteExport::Bevy => Job::BevySpriteBatch {
+                        target,
+                        asset,
+                        grid,
+                        padding: self.sprite.padding,
+                        clips: self.sprite.animations.clone(),
+                    },
+                    SpriteExport::Frames => Job::Sprites {
                         target,
                         asset,
                         grid,
                         padding: self.sprite.padding,
                         clip: self.sprite.clip.clone(),
-                    }
+                    },
                 };
                 self.start(job, ctx);
             }
@@ -787,7 +799,11 @@ impl Studio {
         }
     }
 
-    fn sprite_batch_controls(&mut self, ui: &mut egui::Ui, valid_grid: bool) -> bool {
+    fn sprite_batch_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        valid_grid: bool,
+    ) -> Option<SpriteExport> {
         let editing = self.sprite_edit.is_some();
         if let Some(edit) = &self.sprite_edit {
             ui.label(format!(
@@ -808,7 +824,7 @@ impl Studio {
                     egui::Button::new(if editing {
                         "Cập nhật động tác"
                     } else {
-                        "Thêm vào bộ Godot"
+                        "Thêm vào bộ chuyển động"
                     }),
                 )
                 .on_disabled_hover_text(
@@ -838,7 +854,7 @@ impl Studio {
             }
         }
         if self.sprite.animations.is_empty() {
-            return false;
+            return None;
         }
 
         let editing = self.sprite_edit.is_some();
@@ -867,13 +883,23 @@ impl Studio {
         if changed {
             self.save_settings(ui.ctx());
         }
-        let export = ui
-            .add_enabled(
-                self.can_submit() && !editing,
-                egui::Button::new("Xuất bộ chuyển động Godot"),
-            )
-            .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
-            .clicked();
+        let mut export = None;
+        ui.horizontal_wrapped(|ui| {
+            for (kind, label) in [
+                (SpriteExport::Godot, "Xuất bộ chuyển động Godot"),
+                (SpriteExport::Bevy, "Xuất bộ chuyển động Bevy"),
+            ] {
+                if ui
+                    .add_enabled(self.can_submit() && !editing, egui::Button::new(label))
+                    .on_disabled_hover_text(
+                        "Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.",
+                    )
+                    .clicked()
+                {
+                    export = Some(kind);
+                }
+            }
+        });
         let mut edit = None;
         let mut remove = None;
         for (index, saved) in self.sprite.animations.iter().enumerate() {
@@ -1424,7 +1450,7 @@ impl Studio {
                             self.begin_rar_extraction(self.assets[i].clone(), ctx);
                         }
                         let mut export_sprite = false;
-                        let mut export_sprite_batch = false;
+                        let mut export_sprite_batch = None;
                         let mut render_model_sprite = false;
                         let mut export_audio = false;
                         let mut image_edit = None;
@@ -1724,14 +1750,15 @@ impl Studio {
                                 Err(error) => self.message = format!("Không tạo được thư mục xuất ảnh: {error:#}"),
                             }
                         }
-                        if let Some(parent) = (export_sprite_batch || export_sprite || render_model_sprite)
+                        let sprite_export = export_sprite_batch.or(export_sprite.then_some(SpriteExport::Frames));
+                        if let Some(parent) = (sprite_export.is_some() || render_model_sprite)
                             .then(pick_output_folder)
                             .flatten()
                         {
                             if render_model_sprite {
                                 self.begin_model_sprites(ctx, parent);
-                            } else {
-                                self.begin_sprites(ctx, export_sprite_batch, parent);
+                            } else if let Some(export) = sprite_export {
+                                self.begin_sprites(ctx, export, parent);
                             }
                         }
                         ui.separator();

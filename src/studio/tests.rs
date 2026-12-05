@@ -701,7 +701,7 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
 }
 
 #[test]
-fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -> Result<()> {
+fn sprite_inspector_exports_godot_and_bevy_animations_and_restores_saved_setup() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let sheet = temp.path().join("sprite.png");
     image::RgbaImage::from_fn(64, 16, |x, _| image::Rgba([x as u8, 100, 200, 127])).save(&sheet)?;
@@ -736,7 +736,7 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
             click_sprite_control(&mut studio, &ctx, destination, "Phát qua lại")?;
             assert_eq!(studio.sprite.clip.order, SpriteOrder::PingPong);
         }
-        click_sprite_control(&mut studio, &ctx, destination, "Thêm vào bộ Godot")?;
+        click_sprite_control(&mut studio, &ctx, destination, "Thêm vào bộ chuyển động")?;
     }
     assert_eq!(studio.sprite.animations.len(), 2);
     click_sprite_control(&mut studio, &ctx, destination, "Xem / Sửa")?;
@@ -793,6 +793,38 @@ fn sprite_inspector_exports_edited_godot_animations_and_restores_saved_setup() -
         and sprite.offset == Vector2(0, -8)
     "#,
     )?;
+
+    poll_until(&mut studio, &ctx, |studio| {
+        matches!(studio.photo, Preview::Picture(_))
+    })?;
+    click_sprite_control(&mut studio, &ctx, destination, "Xuất bộ chuyển động Bevy")?;
+    assert!(studio.job.is_some(), "{}", studio.message);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let bevy_target = studio
+        .summary
+        .as_ref()
+        .filter(|summary| summary.title == "Xuất các chuyển động Bevy")
+        .and_then(|summary| summary.output.as_ref())
+        .context(studio.message.clone())?;
+    let bevy: Value = serde_json::from_slice(&fs::read(bevy_target.join("bevy-sprites.json"))?)?;
+    assert_eq!(bevy["clips"], manifest["clips"]);
+    assert_eq!(bevy["pivot"], "bottom_center");
+    assert_eq!(
+        bevy["rectangles_xyxy"],
+        serde_json::json!([
+            [0, 0, 16, 16],
+            [16, 0, 32, 16],
+            [32, 0, 48, 16],
+            [48, 0, 64, 16]
+        ])
+    );
+    assert_eq!(
+        image::open(bevy_target.join("sheet.png"))?.to_rgba8(),
+        image::open(destination.join("sprite.png"))?.to_rgba8()
+    );
+    let player = fs::read_to_string(bevy_target.join("sprite_pack.rs"))?;
+    assert!(player.contains("name: \"đánh\", fps: 12, looped: false, frames: &[1, 2, 3, 2, 1]"));
+    assert!(bevy_target.join("README.md").is_file());
 
     drop(studio);
     let mut studio = Studio::new(&ctx, None, data);

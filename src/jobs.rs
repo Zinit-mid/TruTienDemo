@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod bevy_sprite;
 mod godot_sprite;
 pub mod queue;
 mod rar;
@@ -82,6 +83,14 @@ pub enum Job {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         atlas_page_size: Option<u32>,
     },
+    BevySpriteBatch {
+        target: PathBuf,
+        asset: Box<Asset>,
+        grid: Grid,
+        #[serde(default)]
+        padding: GridPadding,
+        clips: Vec<NamedSpriteClip>,
+    },
     Hash {
         assets: Vec<Asset>,
     },
@@ -99,6 +108,7 @@ impl Job {
             Self::EditImage { .. } => "Chỉnh ảnh 2D",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
+            Self::BevySpriteBatch { .. } => "Xuất các chuyển động Bevy",
             Self::Hash { .. } => "Tính SHA-256",
         }
     }
@@ -332,6 +342,16 @@ pub fn execute(
                 atlas.then_some(atlas_page_size.unwrap_or(media::MAX_IMAGE_SIDE)),
                 &mut run,
             ),
+            Some(target.clone()),
+        ),
+        Job::BevySpriteBatch {
+            target,
+            asset,
+            grid,
+            padding,
+            clips,
+        } => (
+            bevy_sprite::write(target, asset, *grid, *padding, clips, &mut run),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -965,7 +985,7 @@ fn sprites(
         value["playback_order"] = json!(clip.order);
     }
     if clip.godot {
-        let animation = godot_sprite::Animation {
+        let animation = SpriteAnimation {
             name,
             fps: grid.fps,
             looped: !clip.play_once,
@@ -985,23 +1005,26 @@ fn sprites(
     write_json(&target.join("manifest.json"), &value, run.control)
 }
 
-fn godot_sprite_batch(
-    target: &Path,
-    asset: &Asset,
-    grid: Grid,
-    padding: GridPadding,
-    clips: &[NamedSpriteClip],
-    atlas_page_size: Option<u32>,
-    run: &mut Run<impl FnMut(Progress)>,
-) -> Result<()> {
-    run.control.check()?;
+#[derive(Serialize)]
+struct SpriteAnimation<'a> {
+    name: &'a str,
+    fps: u32,
+    #[serde(rename = "loop")]
+    looped: bool,
+    #[serde(rename = "source_indices")]
+    indices: Vec<u32>,
+}
+
+fn sprite_animations<'a>(
+    clips: &'a [NamedSpriteClip],
+    count: u32,
+    control: &Control,
+) -> Result<Vec<SpriteAnimation<'a>>> {
     ensure!(!clips.is_empty(), "Cần ít nhất một chuyển động");
-    let image = media::decode(asset)?;
-    let frames = grid.frames_with_padding(image.width(), image.height(), padding)?;
     let mut names = BTreeSet::new();
     let mut animations = Vec::with_capacity(clips.len());
     for named in clips {
-        run.control.check()?;
+        control.check()?;
         let name = named.clip.name.trim();
         ensure!(
             !name.is_empty() && !name.chars().any(char::is_control),
@@ -1012,17 +1035,29 @@ fn godot_sprite_batch(
             (1..=120).contains(&named.fps),
             "FPS không hợp lệ cho {name}"
         );
-        animations.push(godot_sprite::Animation {
+        animations.push(SpriteAnimation {
             name,
             fps: named.fps,
             looped: !named.clip.play_once,
-            indices: named
-                .clip
-                .sequence(frames.len() as u32)?
-                .indices()
-                .collect(),
+            indices: named.clip.sequence(count)?.indices().collect(),
         });
     }
+    Ok(animations)
+}
+
+fn godot_sprite_batch(
+    target: &Path,
+    asset: &Asset,
+    grid: Grid,
+    padding: GridPadding,
+    clips: &[NamedSpriteClip],
+    atlas_page_size: Option<u32>,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<()> {
+    run.control.check()?;
+    let image = media::decode(asset)?;
+    let frames = grid.frames_with_padding(image.width(), image.height(), padding)?;
+    let animations = sprite_animations(clips, frames.len() as u32, run.control)?;
     let used: BTreeSet<_> = animations
         .iter()
         .flat_map(|clip| clip.indices.iter().copied())
@@ -1060,19 +1095,10 @@ fn godot_sprite_batch(
         )?;
         (exported, Vec::new())
     };
-    let clips: Vec<_> = animations
-        .iter()
-        .map(|animation| {
-            json!({
-                "name": animation.name, "fps": animation.fps, "loop": animation.looped,
-                "source_indices": animation.indices,
-            })
-        })
-        .collect();
     let mut manifest = json!({
         "schema_version": match atlas_pages.len() { 0 => 2, 1 => 3, _ => 4 }, "source": asset.origin.display(), "asset_id": asset.id,
         "rows": grid.rows, "columns": grid.columns, "order": "row-major",
-        "frames": exported, "clips": clips,
+        "frames": exported, "clips": animations,
         "godot": {"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE},
     });
     match atlas_pages.as_slice() {

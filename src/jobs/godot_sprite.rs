@@ -1,4 +1,4 @@
-use super::{atomic, Control};
+use super::{atomic, Control, SpriteAnimation};
 use crate::media::Frame;
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -88,16 +88,9 @@ impl FrameTextures<'_> {
     }
 }
 
-pub(super) struct Animation<'a> {
-    pub name: &'a str,
-    pub fps: u32,
-    pub looped: bool,
-    pub indices: Vec<u32>,
-}
-
 pub(super) fn write(
     target: &Path,
-    animations: &[Animation<'_>],
+    animations: &[SpriteAnimation<'_>],
     textures: FrameTextures<'_>,
     height: u32,
     control: &Control,

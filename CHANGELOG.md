@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.52
+
+- **Xuất bộ chuyển động Bevy** tạo PNG, JSON và module Rust cho Bevy 0.19.1, giữ FPS, thứ tự khung và chế độ lặp của từng động tác.
+
 ## 0.18.51
 
 - **Cài cập nhật** tự sao lưu thư viện SQLite trước khi mở Windows Installer. App báo lỗi và giữ cửa sổ mở nếu gặp lỗi sao lưu.

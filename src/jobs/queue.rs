@@ -128,7 +128,8 @@ fn description(job: &Job) -> String {
         | Job::ExtractRar { asset, target }
         | Job::EditImage { asset, target, .. }
         | Job::Sprites { asset, target, .. }
-        | Job::GodotSpriteBatch { asset, target, .. } => {
+        | Job::GodotSpriteBatch { asset, target, .. }
+        | Job::BevySpriteBatch { asset, target, .. } => {
             format!("{} → {}", asset.name, name(target))
         }
         Job::Hash { assets } => match assets.as_slice() {
