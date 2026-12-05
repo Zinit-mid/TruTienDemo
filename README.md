@@ -4,7 +4,7 @@
 
 ## Cài trên Windows
 
-Tải bộ cài MSI Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases), mở tệp để cài cho tài khoản Windows hiện tại, rồi mở **Game Asset Studio** trong Start Menu. Có thể gỡ app từ danh sách ứng dụng đã cài của Windows. Dữ liệu thư viện nằm trong `%LOCALAPPDATA%\GameAssetStudio` và được giữ khi nâng cấp hoặc gỡ app.
+Tải bộ cài MSI Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases), mở tệp để cài cho tài khoản Windows hiện tại, rồi mở **Game Asset Studio** trong Start Menu. Bộ cài từ 0.18.45 tích hợp C runtime. Có thể gỡ app từ danh sách ứng dụng đã cài của Windows. Dữ liệu thư viện nằm trong `%LOCALAPPDATA%\GameAssetStudio` và được giữ khi nâng cấp hoặc gỡ app.
 
 Trong **Cài đặt → Kiểm tra cập nhật**, chọn **Tải bộ cài Windows…** khi có bản mới. Sau khi app kiểm tra dung lượng và SHA-256, chọn **Cài cập nhật**. App đóng cửa sổ để Windows Installer nâng cấp. Mở lại app từ Start Menu sau khi cài xong.
 

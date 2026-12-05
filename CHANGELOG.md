@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.45
+
+- Tích hợp C runtime vào bản Windows để bộ cài dùng được trên máy chưa có Visual C++ Redistributable.
+
 ## 0.18.44
 
 - Xem và dựng sprite từ GLB/glTF có morph target vị trí. Clip dùng được cả khi chỉ có kênh trọng số morph.
