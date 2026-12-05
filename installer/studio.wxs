@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Game Asset Studio" Language="1033"
+           Version="$(var.ProductVersion)" Manufacturer="Game Asset Studio"
+           UpgradeCode="DF9FC7DE-ADE1-421D-B406-BD7F60FFE307">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of Game Asset Studio is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Condition Message="Game Asset Studio requires 64-bit Windows.">VersionNT64</Condition>
+    <Icon Id="StudioIcon" SourceFile="$(var.StudioIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="StudioIcon" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="GameAssetStudioApp">
+          <Component Id="StudioProgram" Guid="74B45C6D-6BB9-4176-9A74-B69853BD1180" Win64="yes">
+            <File Id="StudioExe" Source="$(var.StudioExe)" Name="Game-Asset-Studio.exe" />
+            <Shortcut Id="StudioShortcut" Directory="ProgramMenuFolder" Name="Game Asset Studio"
+                      Target="[#StudioExe]" WorkingDirectory="INSTALLFOLDER" />
+            <RegistryValue Root="HKCU" Key="Software\GameAssetStudio\Installer" Name="Version"
+                           Value="$(var.ProductVersion)" Type="string" KeyPath="yes" />
+            <RemoveFolder Id="RemoveStudioFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="Studio" Title="Game Asset Studio" Level="1">
+      <ComponentRef Id="StudioProgram" />
+    </Feature>
+  </Product>
+</Wix>

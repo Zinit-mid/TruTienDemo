@@ -1850,7 +1850,8 @@ impl Studio {
                     self.pick_restore_file(ctx);
                 }
                 ui.separator();
-                self.updater.show(ui);
+                self.updater
+                    .show(ui, self.job.is_none() && self.restore_task.is_none());
             }
             View::Formats => {
                 egui::ScrollArea::vertical().show(ui, |ui| {

@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.42
+
+- Có bộ cài MSI Windows x64 theo tài khoản người dùng, tạo lối mở trong Start Menu và giữ thư viện khi nâng cấp hoặc gỡ cài đặt.
+- Nút **Kiểm tra cập nhật** nhận diện gói MSI, xác minh SHA-256 và mở Windows Installer qua nút **Cài cập nhật**.
+
 ## 0.18.41
 
 - Thêm **Kiểm tra cập nhật** trong **Cài đặt** để xem bản ổn định mới nhất và tải ZIP Windows x64 từ GitHub.

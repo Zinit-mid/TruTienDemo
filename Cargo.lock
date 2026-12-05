@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.18.41"
+version = "0.18.42"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1232,6 +1232,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "walkdir",
+ "windows-sys 0.61.2",
  "winreg",
  "winresource",
  "zip",

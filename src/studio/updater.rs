@@ -1,5 +1,5 @@
 use super::{byte_label, egui, mpsc, open_export_folder, thread, PathBuf, RichText};
-use game_asset_studio::update::{self, Release};
+use game_asset_studio::update::{self, Package, PackageKind, Release};
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 type Reply<T> = mpsc::Receiver<Result<T, String>>;
@@ -21,8 +21,12 @@ enum Check {
 enum Transfer {
     #[default]
     Idle,
-    Downloading(Reply<PathBuf>),
-    Saved(PathBuf),
+    Downloading(Reply<(Package, PathBuf)>),
+    Saved {
+        package: Package,
+        path: PathBuf,
+        action_error: Option<String>,
+    },
     Failed(String),
 }
 
@@ -30,7 +34,7 @@ enum Transfer {
 pub(super) struct Updater(Check);
 
 impl Updater {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, can_install: bool) {
         self.poll();
         let busy = matches!(
             self.0,
@@ -70,21 +74,27 @@ impl Updater {
             Check::Available { release, transfer } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("Có bản v{}", release.version())).strong());
-                    if ui
-                        .add_enabled(!busy, egui::Button::new("Tải ZIP Windows x64…"))
-                        .clicked()
-                    {
-                        if let Some(directory) = rfd::FileDialog::new()
-                            .set_title("Chọn thư mục lưu gói cập nhật")
-                            .pick_folder()
-                        {
-                            let release = release.clone();
-                            *transfer = Transfer::Downloading(background(ui.ctx(), move || {
-                                update::download(&release, &directory)
-                            }));
+                    for (package, label) in [
+                        (release.installer(), "Tải bộ cài Windows…"),
+                        (release.portable(), "Tải ZIP portable…"),
+                    ] {
+                        if let Some(package) = package {
+                            let title = format!("{label} ({})", byte_label(package.bytes()));
+                            if ui.add_enabled(!busy, egui::Button::new(title)).clicked() {
+                                if let Some(directory) = rfd::FileDialog::new()
+                                    .set_title("Chọn thư mục lưu gói cập nhật")
+                                    .pick_folder()
+                                {
+                                    let package = package.clone();
+                                    *transfer =
+                                        Transfer::Downloading(background(ui.ctx(), move || {
+                                            let path = update::download(&package, &directory)?;
+                                            Ok((package, path))
+                                        }));
+                                }
+                            }
                         }
                     }
-                    ui.label(byte_label(release.bytes()));
                     ui.hyperlink_to("Chi tiết bản mới", release.page());
                 });
                 match transfer {
@@ -95,20 +105,38 @@ impl Updater {
                             ui.label("Đang tải và kiểm tra SHA-256…");
                         });
                     }
-                    Transfer::Saved(path) => {
+                    Transfer::Saved {
+                        package,
+                        path,
+                        action_error,
+                    } => {
                         ui.label(format!(
                             "Đã tải và kiểm tra SHA-256. Tệp lưu tại {}",
                             path.display()
                         ));
-                        if ui.small_button("Mở thư mục tải").clicked() {
-                            if let Some(directory) = path.parent() {
-                                if let Err(error) = open_export_folder(directory) {
-                                    ui.colored_label(
-                                        ui.visuals().error_fg_color,
-                                        format!("Không mở được thư mục: {error:#}"),
-                                    );
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.small_button("Mở thư mục tải").clicked() {
+                                if let Some(directory) = path.parent() {
+                                    *action_error = open_export_folder(directory).err()
+                                        .map(|error| format!("Không mở được thư mục: {error:#}"));
                                 }
                             }
+                            if package.kind() == PackageKind::Installer
+                                && ui
+                                    .add_enabled(cfg!(windows) && can_install, egui::Button::new("Cài cập nhật"))
+                                    .on_hover_text("Đóng app và mở Windows Installer.")
+                                    .on_disabled_hover_text("Cài cập nhật trên Windows sau khi tác vụ hiện tại kết thúc.")
+                                    .clicked()
+                            {
+                                #[cfg(windows)]
+                                match update::launch_installer(package, path) {
+                                    Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                                    Err(error) => *action_error = Some(format!("Không cài được cập nhật: {error:#}")),
+                                }
+                            }
+                        });
+                        if let Some(error) = action_error {
+                            ui.colored_label(ui.visuals().error_fg_color, error.as_str());
                         }
                     }
                     Transfer::Failed(error) => {
@@ -148,7 +176,11 @@ impl Updater {
                 if let Transfer::Downloading(receiver) = transfer {
                     if let Some(result) = poll(receiver) {
                         *transfer = match result {
-                            Ok(path) => Transfer::Saved(path),
+                            Ok((package, path)) => Transfer::Saved {
+                                package,
+                                path,
+                                action_error: None,
+                            },
                             Err(error) => Transfer::Failed(error),
                         };
                     }

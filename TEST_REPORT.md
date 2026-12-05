@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.41
+# Kiểm thử v0.18.42
+
+- Linux x86_64 đã qua format, Clippy và 80 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca cập nhật chọn đúng MSI hoặc ZIP theo thông tin phát hành và kiểm tra lại SHA-256 của MSI trước khi mở Windows Installer. Ca làm sai nội dung sau khi tải bị từ chối.
+- Quy trình Windows cài bản MSI mẫu, nâng cấp lên gói phát hành rồi gỡ bằng Windows Installer. Các bước đối chiếu phiên bản, tệp thực thi, lối mở Start Menu và tệp dữ liệu thử.
+
+## Kết quả v0.18.41
 
 - Linux x86_64 đã qua format, Clippy và 79 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca cập nhật kiểm tra thứ tự phiên bản, bỏ bản thử nghiệm, chọn đúng gói Windows x64 và từ chối chuyển hướng ngoài GitHub, tải thiếu, dung lượng sai và SHA-256 sai. Ca lưu gói cũng kiểm tra tệp hiện có giữ nguyên nếu nội dung khác.

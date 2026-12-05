@@ -44,6 +44,6 @@ Mục **Cài đặt** tạo và khôi phục bản sao SQLite. App kiểm tra b�
 
 Mục **Game đã cài** trên Windows đọc thư viện Steam và manifest Epic Games. Có thể tìm theo tên hoặc launcher, chọn từng thư mục đưa vào hàng đợi quét và lọc kết quả theo game.
 
-Mục **Cài đặt** kiểm tra bản phát hành ổn định trên GitHub theo yêu cầu. App tải gói portable Windows x64 vào thư mục đã chọn sau khi kiểm tra dung lượng và SHA-256.
+Mục **Cài đặt** kiểm tra bản phát hành ổn định trên GitHub, tải MSI hoặc ZIP và đối chiếu dung lượng cùng SHA-256. **Cài cập nhật** mở Windows Installer để nâng cấp bản cài MSI. Bộ cài tạo lối mở trong Start Menu và giữ dữ liệu thư viện riêng.
 
-Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus, updater tự cài và bộ cài Windows.
+Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus.

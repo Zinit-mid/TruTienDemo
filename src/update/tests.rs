@@ -36,7 +36,8 @@ fn selects_only_a_newer_stable_release_and_its_exact_windows_package() -> Result
     let mut metadata = published();
     let release = check_fixture(&metadata, "0.19.9")?.unwrap();
     assert_eq!(release.version(), &Version::new(0, 19, 10));
-    assert_eq!(release.bytes(), FIXTURE.len() as u64);
+    assert_eq!(release.portable().unwrap().bytes(), FIXTURE.len() as u64);
+    assert!(release.installer().is_none());
     assert_eq!(release.notes(), "Nội dung bản phát hành");
     assert_eq!(release.page(), format!("{RELEASES_PAGE}/tag/v0.19.10"));
     for current in ["0.19.10", "0.19.11", "1.0.0"] {
@@ -92,20 +93,49 @@ fn refuses_unverified_assets_and_untrusted_redirects() -> Result<()> {
 fn publishes_only_verified_bytes_and_preserves_existing_downloads() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let release = check_fixture(&published(), "0.19.9")?.unwrap();
+    let portable = release.portable().unwrap();
     let mut modified = FIXTURE.to_vec();
     modified[0] = b'!';
     let mut oversized = FIXTURE.to_vec();
     oversized.push(b'!');
     for content in [&FIXTURE[..1], modified.as_slice(), oversized.as_slice()] {
-        assert!(save_package(&release, temp.path(), content).is_err());
+        assert!(save_package(portable, temp.path(), content).is_err());
         assert_eq!(fs::read_dir(temp.path())?.count(), 0);
     }
-    let path = save_package(&release, temp.path(), FIXTURE)?;
+    let path = save_package(portable, temp.path(), FIXTURE)?;
     assert_eq!(fs::read(&path)?, FIXTURE);
-    assert_eq!(save_package(&release, temp.path(), FIXTURE)?, path);
+    assert_eq!(save_package(portable, temp.path(), FIXTURE)?, path);
     fs::write(&path, b"already downloaded")?;
-    assert!(save_package(&release, temp.path(), FIXTURE).is_err());
+    assert!(save_package(portable, temp.path(), FIXTURE).is_err());
     assert_eq!(fs::read(path)?, b"already downloaded");
     assert_eq!(fs::read_dir(temp.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn installer_is_selected_and_revalidated_before_launch() -> Result<()> {
+    let mut metadata = published();
+    let msi = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 fixture";
+    let name = "Game-Asset-Studio-0.19.10-Windows-x64.msi";
+    metadata["assets"].as_array_mut().unwrap().push(json!({
+        "name": name,
+        "state": "uploaded",
+        "size": msi.len(),
+        "browser_download_url": format!("{RELEASES_PAGE}/download/v0.19.10/{name}"),
+        "digest": format!("sha256:{:x}", Sha256::digest(msi))
+    }));
+    let release = check_fixture(&metadata, "0.19.9")?.unwrap();
+    let installer = release.installer().unwrap();
+    let portable = release.portable().unwrap();
+    assert_eq!(installer.kind(), PackageKind::Installer);
+    assert_eq!(portable.kind(), PackageKind::Portable);
+    let folder = tempfile::tempdir()?;
+    let file = save_package(installer, folder.path(), msi.as_slice())?;
+    verify_installer(installer, &file)?;
+    assert!(verify_installer(portable, &file).is_err());
+    let mut changed = msi.to_vec();
+    changed[8] = b'!';
+    fs::write(&file, changed)?;
+    assert!(verify_installer(installer, &file).is_err());
     Ok(())
 }

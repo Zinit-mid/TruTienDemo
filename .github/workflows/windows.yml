@@ -69,6 +69,17 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+      - name: Build and test MSI
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([0-9.]+)"$').Matches[0].Groups[1].Value
+          ./installer/build.ps1 -Version $version -StudioExe dist/Game-Asset-Studio.exe -Destination installer-dist -TestInstall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Game-Asset-Studio-Installer-Windows-x64
+          path: installer-dist/
+          if-no-files-found: error
+          retention-days: 30
       - name: Start the Windows app with the sprite sample
         shell: pwsh
         run: |
@@ -136,7 +147,11 @@ jobs:
         with:
           name: Game-Asset-Studio-Windows-x64
           path: dist
-      - name: Publish Windows portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: Game-Asset-Studio-Installer-Windows-x64
+          path: installer-dist
+      - name: Publish Windows installer and portable
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -144,11 +159,13 @@ jobs:
           test -n "$version"
           tag="v$version"
           package="Game-Asset-Studio-$version-Windows-x64.zip"
+          msi="Game-Asset-Studio-$version-Windows-x64.msi"
           (cd dist && sha256sum -c SHA256SUMS.txt && zip -q "../$package" *)
+          (cd installer-dist && sha256sum -c SHA256SUMS.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
             exit 0
           fi
           awk '/^## / { section++; next } section == 1 { print } section > 1 { exit }' CHANGELOG.md > release-notes.md
-          gh release create "$tag" "$package" --target "$GITHUB_SHA" \
+          gh release create "$tag" "installer-dist/$msi" "$package" --target "$GITHUB_SHA" \
             --title "Game Asset Studio $tag" --notes-file release-notes.md

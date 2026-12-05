@@ -13,6 +13,10 @@ use ureq::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::launch_installer;
 
 pub const RELEASES_PAGE: &str = "https://github.com/Zinit-mid/TruTienDemo/releases";
 const LATEST_RELEASE: &str = "https://api.github.com/repos/Zinit-mid/TruTienDemo/releases/latest";
@@ -24,10 +28,33 @@ const MAX_PACKAGE_BYTES: u64 = 128 * 1024 * 1024;
 pub struct Release {
     version: Version,
     notes: String,
+    installer: Option<Package>,
+    portable: Option<Package>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Package {
+    kind: PackageKind,
     bytes: u64,
     filename: String,
     url: String,
     sha256: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PackageKind {
+    Installer,
+    Portable,
+}
+
+impl Package {
+    pub fn kind(&self) -> PackageKind {
+        self.kind
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
 }
 
 impl Release {
@@ -39,8 +66,12 @@ impl Release {
         &self.notes
     }
 
-    pub fn bytes(&self) -> u64 {
-        self.bytes
+    pub fn installer(&self) -> Option<&Package> {
+        self.installer.as_ref()
+    }
+
+    pub fn portable(&self) -> Option<&Package> {
+        self.portable.as_ref()
     }
 
     pub fn page(&self) -> String {
@@ -114,12 +145,37 @@ fn parse_release(data: &[u8], current: &Version) -> Result<Option<Release>> {
     if &version <= current {
         return Ok(None);
     }
-    let filename = format!("Game-Asset-Studio-{version}-Windows-x64.zip");
+    let installer = package(&metadata, &version, PackageKind::Installer)?;
+    let portable = package(&metadata, &version, PackageKind::Portable)?;
+    ensure!(
+        installer.is_some() || portable.is_some(),
+        "Chưa có gói cập nhật Windows x64"
+    );
+    Ok(Some(Release {
+        version,
+        notes: metadata
+            .body
+            .unwrap_or_default()
+            .chars()
+            .take(4_000)
+            .collect(),
+        installer,
+        portable,
+    }))
+}
+
+fn package(metadata: &Metadata, version: &Version, kind: PackageKind) -> Result<Option<Package>> {
+    let filename = match kind {
+        PackageKind::Installer => format!("Game-Asset-Studio-{version}-Windows-x64.msi"),
+        PackageKind::Portable => format!("Game-Asset-Studio-{version}-Windows-x64.zip"),
+    };
     let mut assets = metadata
         .assets
-        .into_iter()
+        .iter()
         .filter(|asset| asset.name == filename);
-    let asset = assets.next().context("Chưa có gói cập nhật Windows x64")?;
+    let Some(asset) = assets.next() else {
+        return Ok(None);
+    };
     ensure!(
         assets.next().is_none() && asset.state == "uploaded",
         "Gói cập nhật Windows x64 chưa sẵn sàng"
@@ -140,14 +196,8 @@ fn parse_release(data: &[u8], current: &Version) -> Result<Option<Release>> {
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .context("Gói cập nhật chưa có SHA-256 hợp lệ")?
         .to_ascii_lowercase();
-    Ok(Some(Release {
-        version,
-        notes: metadata
-            .body
-            .unwrap_or_default()
-            .chars()
-            .take(4_000)
-            .collect(),
+    Ok(Some(Package {
+        kind,
         bytes: asset.size,
         filename,
         url,
@@ -155,9 +205,9 @@ fn parse_release(data: &[u8], current: &Version) -> Result<Option<Release>> {
     }))
 }
 
-pub fn download(release: &Release, directory: &Path) -> Result<PathBuf> {
+pub fn download(package: &Package, directory: &Path) -> Result<PathBuf> {
     ensure!(directory.is_dir(), "Thư mục lưu gói cập nhật không tồn tại");
-    let mut url: Uri = release.url.parse()?;
+    let mut url: Uri = package.url.parse()?;
     for _ in 0..5 {
         let response = agent(150, &url)
             .get(url.clone())
@@ -166,7 +216,7 @@ pub fn download(release: &Release, directory: &Path) -> Result<PathBuf> {
             .context("Không tải được gói cập nhật từ GitHub")?;
         match response.status() {
             StatusCode::OK => {
-                return save_package(release, directory, response.into_body().into_reader())
+                return save_package(package, directory, response.into_body().into_reader())
             }
             StatusCode::MOVED_PERMANENTLY
             | StatusCode::FOUND
@@ -211,18 +261,48 @@ fn download_redirect(location: &str) -> Result<Uri> {
     Ok(uri)
 }
 
-fn save_package(release: &Release, directory: &Path, reader: impl Read) -> Result<PathBuf> {
-    let destination = directory.join(&release.filename);
+fn save_package(package: &Package, directory: &Path, reader: impl Read) -> Result<PathBuf> {
+    let destination = directory.join(&package.filename);
     let check = Control::default();
-    jobs::atomic(&destination, &check, Some(&release.sha256), |file| {
-        let downloaded = io::copy(&mut reader.take(release.bytes + 1), file)?;
+    jobs::atomic(&destination, &check, Some(&package.sha256), |file| {
+        let downloaded = io::copy(&mut reader.take(package.bytes + 1), file)?;
         ensure!(
-            downloaded == release.bytes,
+            downloaded == package.bytes,
             "Dung lượng tệp tải không khớp bản phát hành"
         );
         Ok(())
     })?;
     Ok(destination)
+}
+
+#[cfg(any(windows, test))]
+fn verify_installer(package: &Package, path: &Path) -> Result<()> {
+    use std::{fs::File, io::Seek};
+    ensure!(
+        package.kind == PackageKind::Installer,
+        "Hãy chọn gói cài đặt MSI"
+    );
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "Tệp cài đặt phải là tệp thường"
+    );
+    let mut file = File::open(path)?;
+    ensure!(
+        file.metadata()?.len() == package.bytes,
+        "Dung lượng gói cài đặt đã thay đổi"
+    );
+    let mut signature = [0; 8];
+    file.read_exact(&mut signature)?;
+    ensure!(
+        signature == *b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+        "Gói cài đặt không phải MSI"
+    );
+    file.rewind()?;
+    ensure!(
+        jobs::digest(&mut file, &Control::default())? == package.sha256,
+        "SHA-256 của gói cài đặt đã thay đổi"
+    );
+    Ok(())
 }
 
 fn agent(timeout_seconds: u64, url: &Uri) -> Agent {

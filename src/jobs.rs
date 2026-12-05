@@ -590,7 +590,7 @@ fn safe_name(name: &str) -> String {
     }
 }
 
-fn digest(reader: &mut File, check: &Control) -> Result<String> {
+pub(crate) fn digest(reader: &mut File, check: &Control) -> Result<String> {
     use std::io::Read;
     let mut hash = Sha256::new();
     let mut bytes = vec![0; 128 * 1024];
