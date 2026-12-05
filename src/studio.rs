@@ -1937,8 +1937,10 @@ impl Studio {
                     self.pick_restore_file(ctx);
                 }
                 ui.separator();
-                self.updater
-                    .show(ui, self.job.is_none() && self.restore_task.is_none());
+                let library =
+                    (self.db.is_some() && self.job.is_none() && self.restore_task.is_none())
+                        .then_some(self.db_path.as_path());
+                self.updater.show(ui, library);
             }
             View::Formats => {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1987,6 +1989,18 @@ impl eframe::App for Studio {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.updater.poll(ctx) {
+            return;
+        }
+        if self.updater.installing() {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Đang sao lưu thư viện và chuẩn bị cài cập nhật…");
+                });
+            });
+            return;
+        }
         self.poll(ctx);
         let dropped = ctx.input(|input| {
             input

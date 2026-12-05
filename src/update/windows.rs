@@ -1,4 +1,4 @@
-use super::{verify_installer, Package};
+use super::{backup_before_install, verify_installer, Package};
 use anyhow::{ensure, Context, Result};
 use std::{
     ffi::OsString,
@@ -8,7 +8,13 @@ use std::{
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub fn launch_installer(package: &Package, path: &Path) -> Result<()> {
+pub fn install(package: &Package, path: &Path, library: &Path) -> Result<()> {
+    let backup = backup_before_install(package, path, library)?;
+    launch_installer(package, path)
+        .with_context(|| format!("Đã sao lưu thư viện tại {}", backup.display()))
+}
+
+fn launch_installer(package: &Package, path: &Path) -> Result<()> {
     verify_installer(package, path)?;
     let mut buffer = [0u16; 1024];
     // Win32 writes a NUL-terminated path within the provided buffer.

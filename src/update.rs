@@ -16,7 +16,7 @@ mod tests;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::launch_installer;
+pub use windows::install;
 
 pub const RELEASES_PAGE: &str = "https://github.com/Zinit-mid/TruTienDemo/releases";
 const LATEST_RELEASE: &str = "https://api.github.com/repos/Zinit-mid/TruTienDemo/releases/latest";
@@ -303,6 +303,21 @@ fn verify_installer(package: &Package, path: &Path) -> Result<()> {
         "SHA-256 của gói cài đặt đã thay đổi"
     );
     Ok(())
+}
+
+#[cfg(any(windows, test))]
+fn backup_before_install(package: &Package, path: &Path, library: &Path) -> Result<PathBuf> {
+    verify_installer(package, path)?;
+    let db =
+        rusqlite::Connection::open_with_flags(library, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .context("Không mở được thư viện hiện tại")?;
+    db.busy_timeout(Duration::from_secs(6))?;
+    let destination = library
+        .parent()
+        .context("Không xác định được thư mục thư viện")?
+        .join("sao-luu-cap-nhat");
+    std::fs::create_dir_all(&destination).context("Không tạo được thư mục sao lưu")?;
+    crate::catalog::backup(&db, &destination).context("Không sao lưu được thư viện trước cập nhật")
 }
 
 fn agent(timeout_seconds: u64, url: &Uri) -> Agent {

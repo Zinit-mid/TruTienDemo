@@ -6,7 +6,7 @@
 
 Tải bộ cài MSI Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases). Mở tệp, bấm **Browse…** để chọn thư mục tài khoản Windows của bạn có quyền ghi, rồi bấm **Install**. Khi hiện **Finish**, mở **Game Asset Studio** trong Start Menu. Bộ cài từ 0.18.45 tích hợp C runtime. Có thể gỡ app từ danh sách ứng dụng đã cài của Windows. Dữ liệu thư viện nằm trong `%LOCALAPPDATA%\GameAssetStudio` và được giữ khi nâng cấp hoặc gỡ app.
 
-Trong **Cài đặt → Kiểm tra cập nhật**, chọn **Tải bộ cài Windows…** khi có bản mới. Sau khi app kiểm tra dung lượng và SHA-256, chọn **Cài cập nhật**. App đóng cửa sổ để Windows Installer nâng cấp tại thư mục đã chọn. Mở lại app từ Start Menu sau khi cài xong. Từ phiên bản 0.18.47, nếu Windows Installer báo lỗi, nhật ký cài đặt có tên `MSI*.log` trong `%TEMP%`.
+Trong **Cài đặt → Kiểm tra cập nhật**, chọn **Tải bộ cài Windows…** khi có bản mới. Sau khi app kiểm tra dung lượng và SHA-256, chọn **Cài cập nhật**. App lưu bản dự phòng SQLite vào `sao-luu-cap-nhat` cạnh thư viện, sau đó đóng cửa sổ để Windows Installer nâng cấp tại thư mục đã chọn. Mở lại app từ Start Menu sau khi cài xong. Khi cần dùng bản dự phòng, chọn **Cài đặt → Khôi phục thư viện…**. Nếu Windows Installer báo lỗi, nhật ký cài đặt có tên `MSI*.log` trong `%TEMP%`.
 
 ZIP portable có sẵn trong cùng trang phát hành. Giải nén rồi mở **Game-Asset-Studio.exe** để chạy bản portable.
 

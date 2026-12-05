@@ -1,5 +1,6 @@
 # Tiến độ
 
+- Luồng cập nhật tự tạo bản sao SQLite trong thư mục `sao-luu-cap-nhat` trước khi mở Windows Installer.
 - Luồng 2D có chỉnh ảnh thành bản PNG riêng với vùng cắt, màu nền nối mép và đổi kích thước. Kiểm thử bộ cài mở rộng sang tình huống nâng cấp gặp lỗi giữa chừng.
 - Luồng 2D có trích xuất RAR4/RAR5, tự nạp kết quả và mở ảnh, ảnh thu nhỏ nạp theo vùng nhìn và PCX. Bộ dựng sprite GLB/glTF hỗ trợ 4/8/16/32 hướng và giữ góc chính xác trong manifest.
 - Repo bắt đầu từ nhánh main đã dọn bản demo Python, dùng cùng địa chỉ GitHub cho Game Asset Studio.

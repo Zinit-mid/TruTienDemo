@@ -1,5 +1,6 @@
 use super::{byte_label, egui, mpsc, open_export_folder, thread, PathBuf, RichText};
 use game_asset_studio::update::{self, Package, PackageKind, Release};
+use std::path::Path;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 type Reply<T> = mpsc::Receiver<Result<T, String>>;
@@ -31,13 +32,15 @@ enum Transfer {
 }
 
 #[derive(Default)]
-pub(super) struct Updater(Check);
+pub(super) struct Updater {
+    check: Check,
+    installing: Option<Reply<()>>,
+}
 
 impl Updater {
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, can_install: bool) {
-        self.poll();
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, library: Option<&Path>) {
         let busy = matches!(
-            self.0,
+            self.check,
             Check::Checking(_)
                 | Check::Available {
                     transfer: Transfer::Downloading(_),
@@ -50,11 +53,12 @@ impl Updater {
                 .add_enabled(!busy, egui::Button::new("Kiểm tra cập nhật"))
                 .clicked()
             {
-                self.0 = Check::Checking(background(ui.ctx(), || update::check(CURRENT_VERSION)));
+                self.check =
+                    Check::Checking(background(ui.ctx(), || update::check(CURRENT_VERSION)));
             }
             ui.hyperlink_to("Trang phát hành", update::RELEASES_PAGE);
         });
-        match &mut self.0 {
+        match &mut self.check {
             Check::Idle => {}
             Check::Checking(_) => {
                 ui.horizontal(|ui| {
@@ -123,15 +127,20 @@ impl Updater {
                             }
                             if package.kind() == PackageKind::Installer
                                 && ui
-                                    .add_enabled(cfg!(windows) && can_install, egui::Button::new("Cài cập nhật"))
-                                    .on_hover_text("Đóng app và mở Windows Installer.")
+                                    .add_enabled(cfg!(windows) && library.is_some(), egui::Button::new("Cài cập nhật"))
+                                    .on_hover_text("Sao lưu thư viện rồi đóng app và mở Windows Installer.")
                                     .on_disabled_hover_text("Cài cập nhật trên Windows sau khi tác vụ hiện tại kết thúc.")
                                     .clicked()
                             {
                                 #[cfg(windows)]
-                                match update::launch_installer(package, path) {
-                                    Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                                    Err(error) => *action_error = Some(format!("Không cài được cập nhật: {error:#}")),
+                                if let Some(library) = library {
+                                    let (package, path, library) =
+                                        (package.clone(), path.clone(), library.to_path_buf());
+                                    *action_error = None;
+                                    self.installing = Some(background(ui.ctx(), move || {
+                                        update::install(&package, &path, &library)
+                                    }));
+                                    ui.ctx().request_repaint();
                                 }
                             }
                         });
@@ -158,11 +167,33 @@ impl Updater {
         }
     }
 
-    fn poll(&mut self) {
-        match &mut self.0 {
+    pub(super) fn installing(&self) -> bool {
+        self.installing.is_some()
+    }
+
+    pub(super) fn poll(&mut self, ctx: &egui::Context) -> bool {
+        if let Some(result) = self.installing.as_ref().and_then(poll) {
+            self.installing = None;
+            match result {
+                Ok(()) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return true;
+                }
+                Err(error) => {
+                    if let Check::Available {
+                        transfer: Transfer::Saved { action_error, .. },
+                        ..
+                    } = &mut self.check
+                    {
+                        *action_error = Some(format!("Không cài được cập nhật: {error}"));
+                    }
+                }
+            }
+        }
+        match &mut self.check {
             Check::Checking(receiver) => {
                 if let Some(result) = poll(receiver) {
-                    self.0 = match result {
+                    self.check = match result {
                         Ok(Some(release)) => Check::Available {
                             release: Box::new(release),
                             transfer: Transfer::Idle,
@@ -188,6 +219,7 @@ impl Updater {
             }
             _ => {}
         }
+        false
     }
 }
 

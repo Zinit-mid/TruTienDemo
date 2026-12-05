@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.51
+
+- **Cài cập nhật** tự sao lưu thư viện SQLite trước khi mở Windows Installer. App báo lỗi và giữ cửa sổ mở nếu gặp lỗi sao lưu.
+
 ## 0.18.50
 
 - Thêm **Chỉnh ảnh 2D** để bỏ nền màu nối với mép, cắt viền trong suốt và đổi kích thước. Lưu PNG mới kèm tọa độ cắt và nạp ảnh kết quả vào thư viện.

@@ -139,3 +139,47 @@ fn installer_is_selected_and_revalidated_before_launch() -> Result<()> {
     assert!(verify_installer(installer, &file).is_err());
     Ok(())
 }
+
+#[test]
+fn upgrade_backs_up_live_catalog_only_after_verifying_installer() -> Result<()> {
+    let contents = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 fixture";
+    let installer = Package {
+        kind: PackageKind::Installer,
+        bytes: contents.len() as u64,
+        filename: "Game-Asset-Studio-0.19.10-Windows-x64.msi".to_owned(),
+        url: String::new(),
+        sha256: format!("{:x}", Sha256::digest(contents)),
+    };
+    let directory = tempfile::tempdir()?;
+    let msi = directory.path().join(&installer.filename);
+    let library = directory.path().join("thu-vien.sqlite3");
+    let backup_directory = directory.path().join("sao-luu-cap-nhat");
+    let db = crate::catalog::database(&library)?;
+    crate::catalog::set_state(&db, "fixture", &42_u32)?;
+
+    let mut changed = *contents;
+    changed[8] = b'!';
+    fs::write(&msi, changed)?;
+    assert!(backup_before_install(&installer, &msi, &library).is_err());
+    assert!(!backup_directory.exists());
+
+    fs::write(&msi, contents)?;
+    let missing_library = directory.path().join("missing.sqlite3");
+    assert!(backup_before_install(&installer, &msi, &missing_library).is_err());
+    assert!(!missing_library.exists());
+    fs::write(&backup_directory, b"existing file")?;
+    assert!(backup_before_install(&installer, &msi, &library).is_err());
+    assert_eq!(fs::read(&backup_directory)?, b"existing file");
+    fs::remove_file(&backup_directory)?;
+
+    let backup = backup_before_install(&installer, &msi, &library)?;
+    assert_eq!(backup.parent(), Some(backup_directory.as_path()));
+    crate::catalog::set_state(&db, "fixture", &99_u32)?;
+    let snapshot = rusqlite::Connection::open(backup)?;
+    assert_eq!(
+        crate::catalog::get_state::<u32>(&snapshot, "fixture")?,
+        Some(42)
+    );
+    assert_eq!(crate::catalog::get_state::<u32>(&db, "fixture")?, Some(99));
+    Ok(())
+}

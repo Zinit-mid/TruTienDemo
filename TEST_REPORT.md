@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.50
+# Kiểm thử v0.18.51
+
+- Linux x86_64 đã qua format, Clippy và 93 bài kiểm thử, gồm ca Godot 4.7.2 headless.
+- Kiểm thử bản sao SQLite đối chiếu dữ liệu khi thư viện gốc vẫn đang mở, thử thiếu thư viện, đường dẫn sao lưu bị chiếm và MSI bị đổi byte.
+
+## Kết quả v0.18.50
 
 - Linux x86_64 đã qua format, Clippy và 92 bài kiểm thử, gồm ca Godot 4.7.2 headless.
 - Ca giao diện chặn xóa màu cùng sắc bị bao kín trong nhân vật, giữ alpha của pixel bán trong suốt và đối chiếu từng pixel sau khi cắt 7 × 7 xuống 3 × 3 rồi đổi thành 6 × 6. PNG mới tự mở trong thư viện. Byte nguồn và vùng cắt trên manifest được đối chiếu.
