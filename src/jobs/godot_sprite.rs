@@ -103,7 +103,7 @@ pub(super) fn write(
     control: &Control,
 ) -> Result<()> {
     let first = animations.first().context("Thiếu chuyển động Godot")?;
-    atomic(&target.join(FRAMES), control, |file| {
+    atomic(&target.join(FRAMES), control, None, |file| {
         let mut file = BufWriter::new(file);
         let reference = textures.write(&mut file, control)?;
         writeln!(file, "\n[resource]")?;
@@ -138,7 +138,7 @@ pub(super) fn write(
         file.flush()?;
         Ok(())
     })?;
-    atomic(&target.join(SCENE), control, |file| {
+    atomic(&target.join(SCENE), control, None, |file| {
         let name = serde_json::to_string(first.name)?;
         writeln!(
             file,

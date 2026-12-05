@@ -1,0 +1,111 @@
+use super::*;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::fs;
+
+const FIXTURE: &[u8] = b"portable sample";
+
+fn published() -> Value {
+    let name = "Game-Asset-Studio-0.19.10-Windows-x64.zip";
+    json!({
+        "tag_name": "v0.19.10",
+        "draft": false,
+        "prerelease": false,
+        "body": "Nội dung bản phát hành",
+        "assets": [{
+            "name": "other.zip",
+            "state": "uploaded",
+            "size": 7,
+            "browser_download_url": "https://example.org/other.zip"
+        }, {
+            "name": name,
+            "state": "uploaded",
+            "size": FIXTURE.len(),
+            "browser_download_url": format!("{RELEASES_PAGE}/download/v0.19.10/{name}"),
+            "digest": format!("sha256:{:x}", Sha256::digest(FIXTURE))
+        }]
+    })
+}
+
+fn check_fixture(release: &Value, current: &str) -> Result<Option<Release>> {
+    parse_release(&serde_json::to_vec(release)?, &Version::parse(current)?)
+}
+
+#[test]
+fn selects_only_a_newer_stable_release_and_its_exact_windows_package() -> Result<()> {
+    let mut metadata = published();
+    let release = check_fixture(&metadata, "0.19.9")?.unwrap();
+    assert_eq!(release.version(), &Version::new(0, 19, 10));
+    assert_eq!(release.bytes(), FIXTURE.len() as u64);
+    assert_eq!(release.notes(), "Nội dung bản phát hành");
+    assert_eq!(release.page(), format!("{RELEASES_PAGE}/tag/v0.19.10"));
+    for current in ["0.19.10", "0.19.11", "1.0.0"] {
+        assert!(check_fixture(&metadata, current)?.is_none());
+    }
+    metadata["prerelease"] = json!(true);
+    assert!(check_fixture(&metadata, "0.19.9")?.is_none());
+    metadata["prerelease"] = json!(false);
+    metadata["draft"] = json!(true);
+    assert!(check_fixture(&metadata, "0.19.9")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn refuses_unverified_assets_and_untrusted_redirects() -> Result<()> {
+    for (field, value) in [
+        ("digest", json!(null)),
+        ("digest", json!("sha256:abcd")),
+        ("size", json!(0)),
+        ("size", json!(MAX_PACKAGE_BYTES + 1)),
+        ("state", json!("new")),
+        (
+            "browser_download_url",
+            json!("https://example.org/update.zip"),
+        ),
+        ("name", json!("Game-Asset-Studio-0.19.10-Windows-arm64.zip")),
+    ] {
+        let mut info = published();
+        info["assets"][1][field] = value;
+        assert!(check_fixture(&info, "0.19.9").is_err(), "{field}");
+    }
+    let mut info = published();
+    info["tag_name"] = json!("v0.19.10+custom");
+    assert!(check_fixture(&info, "0.19.9").is_err());
+    for url in [
+        "http://github.com/file",
+        "https://github.com.example.org/file",
+        "https://github.com@other.example/file",
+        "https://other.example@github.com/file",
+        "https://example.org/file",
+        "https://github.com:555/file",
+        "/relative/path",
+    ] {
+        assert!(download_redirect(url).is_err(), "{url}");
+    }
+    assert!(
+        download_redirect("https://release-assets.githubusercontent.com/file?sig=fixture").is_ok()
+    );
+    Ok(())
+}
+
+#[test]
+fn publishes_only_verified_bytes_and_preserves_existing_downloads() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let release = check_fixture(&published(), "0.19.9")?.unwrap();
+    let mut modified = FIXTURE.to_vec();
+    modified[0] = b'!';
+    let mut oversized = FIXTURE.to_vec();
+    oversized.push(b'!');
+    for content in [&FIXTURE[..1], modified.as_slice(), oversized.as_slice()] {
+        assert!(save_package(&release, temp.path(), content).is_err());
+        assert_eq!(fs::read_dir(temp.path())?.count(), 0);
+    }
+    let path = save_package(&release, temp.path(), FIXTURE)?;
+    assert_eq!(fs::read(&path)?, FIXTURE);
+    assert_eq!(save_package(&release, temp.path(), FIXTURE)?, path);
+    fs::write(&path, b"already downloaded")?;
+    assert!(save_package(&release, temp.path(), FIXTURE).is_err());
+    assert_eq!(fs::read(path)?, b"already downloaded");
+    assert_eq!(fs::read_dir(temp.path())?.count(), 1);
+    Ok(())
+}

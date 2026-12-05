@@ -1,10 +1,12 @@
 # Game Asset Studio
 
-Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Chạy offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, UnityFS, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
+Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Xử lý tài nguyên offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, UnityFS, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
 
 ## Chạy bản portable
 
 Tải ZIP Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/releases), giải nén rồi mở **Game-Asset-Studio.exe**. Để thử một nhánh đang phát triển, mở [Actions](https://github.com/Zinit-mid/TruTienDemo/actions), chọn lượt chạy Windows đã thành công và tải artifact **Game-Asset-Studio-Windows-x64**. Có thể đối chiếu mã trong SHA256SUMS.txt bằng Get-FileHash của PowerShell.
+
+Trong **Cài đặt**, bấm **Kiểm tra cập nhật** để xem bản ổn định mới nhất. Nếu có bản mới, bấm **Tải ZIP Windows x64…** rồi chọn thư mục lưu. App kiểm tra dung lượng và SHA-256 trước khi lưu gói. Giải nén gói tải về và mở **Game-Asset-Studio.exe** để dùng bản mới.
 
 ## Dùng ứng dụng
 

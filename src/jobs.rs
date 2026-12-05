@@ -454,7 +454,7 @@ fn render_model_sprites(
 }
 
 fn write_sprite_sheet(path: &Path, image: RgbaImage, control: &Control) -> Result<(String, u64)> {
-    atomic(path, control, |file| {
+    atomic(path, control, None, |file| {
         Format::Png.encode(image, &mut *file)?;
         ensure!(
             file.metadata()?.len() <= media::READ_LIMIT,
@@ -605,9 +605,10 @@ fn digest(reader: &mut File, check: &Control) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn atomic(
+pub(crate) fn atomic(
     path: &Path,
     check: &Control,
+    expected_sha256: Option<&str>,
     write: impl FnOnce(&mut File) -> Result<()>,
 ) -> Result<(String, u64)> {
     let dir = path
@@ -621,6 +622,10 @@ fn atomic(
     stage.as_file().sync_all()?;
     let bytes = stage.as_file().metadata()?.len();
     let sha256 = digest(&mut stage.reopen()?, check)?;
+    ensure!(
+        expected_sha256.is_none_or(|expected| expected.eq_ignore_ascii_case(&sha256)),
+        "Mã SHA-256 của tệp không khớp"
+    );
     match stage.persist_noclobber(path) {
         Ok(_) => (),
         Err(problem) if problem.error.kind() == io::ErrorKind::AlreadyExists => {
@@ -769,7 +774,7 @@ fn export(
                 safe_name(&asset.name)
             };
             let name = format!("{}-{base}", &asset.id[..asset.id.len().min(20)]);
-            let (sha256, bytes) = atomic(&directory.join(&name), run.control, |staged| {
+            let (sha256, bytes) = atomic(&directory.join(&name), run.control, None, |staged| {
                 match data {
                     ExportData::Mesh(glb) => {
                         notes = crate::model::unity_notes(&glb);
@@ -1107,7 +1112,7 @@ fn write_sprite_frame(
     let filename = format!("frame-{index:05}.png");
     let pixels = media::frame_image(image, frame);
     let mut entry = sprite_frame_metadata(&format!("Animations/{filename}"), frame, &pixels);
-    let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
+    let (sha256, bytes) = atomic(&directory.join(&filename), run.control, None, |file| {
         Format::Png.encode(pixels, file)
     })?;
     run.progress.done += 1;
@@ -1140,7 +1145,7 @@ fn bounding_box(image: &RgbaImage) -> Option<[u32; 4]> {
 }
 
 fn write_json(path: &Path, value: &Value, control: &Control) -> Result<()> {
-    atomic(path, control, |file| {
+    atomic(path, control, None, |file| {
         serde_json::to_writer_pretty(&mut *file, value)?;
         file.write_all(b"\n")?;
         Ok(())

@@ -5,3 +5,4 @@ pub mod media;
 mod messiah_zstd;
 pub mod model;
 pub mod source;
+pub mod update;

@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.40
+# Kiểm thử v0.18.41
+
+- Linux x86_64 đã qua format, Clippy và 79 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca cập nhật kiểm tra thứ tự phiên bản, bỏ bản thử nghiệm, chọn đúng gói Windows x64 và từ chối chuyển hướng ngoài GitHub, tải thiếu, dung lượng sai và SHA-256 sai. Ca lưu gói cũng kiểm tra tệp hiện có giữ nguyên nếu nội dung khác.
+- Luồng cập nhật đã thử với GitHub thật. Bản 0.18.39 nhận được bản 0.18.40, bản 0.18.40 báo đã mới nhất và gói tải về khớp SHA-256 của phát hành.
+
+## Kết quả v0.18.40
 
 - Linux x86_64 đã qua format, Clippy và 76 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca Steam kiểm tra thư viện chính, thư viện phụ, VDF kiểu cũ, tên tiếng Việt và bỏ qua game tải dở, thư mục đã dời hoặc đường dẫn lỗi. Ca Epic kiểm tra manifest JSON có BOM, bỏ bản tải dở và DLC, gộp mục trùng thư mục.

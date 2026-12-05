@@ -27,6 +27,7 @@ mod audio;
 mod game_picker;
 mod library_restore;
 mod task_queue;
+mod updater;
 
 #[cfg(test)]
 mod tests;
@@ -146,6 +147,7 @@ pub struct Studio {
     db_path: PathBuf,
     restore_task: Option<library_restore::RestoreTask>,
     game_picker: game_picker::GamePicker,
+    updater: updater::Updater,
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
@@ -229,6 +231,7 @@ impl Studio {
             db_path,
             restore_task: None,
             game_picker: game_picker::GamePicker::default(),
+            updater: updater::Updater::default(),
             _instance: instance,
             startup_error,
             assets: state.assets,
@@ -1847,11 +1850,7 @@ impl Studio {
                     self.pick_restore_file(ctx);
                 }
                 ui.separator();
-                ui.label(format!("Phiên bản {}", env!("CARGO_PKG_VERSION")));
-                ui.hyperlink_to(
-                    "Mở trang phát hành",
-                    "https://github.com/Zinit-mid/TruTienDemo/releases",
-                );
+                self.updater.show(ui);
             }
             View::Formats => {
                 egui::ScrollArea::vertical().show(ui, |ui| {

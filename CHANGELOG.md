@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.41
+
+- Thêm **Kiểm tra cập nhật** trong **Cài đặt** để xem bản ổn định mới nhất và tải ZIP Windows x64 từ GitHub.
+- Kiểm tra dung lượng và SHA-256 trước khi lưu, sau đó có thể mở thư mục chứa gói tải về.
+
 ## 0.18.40
 
 - Thêm **Game đã cài** để tìm thư mục game từ thư viện Steam và Epic Games trên Windows, kể cả thư viện Steam trên ổ khác.

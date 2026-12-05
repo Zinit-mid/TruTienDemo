@@ -1,0 +1,181 @@
+use super::{byte_label, egui, mpsc, open_export_folder, thread, PathBuf, RichText};
+use game_asset_studio::update::{self, Release};
+
+const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+type Reply<T> = mpsc::Receiver<Result<T, String>>;
+
+#[derive(Default)]
+enum Check {
+    #[default]
+    Idle,
+    Checking(Reply<Option<Release>>),
+    Current,
+    Available {
+        release: Release,
+        transfer: Transfer,
+    },
+    Failed(String),
+}
+
+#[derive(Default)]
+enum Transfer {
+    #[default]
+    Idle,
+    Downloading(Reply<PathBuf>),
+    Saved(PathBuf),
+    Failed(String),
+}
+
+#[derive(Default)]
+pub(super) struct Updater(Check);
+
+impl Updater {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        self.poll();
+        let busy = matches!(
+            self.0,
+            Check::Checking(_)
+                | Check::Available {
+                    transfer: Transfer::Downloading(_),
+                    ..
+                }
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("Phiên bản {CURRENT_VERSION}"));
+            if ui
+                .add_enabled(!busy, egui::Button::new("Kiểm tra cập nhật"))
+                .clicked()
+            {
+                self.0 = Check::Checking(background(ui.ctx(), || update::check(CURRENT_VERSION)));
+            }
+            ui.hyperlink_to("Trang phát hành", update::RELEASES_PAGE);
+        });
+        match &mut self.0 {
+            Check::Idle => {}
+            Check::Checking(_) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Đang kiểm tra bản phát hành…");
+                });
+            }
+            Check::Current => {
+                ui.label("Bạn đang dùng phiên bản mới nhất.");
+            }
+            Check::Failed(error) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Không kiểm tra được cập nhật: {error}"),
+                );
+            }
+            Check::Available { release, transfer } => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("Có bản v{}", release.version())).strong());
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Tải ZIP Windows x64…"))
+                        .clicked()
+                    {
+                        if let Some(directory) = rfd::FileDialog::new()
+                            .set_title("Chọn thư mục lưu gói cập nhật")
+                            .pick_folder()
+                        {
+                            let release = release.clone();
+                            *transfer = Transfer::Downloading(background(ui.ctx(), move || {
+                                update::download(&release, &directory)
+                            }));
+                        }
+                    }
+                    ui.label(byte_label(release.bytes()));
+                    ui.hyperlink_to("Chi tiết bản mới", release.page());
+                });
+                match transfer {
+                    Transfer::Idle => {}
+                    Transfer::Downloading(_) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Đang tải và kiểm tra SHA-256…");
+                        });
+                    }
+                    Transfer::Saved(path) => {
+                        ui.label(format!(
+                            "Đã tải và kiểm tra SHA-256. Tệp lưu tại {}",
+                            path.display()
+                        ));
+                        if ui.small_button("Mở thư mục tải").clicked() {
+                            if let Some(directory) = path.parent() {
+                                if let Err(error) = open_export_folder(directory) {
+                                    ui.colored_label(
+                                        ui.visuals().error_fg_color,
+                                        format!("Không mở được thư mục: {error:#}"),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Transfer::Failed(error) => {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            format!("Không lưu được gói cập nhật: {error}"),
+                        );
+                    }
+                }
+                if !release.notes().trim().is_empty() {
+                    egui::CollapsingHeader::new("Thay đổi trong bản mới").show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("update-notes")
+                            .max_height(125.0)
+                            .show(ui, |ui| ui.label(release.notes()));
+                    });
+                }
+            }
+        }
+    }
+
+    fn poll(&mut self) {
+        match &mut self.0 {
+            Check::Checking(receiver) => {
+                if let Some(result) = poll(receiver) {
+                    self.0 = match result {
+                        Ok(Some(release)) => Check::Available {
+                            release,
+                            transfer: Transfer::Idle,
+                        },
+                        Ok(None) => Check::Current,
+                        Err(error) => Check::Failed(error),
+                    };
+                }
+            }
+            Check::Available { transfer, .. } => {
+                if let Transfer::Downloading(receiver) = transfer {
+                    if let Some(result) = poll(receiver) {
+                        *transfer = match result {
+                            Ok(path) => Transfer::Saved(path),
+                            Err(error) => Transfer::Failed(error),
+                        };
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn background<T: Send + 'static>(
+    ctx: &egui::Context,
+    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> Reply<T> {
+    let ctx = ctx.clone();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(work().map_err(|error| format!("{error:#}")));
+        ctx.request_repaint();
+    });
+    receiver
+}
+
+fn poll<T>(receiver: &Reply<T>) -> Option<Result<T, String>> {
+    match receiver.try_recv() {
+        Ok(result) => Some(result),
+        Err(mpsc::TryRecvError::Disconnected) => Some(Err("Luồng cập nhật đã dừng".to_owned())),
+        Err(mpsc::TryRecvError::Empty) => None,
+    }
+}
