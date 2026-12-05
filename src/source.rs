@@ -883,13 +883,24 @@ fn scan_path(
             }
         };
         if let Some(folders) = game {
-            let readable_pack = matches!(
-                asset.format.as_str(),
-                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP" | "RAR" | "MPK" | "MPKINFO"
-            );
-            if asset.group == Group::Unknown || (folders.packs_only(item.path()) && !readable_pack)
+            // Keep recognized containers even outside Unity's data directory.
+            // Unknown files with common container extensions are candidates only.
+            let candidate = asset.group == Group::Unknown
+                && matches!(
+                    asset.format.as_str(),
+                    "PAK" | "UCAS" | "UTOC" | "BND" | "BHD" | "BDT" | "CPK" | "ARC" | "WAD"
+                );
+            if !candidate
+                && (asset.group == Group::Unknown
+                    || (folders.packs_only(item.path()) && asset.group != Group::Archive))
             {
                 continue;
+            }
+            if candidate {
+                emit(ScanItem::Info(format!(
+                    "Gói dữ liệu tiềm năng (chưa xác minh định dạng): {}",
+                    item.path().display()
+                )))?;
             }
             let folder = folders.unity_install(item.path()).or_else(|| {
                 if matches!(asset.format.as_str(), "PCK" | "MPK" | "MPKINFO") {
@@ -1234,4 +1245,40 @@ pub fn copy_and_hash(
         Ok(())
     })?;
     Ok(format!("{:x}", digest.finalize()))
+}
+
+#[cfg(test)]
+mod game_scan_tests {
+    use super::*;
+
+    #[test]
+    fn smart_scan_retains_unverified_container_candidates() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        fs::create_dir_all(root.join("Sample_Data/StreamingAssets"))?;
+        fs::create_dir_all(root.join("Other"))?;
+        fs::write(root.join("Other/sample.pak"), b"opaque fixture")?;
+        fs::write(root.join("Other/sample.7z"), b"7z\xbc\xaf\x27\x1c")?;
+        fs::write(root.join("Other/readme.txt"), b"unrelated")?;
+        let mut assets = Vec::new();
+        scan_game(
+            &[root.to_owned()],
+            |item| {
+                if let ScanItem::Asset(asset) = item {
+                    assets.push(asset);
+                }
+                Ok(())
+            },
+            || Ok(()),
+        )?;
+        assert_eq!(assets.len(), 2);
+        let candidate = assets
+            .iter()
+            .find(|asset| asset.name == "sample.pak")
+            .unwrap();
+        assert_eq!(candidate.group, Group::Unknown);
+        assert_eq!(bytes(candidate, 1024)?, b"opaque fixture");
+        assert!(assets.iter().any(|asset| asset.format == "7Z"));
+        Ok(())
+    }
 }
