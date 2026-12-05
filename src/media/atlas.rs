@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 
+mod polygon;
+
 const JSON_LIMIT: u64 = 8 * 1024 * 1024;
 const GODOT_JSON_LIMIT: u64 = 64 * 1024 * 1024;
 
@@ -52,7 +54,8 @@ struct Tile {
     trimmed: bool,
     sprite_source_size: Option<Rect>,
     source_size: Option<Size>,
-    vertices: Option<serde_json::Value>,
+    #[serde(flatten)]
+    polygon: polygon::Fields,
 }
 
 #[derive(Deserialize)]
@@ -96,6 +99,8 @@ pub(crate) struct FrameRecord {
     page: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_index: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    polygon: bool,
 }
 
 pub(crate) struct Normalized {
@@ -105,8 +110,7 @@ pub(crate) struct Normalized {
 }
 
 impl Tile {
-    fn rectangles(self, page: Size) -> Result<(Rect, Rect, Size)> {
-        ensure!(self.vertices.is_none(), "Chưa hỗ trợ khung atlas đa giác");
+    fn rectangles(&self, page: Size) -> Result<(Rect, Rect, Size)> {
         ensure!(
             !self.trimmed || (self.sprite_source_size.is_some() && self.source_size.is_some()),
             "Khung đã cắt viền cần spriteSourceSize và sourceSize"
@@ -172,6 +176,7 @@ struct TextureFrame {
     rotated: bool,
     original: Size,
     trimmed: Rect,
+    polygon: Option<polygon::Mesh>,
 }
 
 struct TexturePage {
@@ -233,6 +238,10 @@ fn normalize_texturepacker(
             let (packed, trimmed, original) = tile
                 .rectangles(bounds)
                 .with_context(|| format!("Khung {name}"))?;
+            let polygon = tile
+                .polygon
+                .into_mesh(original)
+                .with_context(|| format!("Khung {name}"))?;
             cell.w = cell.w.max(original.w);
             cell.h = cell.h.max(original.h);
             frames.push(TextureFrame {
@@ -241,6 +250,7 @@ fn normalize_texturepacker(
                 rotated,
                 original,
                 trimmed,
+                polygon,
             });
         }
         pages.push(TexturePage {
@@ -277,6 +287,7 @@ fn normalize_texturepacker(
     let mut records = Vec::with_capacity(count as usize);
     let multi_page = pages.len() > 1;
     let mut total_area = 0;
+    let mut polygon_budget = MAX_IMAGE_AREA * 8;
     for page in pages {
         check()?;
         let input = read_png(metadata, &page.name, None)?;
@@ -302,6 +313,7 @@ fn normalize_texturepacker(
                 rotated,
                 original,
                 trimmed,
+                polygon,
             } = frame;
             ensure!(
                 packed.fits(size),
@@ -314,17 +326,28 @@ fn normalize_texturepacker(
                 y: index / grid.columns * cell.h,
                 size: cell,
             };
-            let pixels =
-                imageops::crop_imm(&input, packed.x, packed.y, packed.size.w, packed.size.h)
-                    .to_image();
-            let pixels = if rotated {
-                imageops::rotate270(&pixels)
+            let x = output.x + (cell.w - original.w) / 2;
+            let y = output.y + cell.h - original.h;
+            if let Some(polygon) = &polygon {
+                polygon
+                    .paint(&input, &mut image, [x, y], &mut polygon_budget, &check)
+                    .with_context(|| format!("Khung {name}"))?;
             } else {
-                pixels
-            };
-            let x = output.x + (cell.w - original.w) / 2 + trimmed.x;
-            let y = output.y + cell.h - original.h + trimmed.y;
-            imageops::replace(&mut image, &pixels, i64::from(x), i64::from(y));
+                let pixels =
+                    imageops::crop_imm(&input, packed.x, packed.y, packed.size.w, packed.size.h)
+                        .to_image();
+                let pixels = if rotated {
+                    imageops::rotate270(&pixels)
+                } else {
+                    pixels
+                };
+                imageops::replace(
+                    &mut image,
+                    &pixels,
+                    i64::from(x + trimmed.x),
+                    i64::from(y + trimmed.y),
+                );
+            }
             progress(index + 1, count, &name);
             records.push(FrameRecord {
                 index,
@@ -336,6 +359,7 @@ fn normalize_texturepacker(
                 output,
                 page: multi_page.then(|| page.name.clone()),
                 source_index: None,
+                polygon: polygon.is_some(),
             });
         }
     }
@@ -610,6 +634,7 @@ fn normalize_godot(
                 output,
                 page: Some(page.path.clone()),
                 source_index: Some(entry.source_index),
+                polygon: false,
             });
         }
     }

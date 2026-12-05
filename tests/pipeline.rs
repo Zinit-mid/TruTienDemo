@@ -720,6 +720,88 @@ fn texturepacker_atlas_restores_rotated_trimmed_and_untrimmed_frames() -> Result
 }
 
 #[test]
+fn texturepacker_polygon_import_masks_neighbor_pixels_and_preserves_rotation() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let metadata = temp.path().join("polygon.json");
+    let poison = Rgba([255, 0, 255, 255]);
+    let red = Rgba([255, 0, 0, 127]);
+    let green = Rgba([0, 255, 0, 63]);
+    let blue = Rgba([0, 0, 255, 255]);
+    let mut texture = RgbaImage::from_pixel(2, 3, poison);
+    texture.put_pixel(1, 0, red);
+    texture.put_pixel(0, 0, green);
+    texture.put_pixel(1, 1, blue);
+    texture.save(temp.path().join("polygon.png"))?;
+    let mut polygon = json!({
+        "filename":"triangle","frame":{"x":0,"y":0,"w":2,"h":3},
+        "rotated":true,"trimmed":true,
+        "spriteSourceSize":{"x":1,"y":1,"w":3,"h":2},"sourceSize":{"w":5,"h":4},
+        "vertices":[[1,1],[4,1],[1,3]],"verticesUV":[[2,0],[2,3],[0,0]],
+        "triangles":[[2,1,0]]
+    });
+    let db = catalog::database(&temp.path().join("polygon.sqlite3"))?;
+    for hash in [false, true] {
+        let frames = if hash {
+            json!({"triangle":polygon})
+        } else {
+            json!([polygon])
+        };
+        fs::write(
+            &metadata,
+            serde_json::to_vec(&json!({"frames":frames,"meta":{"image":"polygon.png"}}))?,
+        )?;
+        let target = jobs::output_dir(temp.path())?;
+        jobs::execute(
+            &db,
+            &Job::ImportAtlas {
+                metadata: metadata.clone(),
+                target: target.clone(),
+            },
+            &Control::default(),
+            |_| {},
+        )?;
+        let restored = image::open(target.join("Sprite-Atlas.png"))?.into_rgba8();
+        let mut expected = RgbaImage::new(5, 4);
+        expected.put_pixel(1, 1, red);
+        expected.put_pixel(1, 2, green);
+        expected.put_pixel(2, 1, blue);
+        assert_eq!(restored, expected);
+        let records = read_json(&target.join("atlas-frames.json"))?;
+        assert_eq!(records["frames"][0]["polygon"], true);
+    }
+    for (key, invalid, message) in [
+        ("triangles", json!([[0, 1, 3]]), "chỉ số tam giác"),
+        (
+            "verticesUV",
+            json!([[2, 0], [3, 3], [0, 0]]),
+            "nằm ngoài trang",
+        ),
+        ("triangles", json!([[0, 0, 2]]), "Tam giác suy biến"),
+    ] {
+        let original = std::mem::replace(&mut polygon[key], invalid);
+        fs::write(
+            &metadata,
+            serde_json::to_vec(&json!({"frames":[polygon],"meta":{"image":"polygon.png"}}))?,
+        )?;
+        let target = jobs::output_dir(temp.path())?;
+        let error = jobs::execute(
+            &db,
+            &Job::ImportAtlas {
+                metadata: metadata.clone(),
+                target: target.clone(),
+            },
+            &Control::default(),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains(message), "{error:#}");
+        assert!(!target.join("Sprite-Atlas.png").exists());
+        polygon[key] = original;
+    }
+    Ok(())
+}
+
+#[test]
 fn texturepacker_linked_pages_load_once_and_keep_rotation_and_alpha() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("a.json");

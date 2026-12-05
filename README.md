@@ -40,7 +40,9 @@ Chọn **Phát xuôi**, **Phát ngược** hoặc **Phát qua lại** cho từng
 
 Bấm **+ Atlas**, chọn `Mau-Atlas.json` trong gói Windows và chọn thư mục đầu ra. Để thử atlas riêng, đặt JSON TexturePacker dạng **Hash** hoặc **Array** cạnh PNG có tên trong `meta.image`. App phục hồi viền trong suốt đã cắt và dựng thẳng các khung đã xoay 90° theo chiều kim đồng hồ.
 
-Với atlas TexturePacker nhiều trang, giữ các JSON liên kết qua `meta.related_multi_packs` và các PNG trong cùng thư mục, rồi chọn JSON của trang muốn đọc đầu tiên. App đọc các khung chữ nhật theo thứ tự trang liên kết. JSON dạng Array giữ thứ tự trong tệp và JSON dạng Hash xếp theo tên khung.
+Với atlas TexturePacker nhiều trang, giữ các JSON liên kết qua `meta.related_multi_packs` và các PNG trong cùng thư mục, rồi chọn JSON của trang muốn đọc đầu tiên. JSON dạng Array giữ thứ tự trong tệp và JSON dạng Hash xếp theo tên khung.
+
+Khung đa giác dùng `vertices`, `verticesUV` và `triangles` để phục hồi sprite theo đường viền. Phần bên ngoài đa giác được giữ trong suốt. `Mau-Atlas.json` có một khung chữ nhật và một khung đa giác đã xoay để thử.
 
 Để nhập lại bộ atlas Godot đã xuất từ Game Asset Studio, chọn `manifest.json` của bộ một hoặc nhiều trang. Giữ các PNG cùng thư mục với manifest. App khôi phục tên clip, thứ tự phát, FPS và chế độ lặp.
 

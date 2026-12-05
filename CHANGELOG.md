@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.36
+
+- Nhập khung đa giác từ atlas TexturePacker JSON Hash và Array. App phục hồi cả khung cắt viền, khung xoay và alpha, đồng thời giữ trong suốt vùng ngoài đa giác.
+- Gói Windows có atlas mẫu kết hợp một khung chữ nhật và một khung đa giác đã xoay.
+
 ## 0.18.35
 
 - Nhập lại bộ atlas Godot đã xuất bằng cách chọn `manifest.json` trong **+ Atlas**. App dựng lại sheet và giữ tên clip, thứ tự phát, FPS và chế độ lặp.

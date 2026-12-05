@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.35
+# Kiểm thử v0.18.36
+
+- Linux x86_64 đã qua format, Clippy và 66 bài kiểm thử. Ca atlas đa giác nhập cùng bộ khung cắt viền, xoay và có alpha qua JSON Hash và Array. Kiểm tra từng pixel đầu ra, vùng ngoài đa giác và các lỗi chỉ số tam giác, tam giác suy biến, tọa độ UV ngoài ảnh.
+- Các ca giao diện vẫn xuất được bộ sprite sang Godot. Godot 4.7.2 headless đã nạp cảnh xuất và kiểm tra số khung, kích thước, gốc sprite, FPS cùng chế độ lặp.
+
+## Kết quả v0.18.35
 
 - Linux x86_64 đã qua format, Clippy và 65 bài kiểm thử. Ca nhập atlas kiểm tra pixel RGBA của các trang, thứ tự phát ngược và qua lại, FPS, chế độ lặp, từ chối PNG sai SHA-256 và đường dẫn trang ngoài thư mục.
 - Ca TexturePacker dùng hai trang JSON với liên kết vòng và khung xoay có alpha. Ca giao diện nhập lại bộ Godot ba trang và xuất lại cả tám clip. Godot 4.7.2 headless đã mở cảnh xuất lại và đối chiếu kích thước, vị trí gốc, FPS, số khung và chế độ lặp.
