@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.34
+# Kiểm thử v0.18.35
+
+- Linux x86_64 đã qua format, Clippy và 65 bài kiểm thử. Ca nhập atlas kiểm tra pixel RGBA của các trang, thứ tự phát ngược và qua lại, FPS, chế độ lặp, từ chối PNG sai SHA-256 và đường dẫn trang ngoài thư mục.
+- Ca TexturePacker dùng hai trang JSON với liên kết vòng và khung xoay có alpha. Ca giao diện nhập lại bộ Godot ba trang và xuất lại cả tám clip. Godot 4.7.2 headless đã mở cảnh xuất lại và đối chiếu kích thước, vị trí gốc, FPS, số khung và chế độ lặp.
+
+## Kết quả v0.18.34
 
 - Linux x86_64 đã qua format, Clippy và 64 bài kiểm thử. Kiểm tra hai trang 512 px, màu và alpha của từng vùng, hoạt ảnh dùng khung từ nhiều trang, kết quả xuất lặp, từ chối khung quá lớn và xuất atlas một trang.
 - Ca giao diện egui chọn giới hạn 512 px và xuất 36 khung 128 px thành ba trang. Godot 4.7.2 headless đã mở một cảnh và đối chiếu những khung thuộc hai trang của cùng một clip.

@@ -899,12 +899,12 @@ impl Studio {
                 }
                 if ui
                     .add_enabled(ready, egui::Button::new("+ Atlas"))
-                    .on_hover_text("Nhập PNG kèm TexturePacker JSON ở cùng thư mục")
+                    .on_hover_text("Nhập TexturePacker JSON hoặc manifest atlas Game Asset Studio")
                     .clicked()
                 {
                     if let Some((metadata, destination)) = rfd::FileDialog::new()
                         .set_title("Chọn JSON của atlas sprite")
-                        .add_filter("TexturePacker JSON", &["json"])
+                        .add_filter("JSON atlas", &["json"])
                         .pick_file()
                         .and_then(|metadata| {
                             rfd::FileDialog::new()

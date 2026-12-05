@@ -398,6 +398,30 @@ fn godot_atlas_packs_only_used_frames_and_preserves_pixels_and_order() -> Result
     assert_eq!(resource.matches("[sub_resource").count(), 5);
     assert_eq!(resource.matches("filter_clip = true").count(), 5);
     assert_eq!(resource.matches("SubResource(\"5\")").count(), 3);
+    let restored = jobs::output_dir(temp.path())?;
+    let job = Job::ImportAtlas {
+        metadata: target.join("manifest.json"),
+        target: restored.clone(),
+    };
+    let summary = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 5);
+    let restored_sheet = image::open(restored.join("Sprite-Atlas.png"))?;
+    let restored_setup = catalog::load_sprite_setup(
+        &db,
+        &summary.imported_asset.unwrap(),
+        [restored_sheet.width(), restored_sheet.height()],
+    )?
+    .unwrap();
+    assert_eq!(
+        restored_setup.animations[0].clip.order,
+        SpriteOrder::Reverse
+    );
+    assert_eq!(
+        restored_setup.animations[1].clip.order,
+        SpriteOrder::PingPong
+    );
+    assert!(restored_setup.animations[1].clip.play_once);
+    assert_eq!(restored_setup.animations[1].fps, 12);
     Ok(())
 }
 
@@ -478,6 +502,49 @@ fn godot_atlas_export_keeps_frames_and_order_across_pages() -> Result<()> {
     }
     let tres = fs::read_to_string(target.join("SpriteFrames.tres"))?;
     assert!(tres.contains("id=\"6\"]\natlas = ExtResource(\"atlas_2\")"));
+    let restored = jobs::output_dir(temp.path())?;
+    let import = Job::ImportAtlas {
+        metadata: target.join("manifest.json"),
+        target: restored.clone(),
+    };
+    let summary = jobs::execute(&db, &import, &Control::default(), |_| {})?;
+    let output = image::open(restored.join("Sprite-Atlas.png"))?.into_rgba8();
+    let setup = catalog::load_sprite_setup(
+        &db,
+        &summary.imported_asset.unwrap(),
+        [output.width(), output.height()],
+    )?
+    .unwrap();
+    let restored_cells = setup.grid.frames(output.width(), output.height())?;
+    let restored_clip = &setup.animations[0];
+    assert_eq!(restored_clip.clip.name, "lùi");
+    assert_eq!(restored_clip.fps, 8);
+    assert_eq!(
+        restored_clip
+            .clip
+            .sequence(restored_cells.len() as u32)?
+            .indices()
+            .collect::<Vec<_>>(),
+        [4, 3, 2, 1, 0]
+    );
+    for (slot, frame) in frames[1..=5].iter().enumerate() {
+        assert_eq!(
+            game_asset_studio::media::frame_image(&output, restored_cells[slot]),
+            game_asset_studio::media::frame_image(&image, *frame)
+        );
+    }
+    let invalid = jobs::output_dir(temp.path())?;
+    fs::copy(
+        target.join("SpriteAtlas-001.png"),
+        target.join("SpriteAtlas-002.png"),
+    )?;
+    let import = Job::ImportAtlas {
+        metadata: target.join("manifest.json"),
+        target: invalid.clone(),
+    };
+    let error = jobs::execute(&db, &import, &Control::default(), |_| {}).unwrap_err();
+    assert!(error.to_string().contains("SHA-256"));
+    assert!(!invalid.join("Sprite-Atlas.png").exists());
     let too_small = jobs::output_dir(temp.path())?;
     let job = Job::GodotSpriteBatch {
         target: too_small.clone(),
@@ -649,6 +716,54 @@ fn texturepacker_atlas_restores_rotated_trimmed_and_untrimmed_frames() -> Result
         assert!(!target.join("Sprite-Atlas.png").exists());
     }
     assert_eq!(catalog::assets(&db)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn texturepacker_linked_pages_load_once_and_keep_rotation_and_alpha() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("a.json");
+    let frame = json!({"frame":{"x":0,"y":0,"w":1,"h":2},"rotated":true,
+        "spriteSourceSize":{"x":0,"y":0,"w":2,"h":1},"sourceSize":{"w":2,"h":1}});
+    let first =
+        json!({"frames":{"a":frame},"meta":{"image":"a.png","related_multi_packs":["b.json"]}});
+    let next =
+        json!({"frames":{"b":frame},"meta":{"image":"b.png","related_multi_packs":["a.json"]}});
+    fs::write(&root, serde_json::to_vec(&first)?)?;
+    fs::write(temp.path().join("b.json"), serde_json::to_vec(&next)?)?;
+    RgbaImage::from_fn(1, 2, |_, y| Rgba([10, y as u8, 0, 127])).save(temp.path().join("a.png"))?;
+    RgbaImage::from_fn(1, 2, |_, y| Rgba([90, y as u8, 0, 63])).save(temp.path().join("b.png"))?;
+    let db = catalog::database(&temp.path().join("multi.sqlite3"))?;
+    let target = jobs::output_dir(temp.path())?;
+    let job = Job::ImportAtlas {
+        metadata: root.clone(),
+        target: target.clone(),
+    };
+    let summary = jobs::execute(&db, &job, &Control::default(), |_| {})?;
+    assert_eq!(summary.progress.done, 2);
+    let image = image::open(target.join("Sprite-Atlas.png"))?.into_rgba8();
+    let size = [image.width(), image.height()];
+    let setup = catalog::load_sprite_setup(&db, &summary.imported_asset.unwrap(), size)?.unwrap();
+    let cells = setup.grid.frames(size[0], size[1])?;
+    for (index, rgba) in [[10, 0, 0, 127], [90, 0, 0, 63]].into_iter().enumerate() {
+        let pixels = game_asset_studio::media::frame_image(&image, cells[index]);
+        assert_eq!(pixels.get_pixel(0, 0).0, rgba);
+        assert_eq!(pixels.get_pixel(1, 0).0[1], 1);
+    }
+    let records = read_json(&target.join("atlas-frames.json"))?;
+    assert_eq!(records["frames"][0]["page"], "a.png");
+    assert_eq!(records["frames"][1]["page"], "b.png");
+
+    let mut unsafe_file = first;
+    unsafe_file["meta"]["related_multi_packs"] = json!(["../b.json"]);
+    fs::write(&root, serde_json::to_vec(&unsafe_file)?)?;
+    let target = jobs::output_dir(temp.path())?;
+    let job = Job::ImportAtlas {
+        metadata: root,
+        target: target.clone(),
+    };
+    assert!(jobs::execute(&db, &job, &Control::default(), |_| {}).is_err());
+    assert!(!target.join("Sprite-Atlas.png").exists());
     Ok(())
 }
 

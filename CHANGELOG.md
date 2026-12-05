@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.35
+
+- Nhập lại bộ atlas Godot đã xuất bằng cách chọn `manifest.json` trong **+ Atlas**. App dựng lại sheet và giữ tên clip, thứ tự phát, FPS và chế độ lặp.
+- Nhập atlas TexturePacker JSON Hash hoặc Array có nhiều trang liên kết. App giữ thông tin cắt viền, xoay và vị trí khung trên từng trang.
+
 ## 0.18.34
 
 - Chọn cạnh tối đa cho mỗi trang atlas Godot, từ 512 đến 8.192 px. App tự chia PNG khi cần và giữ toàn bộ clip trong cùng một cảnh.

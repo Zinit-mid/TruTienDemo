@@ -179,6 +179,23 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     assert!(target.join("SpriteAtlas-002.png").is_file());
     assert!(target.join("SpriteAtlas-003.png").is_file());
     assert!(!target.join("Animations").exists());
+    studio.import_atlas(&ctx, target.join("manifest.json"), temp.path().to_owned());
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none()
+            && studio
+                .focused
+                .is_some_and(|index| studio.assets[index].name == "Sprite-Atlas.png")
+            && matches!(studio.photo, Preview::Picture(_))
+    })?;
+    assert_eq!(studio.sprite.animations.len(), 8);
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
+    assert!(studio.job.is_some());
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let target = studio
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.output.as_ref())
+        .context("Chưa xuất lại sprite đã nhập")?;
     validate_in_godot(
         temp.path(),
         target,
