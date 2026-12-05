@@ -1,4 +1,11 @@
-# Kiểm thử v0.18.42
+# Kiểm thử v0.18.43
+
+- Linux x86_64 đã chạy 83 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Mẫu Opus stereo 48 kHz tạo bằng FFmpeg giải mã đúng 48.144 khung và có tín hiệu. Ca kiểm thử mono/stereo kiểm tra số mẫu bị bỏ đầu luồng và điểm kết thúc.
+- Godot 4.7.2 tạo tài nguyên AudioStreamWAV và AudioStreamMP3 nhị phân. WAV xuất ra khớp từng byte PCM nguồn, MP3 giữ đúng tần số lấy mẫu và số kênh.
+- Ca Unity tự tạo AudioClip và tệp luồng FSB5 PCM16 kiểm tra offset, thứ tự mẫu stereo, giữ nguyên nguồn và từ chối codec FSB chưa hỗ trợ.
+
+## Kết quả v0.18.42
 
 - Linux x86_64 đã qua format, Clippy và 80 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca cập nhật chọn đúng MSI hoặc ZIP theo thông tin phát hành và kiểm tra lại SHA-256 của MSI trước khi mở Windows Installer. Ca làm sai nội dung sau khi tải bị từ chối.

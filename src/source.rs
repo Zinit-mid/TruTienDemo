@@ -114,6 +114,16 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
     if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE") {
         return (Group::Audio, "WAV", None);
     }
+    if crate::media::is_ogg_opus(head) {
+        return (Group::Audio, "OGG OPUS", None);
+    }
+    if let Some(format) = crate::media::godot_audio_format(head) {
+        return (
+            Group::Audio,
+            format,
+            Some("Âm thanh nhúng trong tài nguyên Godot 4."),
+        );
+    }
     for (sig, format) in [
         (b"OggS" as &[u8], "OGG"),
         (b"fLaC", "FLAC"),

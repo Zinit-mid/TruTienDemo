@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.18.43
+
+- Nghe thử và xuất WAV từ OGG Opus mono/stereo, giữ đúng phần mẫu đầu và cuối.
+- Đọc tài nguyên âm thanh Godot 4 chưa nén của lớp AudioStreamWAV PCM 8/16-bit và AudioStreamMP3.
+- Thêm đọc Unity AudioClip có .resS/.resource đi kèm, bao gồm FSB5 PCM 16-bit một luồng.
+
 ## 0.18.42
 
 - Có bộ cài MSI Windows x64 theo tài khoản người dùng, tạo lối mở trong Start Menu và giữ thư viện khi nâng cấp hoặc gỡ cài đặt.

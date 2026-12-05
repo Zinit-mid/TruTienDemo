@@ -1869,7 +1869,7 @@ impl Studio {
                         ("Unity Mesh", "Xem và xuất GLB từ Mesh Unity Windows 2020.3–2022.3. Hỗ trợ đỉnh nhúng, dữ liệu .resS/.resource, skin với tối đa bốn ảnh hưởng mỗi đỉnh và tên, quan hệ xương từ cùng SerializedFile. Chọn Nguyên bản để lưu .unityobj."),
                         ("Unity AnimationClip", "Phát và xuất GLB các clip Legacy, kể cả quaternion nén, hoặc Generic dùng StreamedClip, DenseClip và ConstantClip. Hỗ trợ vị trí, xoay quaternion hoặc Euler, và tỷ lệ khớp đường dẫn xương."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
-                        ("Âm thanh", "Nghe thử trên Windows và xuất WAV 16-bit từ WAV, OGG Vorbis, FLAC và MP3 mono/stereo. Có thể lưu nguyên tệp."),
+                        ("Âm thanh", "Nghe thử trên Windows và xuất WAV 16-bit từ WAV, OGG Vorbis, OGG Opus, FLAC, MP3 và tài nguyên âm thanh Godot hoặc Unity tương thích."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
                     ] {
                         ui.label(RichText::new(name).strong().size(17.0));

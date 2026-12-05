@@ -195,6 +195,61 @@ fn audio_from_zip_exports_interleaved_pcm_and_preserves_original() -> Result<()>
 }
 
 #[test]
+fn unity_audioclip_reads_external_fsb5_pcm_without_changing_source() -> Result<()> {
+    use game_asset_studio::media::audio;
+    let temp = tempfile::tempdir()?;
+    let mut clip = Vec::new();
+    let write_name = |dest: &mut Vec<u8>, text: &str| {
+        dest.extend((text.len() as u32).to_le_bytes());
+        dest.extend(text.as_bytes());
+        dest.resize(dest.len().next_multiple_of(4), 0);
+    };
+    let pcm = [0, 128, 255, 127, 0, 16, 0, 224];
+    let mut fsb = b"FSB5".to_vec();
+    for value in [1u32, 1, 8, 0, pcm.len() as u32, 2, 0, 0] {
+        fsb.extend(value.to_le_bytes());
+    }
+    fsb.extend([0; 24]);
+    let sample_header = (2u64 << 34) | (1u64 << 5) | (8u64 << 1);
+    fsb.extend(sample_header.to_le_bytes());
+    fsb.extend(pcm);
+    write_name(&mut clip, "Test PCM");
+    for field in [0u32, 2, 44_100, 16, 0, 0, 0, 0] {
+        clip.extend(field.to_le_bytes());
+    }
+    write_name(&mut clip, "clip.resource");
+    clip.extend(4u64.to_le_bytes());
+    clip.extend((fsb.len() as u64).to_le_bytes());
+    clip.extend(0u32.to_le_bytes());
+    let root = temp.path().join("clip.assets");
+    fs::write(
+        &root,
+        serialized_fixture::pack(22, false, false, &[(83, 9, &clip)]),
+    )?;
+    let stream = temp.path().join("clip.resource");
+    let mut prefixed = vec![9; 4];
+    prefixed.extend(fsb);
+    fs::write(&stream, &prefixed)?;
+    let db = catalog::database(&temp.path().join("test.sqlite3"))?;
+    let (assets, _) = scan(vec![root], &db)?;
+    let audio = assets
+        .iter()
+        .find(|asset| asset.format == "UNITY AUDIOCLIP")
+        .unwrap();
+    let pcm_data = audio::decode(audio, false, || Ok(()))?;
+    assert_eq!((pcm_data.sample_rate(), pcm_data.channels()), (44_100, 2));
+    let mut result = Vec::new();
+    pcm_data.write_wav(&mut result)?;
+    assert_eq!(&result[44..], &pcm);
+    assert_eq!(fs::read(&stream)?, prefixed);
+    let mut corrupted = prefixed;
+    corrupted[4 + 24..4 + 28].copy_from_slice(&15u32.to_le_bytes());
+    fs::write(stream, corrupted)?;
+    assert!(audio::decode(audio, false, || Ok(())).is_err());
+    Ok(())
+}
+
+#[test]
 fn audio_preview_is_bounded_and_does_not_truncate_wav_export() -> Result<()> {
     use game_asset_studio::media::audio::{self, PREVIEW_SECONDS};
     let temp = tempfile::tempdir()?;

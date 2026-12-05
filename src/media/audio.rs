@@ -16,6 +16,12 @@ use symphonia::core::{
     probe::Hint,
 };
 
+mod godot;
+mod opus;
+mod unity;
+pub(crate) use godot::godot_audio_format;
+pub(crate) use opus::is_ogg_opus;
+
 pub const PREVIEW_SECONDS: u32 = 20;
 const MAX_PCM_SAMPLES: usize = 64 * 1024 * 1024;
 
@@ -66,7 +72,18 @@ impl Pcm {
 }
 
 pub fn supports(asset: &Asset) -> bool {
-    asset.group == Group::Audio && matches!(asset.format.as_str(), "WAV" | "MP3" | "OGG" | "FLAC")
+    asset.group == Group::Audio
+        && matches!(
+            asset.format.as_str(),
+            "WAV"
+                | "MP3"
+                | "OGG"
+                | "OGG OPUS"
+                | "FLAC"
+                | "GODOT WAV"
+                | "GODOT MP3"
+                | "UNITY AUDIOCLIP"
+        )
 }
 
 pub fn decode(asset: &Asset, preview: bool, check: impl Fn() -> Result<()>) -> Result<Pcm> {
@@ -75,8 +92,25 @@ pub fn decode(asset: &Asset, preview: bool, check: impl Fn() -> Result<()>) -> R
         supports(asset),
         "Chưa hỗ trợ giải mã định dạng âm thanh này"
     );
-    let data = source::bytes(asset, READ_LIMIT)?;
+    let mut data = source::bytes(asset, READ_LIMIT)?;
     check()?;
+    if asset.format == "UNITY AUDIOCLIP" {
+        data = unity::payload(asset, &data)?;
+        check()?;
+        if data.starts_with(b"FSB5") {
+            return unity::decode_fsb5(&data, preview);
+        }
+    }
+    if let Some(format) = godot_audio_format(&data) {
+        let resource = godot::read(&data)?;
+        if format == "GODOT WAV" {
+            return godot::decode_pcm(resource, preview);
+        }
+        data = resource.audio.to_vec();
+    }
+    if is_ogg_opus(&data) {
+        return opus::decode(&data, preview, check);
+    }
     if data.starts_with(b"RIFF") {
         let size = data.get(4..8).context("Header WAV bị cắt ngắn")?;
         let declared = u32::from_le_bytes(size.try_into()?) as u64;
@@ -167,5 +201,58 @@ pub fn decode(asset: &Asset, preview: bool, check: impl Fn() -> Result<()>) -> R
         channels: spec.channels.count() as u16,
         samples,
         clipped_preview,
+    })
+}
+
+fn raw_pcm(
+    data: &[u8],
+    rate: u32,
+    channels: usize,
+    sample_bytes: usize,
+    preview: bool,
+) -> Result<Pcm> {
+    ensure!(
+        (1..=192_000).contains(&rate),
+        "Tần số lấy mẫu ngoài phạm vi hỗ trợ"
+    );
+    ensure!(
+        (1..=2).contains(&channels),
+        "Chỉ hỗ trợ âm thanh mono hoặc stereo"
+    );
+    let frame_bytes = sample_bytes * channels;
+    ensure!(
+        !data.is_empty() && data.len().is_multiple_of(frame_bytes),
+        "Âm thanh không có mẫu hoặc có khung bị cắt ngắn"
+    );
+    let total = data.len() / sample_bytes;
+    let limit = if preview {
+        (rate * PREVIEW_SECONDS) as usize * channels
+    } else {
+        MAX_PCM_SAMPLES
+    };
+    ensure!(
+        preview || total <= limit,
+        "Âm thanh WAV giải mã vượt giới hạn 128 MiB"
+    );
+    let bytes = &data[..total.min(limit) * sample_bytes];
+    let samples = if sample_bytes == 1 {
+        bytes
+            .iter()
+            .map(|&sample| i16::from(sample as i8) << 8)
+            .collect()
+    } else {
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(i16::from_le_bytes)
+            .collect()
+    };
+    Ok(Pcm {
+        rate,
+        channels: channels as u16,
+        samples,
+        clipped_preview: total > limit,
     })
 }

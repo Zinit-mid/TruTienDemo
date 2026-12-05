@@ -10,6 +10,7 @@ use std::ops::Range;
 
 pub(crate) mod atlas;
 pub mod audio;
+pub(crate) use audio::{godot_audio_format, is_ogg_opus};
 mod bc;
 mod ctex;
 mod messiah_texture;

@@ -12,7 +12,9 @@
 | Sprite nhiều hướng từ GLB/glTF | Tư thế gốc hoặc một hay nhiều clip vị trí, xoay, tỷ lệ và skin tương thích | Sheet lưới nền trong suốt dùng chung camera, với một động tác riêng cho mỗi clip và hướng. Có thể bù X/Z theo node gốc | PNG và JSON góc nhìn, thời gian, độ dời X/Z khi chọn node gốc. Các động tác có thể xuất chung sang Godot 4 |
 | GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
-| WAV, OGG, FLAC, MP3 | Chữ ký. Nhận MP3 không ID3 khi đuôi là .mp3 | Windows phát tối đa 20 giây đầu từ WAV PCM/ADPCM, OGG Vorbis, FLAC hoặc MP3 mono/stereo | WAV PCM 16-bit hoặc nguyên bản |
+| WAV, OGG, FLAC, MP3 | Chữ ký. Nhận MP3 không ID3 khi đuôi là .mp3 | Windows phát tối đa 20 giây đầu từ WAV PCM/ADPCM, OGG Vorbis hoặc Opus, FLAC và MP3 mono/stereo | WAV PCM 16-bit hoặc nguyên bản |
+| Âm thanh Godot 4 | Tài nguyên nhị phân chưa nén của AudioStreamWAV/MP3 | PCM 8/16-bit và MP3 mono/stereo bên trong tài nguyên | WAV PCM 16-bit hoặc nguyên bản |
+| Unity AudioClip Windows 2020.3–2022.3 | Class ID 83, dữ liệu trong .resS/.resource | WAV, MP3, FLAC, OGG tương thích và FSB5 phiên bản 1 dùng PCM 16-bit một luồng | WAV PCM 16-bit hoặc đối tượng gốc |
 | Texture 2D Messiah | Chữ ký 02 02 02 01 | Mipmap ZSTD không mã hóa lớn nhất, RGBA8, L8, A8 và BC1–BC5/BC7 | PNG, WebP, TGA, JPEG hoặc nguyên tệp texture |
 | Mesh tĩnh Messiah | Chữ ký .MESSIAH và subtype 8 | Một khối hình học, chỉ mục 16 bit, bản ghi subgrid 16–128 byte căn chỉnh 4 byte, trailer 52 byte; hỗ trợ P3F, N4B, C4B và tối đa hai T2F | GLB có subgrid, pháp tuyến, màu đỉnh, UV và tiếp tuyến T4H_B4H hợp lệ khi có; hoặc nguyên bản |
 | Messiah MPKINFO v3 và MPK | Tìm chỉ mục cùng bộ, tách phần theo số và đặt tên bằng mã tệp | Xem tệp rời và mục nén ZZZ4 hoặc ZSTD có định dạng bên trong được hỗ trợ | Xuất nội dung đã giải nén hoặc lưu byte gốc của khối chưa đọc được |
@@ -46,4 +48,4 @@ Mục **Game đã cài** trên Windows đọc thư viện Steam và manifest Epi
 
 Mục **Cài đặt** kiểm tra bản phát hành ổn định trên GitHub, tải MSI hoặc ZIP và đối chiếu dung lượng cùng SHA-256. **Cài cập nhật** mở Windows Installer để nâng cấp bản cài MSI. Bộ cài tạo lối mở trong Start Menu và giữ dữ liệu thư viện riêng.
 
-Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus.
+Các phần còn thiếu gồm bộ đọc Unreal, thêm các kiểu tài nguyên nội bộ Godot như PackedScene và RSCC nén, morph target, PBR và các codec Unity AudioClip đóng gói bởi FMOD ngoài PCM 16-bit.

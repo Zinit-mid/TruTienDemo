@@ -13,6 +13,7 @@
 | rusqlite 0.32 | Thư viện SQLite | MIT, SQLite thuộc phạm vi công cộng |
 | rfd 0.15 | Hộp chọn tệp của hệ điều hành | MIT |
 | Symphonia 0.5.5 | Giải mã WAV, OGG Vorbis, FLAC và MP3 | MPL-2.0 |
+| ogg 0.9, opus-decoder 0.1 | Đọc khung Ogg và giải mã Opus | BSD-3-Clause, MIT hoặc Apache-2.0 |
 | steamlocate 2.1, keyvalues-parser 0.2 | Tìm Steam và đọc manifest thư mục cài game | MIT, MIT hoặc Apache-2.0 |
 | ureq 3.5 | Truy vấn bản phát hành và tải gói cập nhật bằng HTTPS | MIT hoặc Apache-2.0 |
 | Các crate khác | Hash, JSON, I/O, build resource | Xác định từ Cargo.lock và metadata package |
