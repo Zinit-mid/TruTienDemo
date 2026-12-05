@@ -1,11 +1,59 @@
 use super::{atomic, Control};
+use crate::media::Frame;
 use anyhow::{Context, Result};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
 pub(super) const FRAMES: &str = "SpriteFrames.tres";
 pub(super) const SCENE: &str = "AnimatedSprite2D.tscn";
+pub(super) const ATLAS: &str = "SpriteAtlas.png";
+
+pub(super) enum FrameTextures<'a> {
+    Files(&'a BTreeSet<u32>),
+    Atlas(&'a BTreeMap<u32, Frame>),
+}
+
+impl FrameTextures<'_> {
+    fn write(&self, file: &mut impl Write, control: &Control) -> Result<&'static str> {
+        let count = match self {
+            Self::Files(indices) => indices.len() + 1,
+            Self::Atlas(regions) => regions.len() + 2,
+        };
+        writeln!(
+            file,
+            "[gd_resource type=\"SpriteFrames\" load_steps={count} format=3]\n"
+        )?;
+        match self {
+            Self::Files(indices) => {
+                for &index in *indices {
+                    control.check()?;
+                    writeln!(
+                        file,
+                        "[ext_resource type=\"Texture2D\" path=\"Animations/frame-{index:05}.png\" id=\"{}\"]",
+                        index + 1
+                    )?;
+                }
+                Ok("ExtResource")
+            }
+            Self::Atlas(regions) => {
+                writeln!(
+                    file,
+                    "[ext_resource type=\"Texture2D\" path=\"{ATLAS}\" id=\"atlas\"]"
+                )?;
+                for (&index, region) in *regions {
+                    control.check()?;
+                    writeln!(
+                        file,
+                        "\n[sub_resource type=\"AtlasTexture\" id=\"{}\"]\natlas = ExtResource(\"atlas\")\nregion = Rect2({}, {}, {}, {})\nfilter_clip = true",
+                        index + 1, region.x, region.y, region.width, region.height
+                    )?;
+                }
+                Ok("SubResource")
+            }
+        }
+    }
+}
 
 pub(super) struct Animation<'a> {
     pub name: &'a str,
@@ -17,26 +65,14 @@ pub(super) struct Animation<'a> {
 pub(super) fn write(
     target: &Path,
     animations: &[Animation<'_>],
-    used: &BTreeSet<u32>,
+    textures: FrameTextures<'_>,
     height: u32,
     control: &Control,
 ) -> Result<()> {
     let first = animations.first().context("Thiếu chuyển động Godot")?;
     atomic(&target.join(FRAMES), control, |file| {
         let mut file = BufWriter::new(file);
-        writeln!(
-            file,
-            "[gd_resource type=\"SpriteFrames\" load_steps={} format=3]\n",
-            used.len() + 1
-        )?;
-        for &index in used {
-            control.check()?;
-            writeln!(
-                file,
-                "[ext_resource type=\"Texture2D\" path=\"Animations/frame-{index:05}.png\" id=\"{}\"]",
-                index + 1
-            )?;
-        }
+        let reference = textures.write(&mut file, control)?;
         writeln!(file, "\n[resource]")?;
         for (number, animation) in animations.iter().enumerate() {
             let start = if number == 0 { "animations = [{" } else { "{" };
@@ -50,7 +86,7 @@ pub(super) fn write(
                 };
                 writeln!(
                     file,
-                    "{{\"duration\": 1.0, \"texture\": ExtResource(\"{}\")}}{comma}",
+                    "{{\"duration\": 1.0, \"texture\": {reference}(\"{}\")}}{comma}",
                     index + 1
                 )?;
             }

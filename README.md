@@ -26,6 +26,8 @@ Gói Windows có sẵn **Mau-Sprite.png**, một sprite sheet robot nền trong 
 
 Để gom nhiều động tác vào một cảnh, đặt tên và chọn đoạn khung cho từng động tác, rồi bấm **Thêm vào bộ Godot**. Có thể đặt FPS và bật **Phát một lần** riêng cho mỗi động tác. Để sửa một động tác trong bộ, bấm **Xem / Sửa** ở dòng tương ứng. Chỉnh tên, đoạn khung, FPS hoặc chế độ lặp rồi bấm **Cập nhật động tác** để giữ nguyên vị trí trong danh sách. **Hủy sửa** khôi phục phần xem trước trước khi sửa. Bấm **Xuất bộ chuyển động Godot** để tạo một `AnimatedSprite2D.tscn` chứa cả bộ. Trong game, gọi `play("run")` hoặc tên động tác bạn đã đặt. Nếu các động tác dùng chung khung, app chỉ xuất PNG của khung đó một lần. File JSON dùng schema 2 và tham chiếu các khung bằng chỉ số nguồn bắt đầu từ 0.
 
+Bật **Xuất Godot dạng atlas** trước khi xuất cả bộ để ghi các khung được dùng vào một `SpriteAtlas.png`. Chép cả thư mục đầu ra vào dự án Godot. Các clip giữ thứ tự khung, FPS và chế độ lặp. Manifest dạng atlas dùng schema 3 và ghi `atlas_rect` cùng `source_rect` cho từng khung. Khi bỏ chọn atlas, bộ xuất dùng các PNG riêng và manifest schema 2.
+
 Bấm **Lưu cấu hình sprite** để giữ lưới, viền, đoạn khung hiện tại và các chuyển động đã thêm vào bộ Godot cho ảnh đang mở. App nạp lại cấu hình khi bạn chọn ảnh đó lần sau, kể cả sau khi khởi động lại. Bấm **Nạp cấu hình đã lưu** nếu muốn bỏ các thay đổi vừa chỉnh. Nếu kích thước ảnh nguồn thay đổi, hãy thiết lập lại lưới rồi lưu cấu hình mới.
 
 Bật **Hiện lưới và chọn khung** để bấm trực tiếp trên sprite sheet. Bấm ô đầu rồi ô cuối của động tác. Vùng được tô là đoạn sẽ dùng khi phát thử, xuất PNG hoặc thêm vào bộ Godot. Viền và khoảng đệm nằm ngoài các ô chọn. Ô **Từ khung** và **Đến khung** vẫn có thể chỉnh bằng số.

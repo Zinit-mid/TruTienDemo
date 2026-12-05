@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.32
+# Kiểm thử v0.18.33
+
+- Linux x86_64 đã qua format, Clippy và 63 bài kiểm thử. Ca atlas kiểm tra xuất lặp, PNG có alpha, lưới có viền và khoảng cách, bỏ các khung ngoài đoạn, dùng chung khung và giữ thứ tự phát ngược hoặc qua lại. Tác vụ cũ tiếp tục dùng các PNG riêng.
+- Ca giao diện egui bật atlas và xuất nhiều hướng từ hai clip GLB. Godot 4.7.2 headless đã mở cảnh xuất, xác nhận các clip trỏ về cùng PNG qua AtlasTexture và kiểm tra kích thước, thứ tự khung, FPS, vòng lặp cùng gốc sprite.
+
+## Kết quả v0.18.32
 
 - Linux x86_64 đã qua format, Clippy và 62 bài kiểm thử. Fixture di chuyển cả X, Y và Z xác nhận tâm ngang được giữ, chiều cao vẫn thay đổi và JSON giữ đúng độ dời X/Z. Kiểm tra thử cả chế độ một clip, nhiều clip và node không hợp lệ.
 - Ca giao diện egui chọn node gốc, dựng sprite rồi xuất bộ Godot. Godot 4.7.2 headless đã nạp cảnh, phát đúng số khung và đối chiếu vị trí ngang của sprite ở khung đầu và cuối.

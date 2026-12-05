@@ -251,7 +251,11 @@ fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Res
         grid,
         padding: Default::default(),
         clips: clips.clone(),
+        atlas: false,
     };
+    let saved = serde_json::to_value(&task)?;
+    assert!(saved["GodotSpriteBatch"].get("atlas").is_none());
+    let task = serde_json::from_value(saved)?;
     for _ in 0..2 {
         let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
         assert_eq!(summary.progress.done, 3);
@@ -291,9 +295,106 @@ fn godot_sprite_batch_reuses_overlapping_frames_and_keeps_clip_settings() -> Res
         grid,
         padding: Default::default(),
         clips: duplicates,
+        atlas: false,
     };
     assert!(jobs::execute(&db, &invalid, &Control::default(), |_| {}).is_err());
     assert!(!invalid_target.join("Animations").exists());
+    Ok(())
+}
+
+#[test]
+fn godot_atlas_packs_only_used_frames_and_preserves_pixels_and_order() -> Result<()> {
+    use game_asset_studio::media::{GridPadding, NamedSpriteClip, SpriteClip, SpriteOrder};
+
+    let temp = tempfile::tempdir()?;
+    let input = RgbaImage::from_fn(13, 7, |x, y| {
+        Rgba([x as u8, y as u8, 17, if (x + y) % 3 == 0 { 0 } else { 127 }])
+    });
+    let source = temp.path().join("input.png");
+    input.save(&source)?;
+    let db = catalog::database(&temp.path().join("godot-atlas.sqlite3"))?;
+    let (mut assets, _) = scan(vec![source], &db)?;
+    let target = jobs::output_dir(temp.path())?;
+    let grid = Grid {
+        columns: 4,
+        rows: 2,
+        fps: 10,
+    };
+    let padding = GridPadding {
+        left: 1,
+        right: 1,
+        top: 1,
+        bottom: 1,
+        gap_x: 1,
+        gap_y: 1,
+    };
+    let task = Job::GodotSpriteBatch {
+        target: target.clone(),
+        asset: Box::new(assets.pop().unwrap()),
+        grid,
+        padding,
+        atlas: true,
+        clips: vec![
+            NamedSpriteClip {
+                fps: 6,
+                clip: SpriteClip {
+                    name: "lùi".into(),
+                    frames: Some([2, 5]),
+                    order: SpriteOrder::Reverse,
+                    ..Default::default()
+                },
+            },
+            NamedSpriteClip {
+                fps: 12,
+                clip: SpriteClip {
+                    name: "đánh".into(),
+                    frames: Some([4, 6]),
+                    order: SpriteOrder::PingPong,
+                    play_once: true,
+                    ..Default::default()
+                },
+            },
+        ],
+    };
+    for _ in 0..2 {
+        let summary = jobs::execute(&db, &task, &Control::default(), |_| {})?;
+        assert_eq!(summary.progress.done, 5);
+        assert_eq!(
+            summary.progress.bytes,
+            fs::metadata(target.join("SpriteAtlas.png"))?.len()
+        );
+    }
+    assert!(!target.join("Animations").exists());
+    let manifest = read_json(&target.join("manifest.json"))?;
+    assert_eq!(manifest["schema_version"], 3);
+    assert_eq!(manifest["clips"][0]["source_indices"], json!([4, 3, 2, 1]));
+    assert_eq!(
+        manifest["clips"][1]["source_indices"],
+        json!([3, 4, 5, 4, 3])
+    );
+    let expected = grid.frames_with_padding(input.width(), input.height(), padding)?;
+    let atlas = image::open(target.join("SpriteAtlas.png"))?.into_rgba8();
+    assert_eq!(manifest["atlas"]["path"], "SpriteAtlas.png");
+    assert_eq!(manifest["atlas"]["width"], atlas.width());
+    assert_eq!(manifest["atlas"]["height"], atlas.height());
+    let records = manifest["frames"].as_array().unwrap();
+    assert_eq!(records.len(), 5);
+    let mut locations = std::collections::BTreeSet::new();
+    for (index, entry) in (1usize..=5).zip(records) {
+        assert_eq!(entry["source_index"], index);
+        assert_eq!(entry["pivot"], json!([1.0, 2]));
+        let [x, y, w, h]: [u32; 4] = serde_json::from_value(entry["atlas_rect"].clone())?;
+        assert!(locations.insert((x, y)));
+        assert_eq!(
+            image::imageops::crop_imm(&atlas, x, y, w, h).to_image(),
+            game_asset_studio::media::frame_image(&input, expected[index])
+        );
+    }
+    let resource = fs::read_to_string(target.join("SpriteFrames.tres"))?;
+    assert_eq!(resource.matches("[ext_resource").count(), 1);
+    assert_eq!(resource.matches("[sub_resource").count(), 5);
+    assert_eq!(resource.matches("filter_clip = true").count(), 5);
+    assert_eq!(resource.matches("SubResource(\"5\")").count(), 3);
     Ok(())
 }
 
@@ -546,6 +647,7 @@ fn sprite_padding_excludes_asymmetric_margins_and_gaps_from_all_exports() -> Res
         asset,
         grid,
         padding,
+        atlas: false,
         clips: vec![
             NamedSpriteClip { clip, fps: 8 },
             NamedSpriteClip {
@@ -980,6 +1082,7 @@ fn model_sprite_job_samples_skinning_and_exports_directional_godot_clips() -> Re
         grid: setup.grid,
         padding: setup.padding,
         clips: setup.animations,
+        atlas: false,
     };
     jobs::execute(&db, &export, &Control::default(), |_| {})?;
     let manifest = read_json(&godot.join("manifest.json"))?;

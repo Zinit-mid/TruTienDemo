@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.33
+
+- Thêm **Xuất Godot dạng atlas** để gom các khung trong bộ chuyển động vào một `SpriteAtlas.png`. Các clip chia sẻ những vùng ảnh dùng chung.
+- JSON của bộ atlas ghi tọa độ trên ảnh gốc và ảnh atlas. Tùy chọn xuất được lưu khi mở lại ứng dụng.
+
 ## 0.18.32
 
 - Giữ nhân vật tại chỗ khi dựng sprite GLB/glTF. Chọn node gốc để bù dịch chuyển ngang X/Z và giữ chuyển động dọc.

@@ -64,6 +64,8 @@ pub enum Job {
         #[serde(default)]
         padding: GridPadding,
         clips: Vec<NamedSpriteClip>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        atlas: bool,
     },
     Hash {
         assets: Vec<Asset>,
@@ -282,8 +284,9 @@ pub fn execute(
             grid,
             padding,
             clips,
+            atlas,
         } => (
-            godot_sprite_batch(target, asset, *grid, *padding, clips, &mut run),
+            godot_sprite_batch(target, asset, *grid, *padding, clips, *atlas, &mut run),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -860,7 +863,7 @@ fn sprites(
         godot_sprite::write(
             target,
             &[animation],
-            &used,
+            godot_sprite::FrameTextures::Files(&used),
             grid_frames[0].height,
             run.control,
         )?;
@@ -876,6 +879,7 @@ fn godot_sprite_batch(
     grid: Grid,
     padding: GridPadding,
     clips: &[NamedSpriteClip],
+    atlas: bool,
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<()> {
     run.control.check()?;
@@ -912,16 +916,35 @@ fn godot_sprite_batch(
         .flat_map(|clip| clip.indices.iter().copied())
         .collect();
     run.progress.total = Some(used.len());
-    let directory = prepare_folder(target, "Animations")?;
-    let mut exported = Vec::with_capacity(used.len());
-    for &index in &used {
-        run.control.check()?;
-        let mut entry = write_sprite_frame(&directory, &image, frames[index as usize], index, run)?;
-        entry["source_index"] = json!(index);
-        exported.push(entry);
-    }
-
-    godot_sprite::write(target, &animations, &used, frames[0].height, run.control)?;
+    let (exported, atlas_metadata) = if atlas {
+        let atlas = write_godot_atlas(target, &image, &frames, &used, run)?;
+        godot_sprite::write(
+            target,
+            &animations,
+            godot_sprite::FrameTextures::Atlas(&atlas.regions),
+            frames[0].height,
+            run.control,
+        )?;
+        (atlas.entries, Some(atlas.metadata))
+    } else {
+        let directory = prepare_folder(target, "Animations")?;
+        let mut exported = Vec::with_capacity(used.len());
+        for &index in &used {
+            run.control.check()?;
+            let mut entry =
+                write_sprite_frame(&directory, &image, frames[index as usize], index, run)?;
+            entry["source_index"] = json!(index);
+            exported.push(entry);
+        }
+        godot_sprite::write(
+            target,
+            &animations,
+            godot_sprite::FrameTextures::Files(&used),
+            frames[0].height,
+            run.control,
+        )?;
+        (exported, None)
+    };
     let clips: Vec<_> = animations
         .iter()
         .map(|animation| {
@@ -932,15 +955,87 @@ fn godot_sprite_batch(
         })
         .collect();
     let mut manifest = json!({
-        "schema_version": 2, "source": asset.origin.display(), "asset_id": asset.id,
+        "schema_version": if atlas { 3 } else { 2 }, "source": asset.origin.display(), "asset_id": asset.id,
         "rows": grid.rows, "columns": grid.columns, "order": "row-major",
         "frames": exported, "clips": clips,
         "godot": {"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE},
     });
+    if let Some(metadata) = atlas_metadata {
+        manifest["atlas"] = metadata;
+    }
     if padding != GridPadding::default() {
         manifest["padding"] = json!(padding);
     }
     write_json(&target.join("manifest.json"), &manifest, run.control)
+}
+
+struct GodotAtlas {
+    entries: Vec<Value>,
+    regions: BTreeMap<u32, media::Frame>,
+    metadata: Value,
+}
+
+fn write_godot_atlas(
+    target: &Path,
+    image: &RgbaImage,
+    frames: &[media::Frame],
+    used: &BTreeSet<u32>,
+    run: &mut Run<impl FnMut(Progress)>,
+) -> Result<GodotAtlas> {
+    ensure!(
+        fs::symlink_metadata(target)?.is_dir(),
+        "Thư mục xuất không hợp lệ"
+    );
+    let [width, height] = [frames[0].width, frames[0].height];
+    let count = used.len() as u32;
+    let columns = (1..=count.min(8192 / width))
+        .filter(|&columns| {
+            media::check_size(columns * width, count.div_ceil(columns) * height).is_ok()
+        })
+        .min_by_key(|&columns| {
+            let w = columns * width;
+            let h = count.div_ceil(columns) * height;
+            (w.max(h), w * h)
+        })
+        .ok_or_else(|| anyhow!("Các khung đã chọn vượt giới hạn kích thước của một atlas PNG"))?;
+    let [atlas_width, atlas_height] = [columns * width, count.div_ceil(columns) * height];
+    let mut sheet = RgbaImage::new(atlas_width, atlas_height);
+    let mut regions = BTreeMap::new();
+    let mut entries = Vec::with_capacity(used.len());
+    for (slot, &index) in (0u32..).zip(used) {
+        run.control.check()?;
+        let source = frames[index as usize];
+        let region = media::Frame {
+            x: (slot % columns) * width,
+            y: (slot / columns) * height,
+            width,
+            height,
+        };
+        let pixels = media::frame_image(image, source);
+        image::imageops::replace(
+            &mut sheet,
+            &pixels,
+            i64::from(region.x),
+            i64::from(region.y),
+        );
+        let mut entry = sprite_frame_metadata(godot_sprite::ATLAS, source, &pixels);
+        entry["source_index"] = json!(index);
+        entry["atlas_rect"] = json!([region.x, region.y, region.width, region.height]);
+        entries.push(entry);
+        regions.insert(index, region);
+        run.progress.done += 1;
+        run.change(format!("{} · khung {}", godot_sprite::ATLAS, index + 1));
+    }
+    let (sha256, bytes) =
+        write_sprite_sheet(&target.join(godot_sprite::ATLAS), sheet, run.control)?;
+    run.progress.bytes = bytes;
+    Ok(GodotAtlas {
+        entries,
+        regions,
+        metadata: json!({
+            "path": godot_sprite::ATLAS, "width": atlas_width, "height": atlas_height, "sha256": sha256,
+        }),
+    })
 }
 
 fn write_sprite_frame(
@@ -952,19 +1047,24 @@ fn write_sprite_frame(
 ) -> Result<Value> {
     let filename = format!("frame-{index:05}.png");
     let pixels = media::frame_image(image, frame);
-    let bounds = bounding_box(&pixels);
+    let mut entry = sprite_frame_metadata(&format!("Animations/{filename}"), frame, &pixels);
     let (sha256, bytes) = atomic(&directory.join(&filename), run.control, |file| {
         Format::Png.encode(pixels, file)
     })?;
     run.progress.done += 1;
     run.progress.bytes += bytes;
     run.change(filename.clone());
-    Ok(json!({
-        "path": format!("Animations/{filename}"),
+    entry["sha256"] = json!(sha256);
+    Ok(entry)
+}
+
+fn sprite_frame_metadata(path: &str, frame: media::Frame, pixels: &RgbaImage) -> Value {
+    json!({
+        "path": path,
         "source_rect": [frame.x, frame.y, frame.width, frame.height],
         "pivot": [frame.width as f64 / 2.0, frame.height],
-        "bounding_box": bounds, "sha256": sha256,
-    }))
+        "bounding_box": bounding_box(pixels),
+    })
 }
 
 fn bounding_box(image: &RgbaImage) -> Option<[u32; 4]> {

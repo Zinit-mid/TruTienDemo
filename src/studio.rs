@@ -63,6 +63,8 @@ struct Settings {
     scan_all_files: bool,
     #[serde(default)]
     source_folder: Option<PathBuf>,
+    #[serde(default)]
+    godot_atlas: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             format: Format::Original,
             scan_all_files: false,
             source_folder: None,
+            godot_atlas: false,
         }
     }
 }
@@ -675,6 +678,7 @@ impl Studio {
                         grid,
                         padding: self.sprite.padding,
                         clips: self.sprite.animations.clone(),
+                        atlas: self.settings.godot_atlas,
                     }
                 } else {
                     Job::Sprites {
@@ -775,6 +779,13 @@ impl Studio {
         }
 
         let editing = self.sprite_edit.is_some();
+        if ui
+            .checkbox(&mut self.settings.godot_atlas, "Xuất Godot dạng atlas")
+            .on_hover_text("Gom các khung trong bộ vào SpriteAtlas.png")
+            .changed()
+        {
+            self.save_settings(ui.ctx());
+        }
         let export = ui
             .add_enabled(
                 self.ready() && !editing,

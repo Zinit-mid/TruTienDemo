@@ -162,6 +162,8 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     assert!(studio.sprite_mode);
     assert_eq!(studio.sprite.animations.len(), 8);
     assert_eq!(studio.sprite.clip.frames, Some([1, 4]));
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất Godot dạng atlas")?;
+    assert!(studio.settings.godot_atlas);
     click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
     assert!(studio.job.is_some());
     poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
@@ -170,6 +172,8 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
         .as_ref()
         .and_then(|summary| summary.output.as_ref())
         .context("Chưa xuất sprite")?;
+    assert!(target.join("SpriteAtlas.png").is_file());
+    assert!(!target.join("Animations").exists());
     validate_in_godot(
         temp.path(),
         target,
@@ -181,6 +185,9 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
         and frames.get_animation_loop("Lift_huong_090")
         and not frames.get_animation_loop("Turn_huong_270")
         and frames.get_frame_texture("Turn_huong_000", 0).get_image().get_size() == Vector2i(64, 64)
+        and frames.get_frame_texture("Turn_huong_000", 0) is AtlasTexture
+        and frames.get_frame_texture("Turn_huong_000", 0).filter_clip
+        and frames.get_frame_texture("Turn_huong_000", 0).atlas == frames.get_frame_texture("Lift_huong_090", 1).atlas
         and sprite.offset == Vector2(0, -32)
     "#,
     )?;
