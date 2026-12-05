@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.38
+
+- Lưu nhiều lượt quét, nhập và xuất vào hàng đợi SQLite rồi tự chạy lần lượt. Có thể bỏ lượt đang chờ, tạm dừng hàng đợi và tiếp tục sau khi mở lại app.
+- Mở thư mục đầu ra của 16 lượt gần nhất trong **Hàng đợi tác vụ**.
+
 ## 0.18.37
 
 - Nghe thử WAV, MP3, FLAC và OGG Vorbis mono hoặc stereo trong thư viện Windows. App phát tối đa 20 giây đầu và dừng khi đổi tài nguyên.

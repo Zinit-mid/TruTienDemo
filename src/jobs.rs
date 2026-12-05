@@ -19,6 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod godot_sprite;
+pub mod queue;
 
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
@@ -224,6 +225,7 @@ pub fn persist_summary(db: &Connection, summary: &Summary) -> Result<()> {
         }
     }
     catalog::set_state(&transaction, LAST_RUN, summary)?;
+    queue::record_completed(&transaction, summary)?;
     catalog::remove_state(&transaction, PENDING)?;
     transaction.commit()?;
     Ok(())

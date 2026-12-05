@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.37
+# Kiểm thử v0.18.38
+
+- Linux x86_64 đã qua format, Clippy và 70 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca hàng đợi thêm nhiều lượt xuất trong lúc một lượt đang chạy, tạm dừng, mở lại thư viện, bỏ một lượt và kiểm tra thứ tự của các tệp xuất cùng lịch sử. Ca khôi phục đọc một tác vụ dang dở theo cấu trúc SQLite của bản trước, thử chạy lại rồi bỏ tác vụ lỗi và xác nhận lượt sau vẫn chạy.
+
+## Kết quả v0.18.37
 
 - Linux x86_64 đã qua kiểm tra format, Clippy và 68 bài kiểm thử, có nạp cảnh sprite trong Godot 4.7.2 headless. Ca âm thanh đối chiếu thứ tự mẫu stereo khi đổi WAV 8-bit sang 16-bit từ ZIP, giữ nguyên byte ở chế độ Nguyên bản và từ chối WAV bị cắt ngắn. Phần nghe thử dừng giải mã ở 20 giây, trong khi đường xuất đọc đủ 21 giây của mẫu.
 - Kiểm tra bổ sung với tín hiệu 440 Hz tự tạo ở 44.100 Hz xác nhận đọc WAV, MP3 không ID3, FLAC và OGG Vorbis. FLAC giải mã về đúng PCM nguồn. OGG Opus báo định dạng chưa được hỗ trợ.

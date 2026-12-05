@@ -2,7 +2,7 @@ use crate::model_view::{self, Camera, Renderer};
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
-    jobs::{self, Control, Job, Mode, Progress, Summary},
+    jobs::{self, queue, Control, Job, Mode, Progress, Summary},
     media::{self, Format, GridLayout, GridPadding, SpriteClipEdit, SpriteOrder, SpriteSetup},
     model::{self, SpriteRenderClip, SpriteRenderOptions},
     source::{self, MpkScanReport},
@@ -23,6 +23,7 @@ const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
 mod audio;
+mod task_queue;
 
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ enum View {
     Favorites,
     Duplicates,
     Group(Group),
+    Queue,
     Log,
     Settings,
     Formats,
@@ -45,6 +47,7 @@ impl View {
             Self::Favorites => "Yêu thích",
             Self::Duplicates => "Tệp trùng",
             Self::Group(group) => group.label(),
+            Self::Queue => "Hàng đợi tác vụ",
             Self::Log => "Nhật ký tác vụ",
             Self::Settings => "Cài đặt",
             Self::Formats => "Định dạng hỗ trợ",
@@ -52,7 +55,10 @@ impl View {
     }
 
     fn library(self) -> bool {
-        !matches!(self, Self::Log | Self::Settings | Self::Formats)
+        !matches!(
+            self,
+            Self::Queue | Self::Log | Self::Settings | Self::Formats
+        )
     }
 }
 
@@ -169,6 +175,9 @@ pub struct Studio {
     settings: Settings,
     job: Option<Worker>,
     suspended: Option<Job>,
+    waiting_jobs: Vec<queue::Waiting>,
+    completed_jobs: Vec<queue::Completed>,
+    queue_paused: bool,
     progress: Progress,
     summary: Option<Summary>,
     last_mpk_scan: Option<Summary>,
@@ -203,6 +212,8 @@ impl Studio {
         let mut summary = None;
         let mut last_mpk_scan = None;
         let mut suspended = None;
+        let mut waiting_jobs = Vec::new();
+        let mut completed_jobs = Vec::new();
         if let Some(connection) = &db {
             let loaded = (|| -> anyhow::Result<()> {
                 assets = catalog::assets(connection)?;
@@ -211,12 +222,15 @@ impl Studio {
                 summary = catalog::get_state(connection, jobs::LAST_RUN)?;
                 last_mpk_scan = catalog::get_state(connection, jobs::LAST_MPK_SCAN)?;
                 suspended = catalog::get_state(connection, jobs::PENDING)?;
+                waiting_jobs = queue::waiting(connection)?;
+                completed_jobs = queue::completed(connection)?;
                 Ok(())
             })();
             if let Err(error) = loaded {
                 message = format!("Không đọc được thư viện: {error:#}");
             }
         }
+        let queue_paused = suspended.is_none() && !waiting_jobs.is_empty();
         apply_theme(ctx, &settings);
         let (preview_tx, preview_rx) = mpsc::channel();
         Self {
@@ -261,6 +275,9 @@ impl Studio {
             settings,
             job: None,
             suspended,
+            waiting_jobs,
+            completed_jobs,
+            queue_paused,
             progress: Progress::default(),
             summary,
             last_mpk_scan,
@@ -281,7 +298,7 @@ impl Studio {
     }
 
     fn select_roots(&mut self, roots: Vec<PathBuf>, ctx: &egui::Context) {
-        if roots.is_empty() || !self.ready() {
+        if roots.is_empty() || !self.can_submit() {
             return;
         }
         if self.mpk_filter.is_some() {
@@ -326,22 +343,7 @@ impl Studio {
                 .is_none_or(|report| report.contains(asset))
     }
 
-    fn ready(&self) -> bool {
-        self.job.is_none() && self.suspended.is_none() && self.db.is_some()
-    }
-
-    fn start(&mut self, request: Job, ctx: &egui::Context) {
-        if self.job.is_some() {
-            return;
-        }
-        let Some(db) = &self.db else {
-            return;
-        };
-        if let Err(error) = catalog::set_state(db, jobs::PENDING, &request) {
-            self.message = format!("Không lưu được tác vụ: {error:#}");
-            return;
-        }
-        self.suspended = None;
+    fn launch_worker(&mut self, request: Job, ctx: &egui::Context) {
         self.progress = Progress::default();
         self.message.clear();
         let control = Arc::new(Control::default());
@@ -408,7 +410,14 @@ impl Studio {
                 Err(error) => {
                     self.message = error;
                     if let Some(db) = &self.db {
-                        self.suspended = catalog::get_state(db, jobs::PENDING).ok().flatten();
+                        match catalog::get_state(db, jobs::PENDING) {
+                            Ok(suspended) => self.suspended = suspended,
+                            Err(error) => {
+                                self.queue_paused = true;
+                                self.message
+                                    .push_str(&format!(" · Không đọc được tác vụ: {error:#}"));
+                            }
+                        }
                     }
                 }
             }
@@ -419,6 +428,12 @@ impl Studio {
                 self.set_view(View::All);
             }
             if let Some(db) = &self.db {
+                match queue::completed(db) {
+                    Ok(completed) => self.completed_jobs = completed,
+                    Err(error) => {
+                        self.message = format!("Không tải được kết quả tác vụ: {error:#}")
+                    }
+                }
                 let focused_id = self.focused.map(|i| self.assets[i].id.clone());
                 match catalog::source_folders(db) {
                     Ok(folders) => self.source_folders = folders,
@@ -442,6 +457,7 @@ impl Studio {
                     Err(error) => self.message = format!("Không tải lại được thư viện: {error:#}"),
                 }
             }
+            self.advance_queue(ctx);
         }
         while let Ok((serial, result)) = self.preview_rx.try_recv() {
             self.preview_busy = false;
@@ -643,7 +659,7 @@ impl Studio {
     }
 
     fn import_atlas(&mut self, ctx: &egui::Context, metadata: PathBuf, destination: PathBuf) {
-        if !self.ready() {
+        if !self.can_submit() {
             return;
         }
         match jobs::output_dir(&destination) {
@@ -653,7 +669,7 @@ impl Studio {
     }
 
     fn choose_export_folder(&mut self, assets: Vec<Asset>, format: Format, ctx: &egui::Context) {
-        if assets.is_empty() || !self.ready() {
+        if assets.is_empty() || !self.can_submit() {
             return;
         }
         if let Some(parent) = rfd::FileDialog::new()
@@ -818,7 +834,7 @@ impl Studio {
         }
         let export = ui
             .add_enabled(
-                self.ready() && !editing,
+                self.can_submit() && !editing,
                 egui::Button::new("Xuất bộ chuyển động Godot"),
             )
             .on_disabled_hover_text("Cập nhật hoặc hủy động tác đang sửa trước khi xuất cả bộ.")
@@ -881,7 +897,7 @@ impl Studio {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("GAME ASSET STUDIO").size(19.0).strong());
                 ui.separator();
-                let ready = self.ready();
+                let ready = self.can_submit();
                 if ui
                     .add_enabled(ready, egui::Button::new("+ Thư mục"))
                     .on_hover_text("Chọn thư mục cài game hoặc thư mục chứa tài nguyên")
@@ -988,6 +1004,7 @@ impl Studio {
                     }
                     section(ui, "ỨNG DỤNG");
                     self.nav(ui, View::Formats);
+                    self.nav(ui, View::Queue);
                     self.nav(ui, View::Log);
                     self.nav(ui, View::Settings);
                     ui.add_space(14.0);
@@ -1020,6 +1037,13 @@ impl Studio {
                     ui.label(&self.message);
                 });
             }
+            if !self.waiting_jobs.is_empty()
+                && ui
+                    .small_button(format!("Hàng đợi ({})", self.waiting_jobs.len()))
+                    .clicked()
+            {
+                self.set_view(View::Queue);
+            }
             if let Some(worker) = &self.job {
                 let control = &worker.control;
                 ui.horizontal_wrapped(|ui| {
@@ -1038,18 +1062,26 @@ impl Studio {
                         self.progress.warnings,
                         byte_label(self.progress.bytes)
                     ));
-                    let paused = control.mode() == Mode::Paused;
+                    let mode = control.mode();
+                    let paused = mode == Mode::Paused;
                     if ui
-                        .small_button(if paused {
-                            "Tiếp tục"
-                        } else {
-                            "Tạm dừng"
-                        })
+                        .add_enabled(
+                            mode != Mode::Cancelled,
+                            egui::Button::new(if paused {
+                                "Tiếp tục"
+                            } else {
+                                "Tạm dừng"
+                            })
+                            .small(),
+                        )
                         .clicked()
                     {
                         control.set(if paused { Mode::Running } else { Mode::Paused });
                     }
-                    if ui.small_button("Hủy").clicked() {
+                    if ui
+                        .add_enabled(mode != Mode::Cancelled, egui::Button::new("Hủy").small())
+                        .clicked()
+                    {
                         control.set(Mode::Cancelled);
                     }
                 });
@@ -1060,23 +1092,10 @@ impl Studio {
                 ui.horizontal(|ui| {
                     ui.label("Có tác vụ chưa hoàn tất");
                     if ui.small_button("Chạy tiếp").clicked() {
-                        if let Some(request) = self.suspended.take() {
-                            self.start(request, ctx);
-                            if self.job.is_none() {
-                                if let Some(db) = &self.db {
-                                    self.suspended =
-                                        catalog::get_state(db, jobs::PENDING).ok().flatten();
-                                }
-                            }
-                        }
+                        self.resume_pending(ctx);
                     }
                     if ui.small_button("Bỏ tác vụ").clicked() {
-                        if let Some(db) = &self.db {
-                            match catalog::remove_state(db, jobs::PENDING) {
-                                Ok(()) => self.suspended = None,
-                                Err(error) => self.message = format!("{error:#}"),
-                            }
-                        }
+                        self.discard_pending(ctx);
                     }
                 });
             } else if let Some(summary) = &self.summary {
@@ -1221,7 +1240,7 @@ impl Studio {
             }
             if ui
                 .add_enabled(
-                    self.ready() && (!self.selected.is_empty() || self.focused.is_some()),
+                    self.can_submit() && (!self.selected.is_empty() || self.focused.is_some()),
                     egui::Button::new("Tính SHA-256").small(),
                 )
                 .clicked()
@@ -1354,7 +1373,7 @@ impl Studio {
                                     self.message = format!("Không nghe thử được: {error:#}");
                                 }
                                 export_audio = ui
-                                    .add_enabled(self.ready(), egui::Button::new("Xuất WAV…"))
+                                    .add_enabled(self.can_submit(), egui::Button::new("Xuất WAV…"))
                                     .clicked();
                             }
                             Preview::Picture(picture) => {
@@ -1547,7 +1566,7 @@ impl Studio {
                                         .char_limit(160));
                                     ui.horizontal_wrapped(|ui| {
                                         if ui.add_enabled(
-                                            self.ready() && valid_grid && self.sprite_edit.is_none(),
+                                            self.can_submit() && valid_grid && self.sprite_edit.is_none(),
                                             egui::Button::new("Lưu cấu hình sprite").small(),
                                         ).on_disabled_hover_text("Khi đang sửa động tác, hãy cập nhật hoặc hủy trước khi lưu cấu hình.").clicked() {
                                             setup_action = Some(SpriteSetupAction::Save(picture.size));
@@ -1562,7 +1581,7 @@ impl Studio {
                                     ui.checkbox(&mut self.sprite.clip.godot, "Tạo cảnh cho Godot 4");
                                     export_sprite = ui
                                         .add_enabled(
-                                            self.ready() && valid_grid,
+                                            self.can_submit() && valid_grid,
                                             egui::Button::new("Tách khung PNG + JSON"),
                                         )
                                         .clicked();
@@ -1586,7 +1605,7 @@ impl Studio {
                                     ui.label(notice);
                                 }
                                 if matches!(self.assets[i].format.as_str(), "GLB" | "GLTF") {
-                                    let ready = self.ready() && !model.lines.is_empty();
+                                    let ready = self.can_submit() && !model.lines.is_empty();
                                     let current_playable = self.motion.clip.is_none_or(|index| model.clips()[index].playable);
                                     render_model_sprite = model_sprite_controls(
                                         ui, &mut self.model_sprite, model,
@@ -1676,10 +1695,11 @@ impl Studio {
         ui.heading(self.view.title());
         ui.add_space(12.0);
         match self.view {
+            View::Queue => self.queue_view(ctx, ui),
             View::Log => {
                 let mut open = None;
                 let mut export = None;
-                let ready = self.ready();
+                let ready = self.can_submit();
                 if self.last_mpk_scan.is_some()
                     && self
                         .summary
@@ -1794,7 +1814,10 @@ impl Studio {
                 ui.label("Thư viện SQLite");
                 ui.label(self.db_path.display().to_string());
                 if ui
-                    .add_enabled(self.ready(), egui::Button::new("Sao lưu thư viện"))
+                    .add_enabled(
+                        self.db.is_some() && self.job.is_none() && self.suspended.is_none(),
+                        egui::Button::new("Sao lưu thư viện"),
+                    )
                     .clicked()
                 {
                     if let (Some(db), Some(destination)) = (
@@ -1866,12 +1889,7 @@ impl eframe::App for Studio {
                 .collect::<Vec<_>>()
         });
         if !dropped.is_empty() {
-            if self.ready() {
-                self.select_roots(dropped, ctx);
-            } else {
-                self.message =
-                    "Hoàn tất hoặc dừng tác vụ đang chạy trước khi thêm nguồn.".to_owned();
-            }
+            self.select_roots(dropped, ctx);
         }
 
         self.header(ctx);

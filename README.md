@@ -15,6 +15,12 @@ Tải ZIP Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/
    Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
 
+### Hàng đợi tác vụ
+
+Bạn có thể thêm lượt quét, nhập atlas, tính SHA-256, xuất tài nguyên hoặc dựng sprite trong khi app đang xử lý. App lưu cấu hình và thư mục đích của từng lượt rồi chạy theo thứ tự đã thêm. Mở **Hàng đợi tác vụ** để bỏ một lượt đang chờ, tạm dừng sau lượt hiện tại hoặc mở thư mục xuất từ kết quả gần đây.
+
+Khi mở lại app, chọn **Chạy tiếp** hoặc **Bỏ tác vụ** nếu có lượt dang dở. Nếu chỉ còn các lượt đang chờ, bấm **Chạy hàng đợi**. Một lượt lỗi cần được chạy lại hoặc bỏ qua trước khi app chuyển sang lượt kế tiếp.
+
 ### Nghe thử và xuất âm thanh
 
 Mở WAV, MP3, FLAC hoặc OGG Vorbis bằng **+ Tệp / Gói**, rồi chọn tệp trong **Âm thanh**. Trên Windows, bấm **Nghe thử** để phát tối đa 20 giây đầu. Khi đổi tài nguyên, app dừng đoạn đang phát.
@@ -130,7 +136,7 @@ Chọn một texture **CTEX** trong danh mục. Đánh dấu tệp, chọn **PNG
 
 Chọn một tệp GLB/glTF trong thư viện. Trong khung **Xem trước**, chọn tên clip thay cho **Tư thế gốc**, rồi bấm **Phát** hoặc kéo thanh thời gian. Bật **Hiện bộ xương** để đối chiếu khớp với lưới đang biến dạng. Bật **Hiện vật liệu và texture** để xem màu trên mô hình. Bản Windows kèm **Mau-Chuyen-Dong.glb** với texture PNG nhúng và bốn clip. Texture rời của glTF cần nằm đúng đường dẫn được tham chiếu trong tệp.
 
-Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính và tác vụ đang chạy. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Khi khởi động lại, nút **Chạy tiếp** mở lại tác vụ đã lưu. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
+Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính, tác vụ đang chạy, hàng đợi và 16 kết quả gần nhất. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
 
 ## Build từ mã nguồn
 

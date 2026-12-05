@@ -232,6 +232,13 @@ pub fn database(path: &Path) -> Result<Connection> {
            sha256 TEXT
          );
          CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS job_queue (
+           id INTEGER PRIMARY KEY,
+           title TEXT NOT NULL,
+           detail TEXT NOT NULL,
+           request TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS job_history (id INTEGER PRIMARY KEY, report TEXT NOT NULL);
          PRAGMA user_version = 1;
          COMMIT;",
     )?;

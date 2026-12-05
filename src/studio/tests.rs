@@ -89,6 +89,115 @@ fn poll_until(
 }
 
 #[test]
+fn queued_exports_resume_in_order_after_reopening_and_removing_one() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path().join("data");
+    let source = temp.path().join("frame.png");
+    image::RgbaImage::from_pixel(2, 1, image::Rgba([40, 50, 60, 128])).save(&source)?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, data.clone());
+    studio.open_inputs(vec![source], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let asset = studio.assets[0].clone();
+    let targets = (0..4)
+        .map(|_| jobs::output_dir(temp.path()))
+        .collect::<Result<Vec<_>>>()?;
+    for (target, format) in
+        targets
+            .iter()
+            .zip([Format::Png, Format::Webp, Format::Jpeg, Format::Tga])
+    {
+        studio.start(
+            Job::Export {
+                target: target.clone(),
+                assets: vec![asset.clone()],
+                format,
+            },
+            &ctx,
+        );
+    }
+    assert!(studio.job.is_some());
+    assert_eq!(studio.waiting_jobs.len(), 3);
+    assert_eq!(queue::waiting(studio.db.as_ref().unwrap())?.len(), 3);
+    studio.queue_paused = true;
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    assert!(targets[0].join("manifest.json").is_file());
+    assert!(targets[1..]
+        .iter()
+        .all(|target| !target.join("manifest.json").exists()));
+    drop(studio);
+
+    let mut studio = Studio::new(&ctx, None, data);
+    assert!(studio.queue_paused);
+    assert_eq!(studio.waiting_jobs.len(), 3);
+    assert!(studio.suspended.is_none());
+    studio.remove_waiting(studio.waiting_jobs[1].id);
+    studio.queue_paused = false;
+    studio.advance_queue(&ctx);
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && studio.waiting_jobs.is_empty()
+    })?;
+    assert!(targets[1].join("manifest.json").is_file());
+    assert!(!targets[2].join("manifest.json").exists());
+    assert!(targets[3].join("manifest.json").is_file());
+    let db = studio.db.as_ref().unwrap();
+    assert!(queue::waiting(db)?.is_empty());
+    assert!(catalog::get_state::<Job>(db, jobs::PENDING)?.is_none());
+    let history = queue::completed(db)?
+        .into_iter()
+        .filter_map(|entry| entry.output)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        history,
+        [targets[3].clone(), targets[1].clone(), targets[0].clone()]
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_pending_job_can_be_discarded_without_losing_the_queue() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path().join("data");
+    fs::create_dir(&data)?;
+    let db = catalog::database(&data.join("thu-vien.sqlite3"))?;
+    let source = temp.path().join("frame.png");
+    image::RgbaImage::new(1, 1).save(&source)?;
+    catalog::set_state(
+        &db,
+        jobs::PENDING,
+        &Job::ImportAtlas {
+            metadata: temp.path().join("missing.json"),
+            target: jobs::output_dir(temp.path())?,
+        },
+    )?;
+    queue::enqueue(
+        &db,
+        &Job::Scan {
+            roots: vec![source],
+        },
+    )?;
+    assert!(queue::promote(&db).is_err());
+    assert_eq!(queue::waiting(&db)?.len(), 1);
+    drop(db);
+
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, data);
+    assert!(studio.suspended.is_some());
+    studio.resume_pending(&ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    assert!(studio.suspended.is_some());
+    assert!(studio.assets.is_empty());
+    assert_eq!(studio.waiting_jobs.len(), 1);
+    studio.discard_pending(&ctx);
+    poll_until(&mut studio, &ctx, |studio| {
+        studio.job.is_none() && studio.waiting_jobs.is_empty()
+    })?;
+    assert!(studio.suspended.is_none());
+    assert_eq!(studio.assets[0].name, "frame.png");
+    Ok(())
+}
+
+#[test]
 fn atlas_import_opens_the_restored_sheet_ready_for_sprite_export() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let metadata = temp.path().join("atlas.json");
