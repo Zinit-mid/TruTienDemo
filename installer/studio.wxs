@@ -11,16 +11,73 @@
     <Condition Message="Game Asset Studio requires 64-bit Windows.">VersionNT64</Condition>
     <Icon Id="StudioIcon" SourceFile="$(var.StudioIcon)" />
     <Property Id="ARPPRODUCTICON" Value="StudioIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="MsiLogging" Value="voicewarmup" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Open Game Asset Studio from the Windows Start menu." />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="STUDIOPREVIOUSFOLDER">
+      <RegistrySearch Id="PreviousStudioFolder" Root="HKCU" Key="Software\GameAssetStudio\Installer"
+                      Name="InstallLocation" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[STUDIOPREVIOUSFOLDER]" Before="CostFinalize" Sequence="both">
+      STUDIOPREVIOUSFOLDER AND NOT INSTALLFOLDER
+    </SetProperty>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute">NOT REMOVE</SetProperty>
+
+    <UIRef Id="WixUI_Common" />
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="12" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="InvalidDirDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="UserExit" />
+      <Dialog Id="StudioWelcome" Width="370" Height="195" Title="[ProductName] Setup">
+        <Control Id="Title" Type="Text" X="20" Y="18" Width="330" Height="20" Text="{\WixUI_Font_Title}Game Asset Studio [ProductVersion]" />
+        <Control Id="Details" Type="Text" X="20" Y="49" Width="330" Height="38" Text="Choose a folder your Windows account can write to. Your existing library stays in its current location." />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="91" Width="330" Height="14" Text="Installation folder" />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="108" Width="252" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
+        <Control Id="Browse" Type="PushButton" X="283" Y="108" Width="67" Height="18" Text="Browse...">
+          <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+        </Control>
+        <Control Id="Separator" Type="Line" X="0" Y="152" Width="370" Height="0" />
+        <Control Id="Install" Type="PushButton" X="208" Y="165" Width="63" Height="18" Default="yes" Text="Install">
+          <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+          <Publish Event="DoAction" Value="WixUIValidatePath" Order="2">1</Publish>
+          <Publish Event="SpawnDialog" Value="InvalidDirDlg" Order="3"><![CDATA[WIXUI_INSTALLDIR_VALID <> "1"]]></Publish>
+          <Publish Event="EndDialog" Value="Return" Order="4">WIXUI_INSTALLDIR_VALID = "1"</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="283" Y="165" Width="67" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="DoAction" Value="WixUIValidatePath" Order="3">1</Publish>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SpawnDialog" Value="InvalidDirDlg" Order="4"><![CDATA[WIXUI_INSTALLDIR_VALID <> "1"]]></Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return">1</Publish>
+      <InstallUISequence>
+        <Show Dialog="StudioWelcome" Before="ProgressDlg">NOT Installed AND NOT REMOVE</Show>
+      </InstallUISequence>
+    </UI>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="INSTALLFOLDER" Name="GameAssetStudioApp">
-          <Component Id="StudioProgram" Guid="74B45C6D-6BB9-4176-9A74-B69853BD1180" Win64="yes">
+          <Component Id="StudioProgram" Guid="E184433A-E826-4A88-98CB-37C85762E9E6" Win64="yes">
             <File Id="StudioExe" Source="$(var.StudioExe)" Name="Game-Asset-Studio.exe" />
             <Shortcut Id="StudioShortcut" Directory="ProgramMenuFolder" Name="Game Asset Studio"
                       Target="[#StudioExe]" WorkingDirectory="INSTALLFOLDER" />
             <RegistryValue Root="HKCU" Key="Software\GameAssetStudio\Installer" Name="Version"
                            Value="$(var.ProductVersion)" Type="string" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\GameAssetStudio\Installer" Name="InstallLocation"
+                           Value="[INSTALLFOLDER]" Type="string" />
             <RemoveFolder Id="RemoveStudioFolder" On="uninstall" />
           </Component>
         </Directory>

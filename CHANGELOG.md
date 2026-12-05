@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.47
+
+- Bộ cài MSI có màn hình chọn thư mục, nút **Browse…**, tiến độ và thông báo hoàn tất.
+- Các lần cập nhật dùng lại thư mục cài đã chọn. Windows Installer ghi nhật ký khi cài và hiển thị lỗi trong luồng cập nhật.
+
 ## 0.18.46
 
 - Xem lớp gốc, phiên bản, tài nguyên nhúng và đường dẫn phụ thuộc của tệp Godot 4 nhị phân `.res` và `.scn`, kể cả trong PCK.

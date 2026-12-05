@@ -21,7 +21,7 @@ pub fn launch_installer(package: &Package, path: &Path) -> Result<()> {
     Command::new(executable)
         .arg("/i")
         .arg(path)
-        .args(["/passive", "/norestart"])
+        .args(["/qb!", "/norestart"])
         .spawn()
         .context("Không mở được Windows Installer")?;
     Ok(())
