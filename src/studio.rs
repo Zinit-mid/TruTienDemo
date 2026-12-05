@@ -22,6 +22,8 @@ const NAVY: Color32 = Color32::from_rgb(17, 24, 38);
 const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
+mod audio;
+
 #[cfg(test)]
 mod tests;
 
@@ -101,6 +103,7 @@ enum Loaded {
         gpu_downscaled: bool,
     },
     Model(model::Model),
+    Audio(media::audio::Pcm),
     Text(String),
 }
 
@@ -115,6 +118,7 @@ enum Preview {
     Loading,
     Picture(Picture),
     Model(model::Model),
+    Audio(media::audio::Pcm),
     Text(String),
     Error(String),
 }
@@ -147,6 +151,7 @@ pub struct Studio {
     preview_rx: mpsc::Receiver<PreviewEvent>,
     waiting_preview: Option<(u64, Asset)>,
     preview_busy: bool,
+    audio_player: audio::Player,
     motion: MotionPlayer,
     model_sprite: SpriteRenderOptions,
     model_sprite_clips: BTreeMap<usize, bool>,
@@ -235,6 +240,7 @@ impl Studio {
             preview_rx,
             waiting_preview: None,
             preview_busy: false,
+            audio_player: audio::Player::default(),
             motion: MotionPlayer::default(),
             model_sprite: SpriteRenderOptions::default(),
             model_sprite_clips: BTreeMap::new(),
@@ -463,6 +469,7 @@ impl Studio {
                     })
                 }
                 Ok(Some(Loaded::Model(model))) => Preview::Model(model),
+                Ok(Some(Loaded::Audio(clip))) => Preview::Audio(clip),
                 Ok(Some(Loaded::Text(text))) => Preview::Text(text),
                 Ok(None) => Preview::None,
                 Err(error) => Preview::Error(error),
@@ -484,6 +491,7 @@ impl Studio {
     }
 
     fn request_preview(&mut self) {
+        self.audio_player.stop();
         self.serial += 1;
         self.motion = MotionPlayer::default();
         self.model_sprite_clips.clear();
@@ -1321,6 +1329,7 @@ impl Studio {
                         let mut export_sprite = false;
                         let mut export_sprite_batch = false;
                         let mut render_model_sprite = false;
+                        let mut export_audio = false;
                         let mut setup_action = None;
                         match &self.photo {
                             Preview::Loading => {
@@ -1339,6 +1348,14 @@ impl Studio {
                                     .show(ui, |ui| {
                                         ui.monospace(text);
                                     });
+                            }
+                            Preview::Audio(clip) => {
+                                if let Err(error) = self.audio_player.controls(ui, clip) {
+                                    self.message = format!("Không nghe thử được: {error:#}");
+                                }
+                                export_audio = ui
+                                    .add_enabled(self.ready(), egui::Button::new("Xuất WAV…"))
+                                    .clicked();
                             }
                             Preview::Picture(picture) => {
                                 ui.label(format!("{} × {} px", picture.size[0], picture.size[1]));
@@ -1594,6 +1611,9 @@ impl Studio {
                                 SpriteSetupAction::Reload(dimensions) => self.load_sprite_setup(dimensions, true),
                             }
                         }
+                        if export_audio {
+                            self.choose_export_folder(vec![self.assets[i].clone()], Format::Wav, ctx);
+                        }
                         if let Some(parent) = (export_sprite_batch || export_sprite || render_model_sprite)
                             .then(pick_sprite_folder)
                             .flatten()
@@ -1812,7 +1832,7 @@ impl Studio {
                         ("Unity Mesh", "Xem và xuất GLB từ Mesh Unity Windows 2020.3–2022.3. Hỗ trợ đỉnh nhúng, dữ liệu .resS/.resource, skin với tối đa bốn ảnh hưởng mỗi đỉnh và tên, quan hệ xương từ cùng SerializedFile. Chọn Nguyên bản để lưu .unityobj."),
                         ("Unity AnimationClip", "Phát và xuất GLB các clip Legacy, kể cả quaternion nén, hoặc Generic dùng StreamedClip, DenseClip và ConstantClip. Hỗ trợ vị trí, xoay quaternion hoặc Euler, và tỷ lệ khớp đường dẫn xương."),
                         ("Unreal", "Nhận diện chữ ký UASSET."),
-                        ("Âm thanh", "Nhận diện chữ ký WAV, OGG, FLAC, MP3 có ID3. Hỗ trợ sao chép nguyên tệp."),
+                        ("Âm thanh", "Nghe thử trên Windows và xuất WAV 16-bit từ WAV, OGG Vorbis, FLAC và MP3 mono/stereo. Có thể lưu nguyên tệp."),
                         ("Chuyển 3D thành 2D", "Chưa có backend render sprite đa hướng trong phiên bản này."),
                     ] {
                         ui.label(RichText::new(name).strong().size(17.0));
@@ -1903,6 +1923,9 @@ fn section(ui: &mut egui::Ui, label: &str) {
 
 fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
     match (asset.group, asset.format.as_str()) {
+        (Group::Audio, _) if media::audio::supports(asset) => Ok(Some(Loaded::Audio(
+            media::audio::decode(asset, true, || Ok(()))?,
+        ))),
         (Group::Image, _) if media::is_previewable_image(asset) => {
             let original = media::decode(asset)?;
             let size = [original.width(), original.height()];

@@ -658,6 +658,7 @@ enum ExportData {
     Original,
     Image(RgbaImage),
     Mesh(Vec<u8>),
+    Audio(media::audio::Pcm),
 }
 
 fn output_format(asset: &Asset, requested: Format) -> Format {
@@ -667,15 +668,21 @@ fn output_format(asset: &Asset, requested: Format) -> Format {
         Format::Auto if mesh => Format::Glb,
         Format::Auto if image && asset.format != "PNG" => Format::Png,
         Format::Glb if mesh => Format::Glb,
+        Format::Wav if media::audio::supports(asset) => Format::Wav,
         Format::Png | Format::Webp | Format::Jpeg | Format::Tga if image => requested,
         _ => Format::Original,
     }
 }
 
-fn export_data(asset: &Asset, format: Format) -> Result<ExportData> {
+fn export_data(asset: &Asset, format: Format, control: &Control) -> Result<ExportData> {
     match format {
         Format::Original => Ok(ExportData::Original),
         Format::Glb => Ok(ExportData::Mesh(crate::model::mesh_glb(asset)?)),
+        Format::Wav => Ok(ExportData::Audio(media::audio::decode(
+            asset,
+            false,
+            || control.check(),
+        )?)),
         _ => Ok(ExportData::Image(media::decode(asset)?)),
     }
 }
@@ -736,7 +743,7 @@ fn export(
             if actual != Format::Original {
                 entry.format = actual.label().to_owned();
             }
-            let data = match export_data(asset, actual) {
+            let data = match export_data(asset, actual, run.control) {
                 Ok(data) => data,
                 Err(error) if format == Format::Auto && actual != Format::Original => {
                     run.control.check()?;
@@ -767,6 +774,7 @@ fn export(
                         staged.write_all(&glb)?;
                     }
                     ExportData::Image(pixels) => actual.encode(pixels, staged)?,
+                    ExportData::Audio(pcm) => pcm.write_wav(staged)?,
                     ExportData::Original => {
                         source::copy_and_hash(asset, staged, || run.control.check())?;
                     }

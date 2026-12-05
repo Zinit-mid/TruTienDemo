@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.36
+# Kiểm thử v0.18.37
+
+- Linux x86_64 đã qua kiểm tra format, Clippy và 68 bài kiểm thử, có nạp cảnh sprite trong Godot 4.7.2 headless. Ca âm thanh đối chiếu thứ tự mẫu stereo khi đổi WAV 8-bit sang 16-bit từ ZIP, giữ nguyên byte ở chế độ Nguyên bản và từ chối WAV bị cắt ngắn. Phần nghe thử dừng giải mã ở 20 giây, trong khi đường xuất đọc đủ 21 giây của mẫu.
+- Kiểm tra bổ sung với tín hiệu 440 Hz tự tạo ở 44.100 Hz xác nhận đọc WAV, MP3 không ID3, FLAC và OGG Vorbis. FLAC giải mã về đúng PCM nguồn. OGG Opus báo định dạng chưa được hỗ trợ.
+
+## Kết quả v0.18.36
 
 - Linux x86_64 đã qua format, Clippy và 66 bài kiểm thử. Ca atlas đa giác nhập cùng bộ khung cắt viền, xoay và có alpha qua JSON Hash và Array. Kiểm tra từng pixel đầu ra, vùng ngoài đa giác và các lỗi chỉ số tam giác, tam giác suy biến, tọa độ UV ngoài ảnh.
 - Các ca giao diện vẫn xuất được bộ sprite sang Godot. Godot 4.7.2 headless đã nạp cảnh xuất và kiểm tra số khung, kích thước, gốc sprite, FPS cùng chế độ lặp.

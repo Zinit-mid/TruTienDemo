@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.37
+
+- Nghe thử WAV, MP3, FLAC và OGG Vorbis mono hoặc stereo trong thư viện Windows. App phát tối đa 20 giây đầu và dừng khi đổi tài nguyên.
+- Xuất cả đoạn sang WAV PCM 16-bit từ tệp rời hoặc mục trong gói. Có thể xuất một tệp từ khung xem hoặc chọn WAV để xuất hàng loạt.
+
 ## 0.18.36
 
 - Nhập khung đa giác từ atlas TexturePacker JSON Hash và Array. App phục hồi cả khung cắt viền, khung xoay và alpha, đồng thời giữ trong suốt vùng ngoài đa giác.

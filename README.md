@@ -15,6 +15,12 @@ Tải ZIP Windows x64 tại [Releases](https://github.com/Zinit-mid/TruTienDemo/
    Với danh sách gồm nhiều loại tài nguyên, chọn **Tự động** để xuất ảnh sang PNG, Mesh Unity hoặc mesh tĩnh Messiah tương thích sang GLB và sao chép nguyên bản các tệp khác. Ảnh PNG có sẵn được giữ nguyên byte. Khi không chuyển đổi được ảnh hoặc mesh, app thử xuất nguyên bản và ghi lý do vào nhật ký cùng trường `fallback` trong manifest.
 5. Xem **Nhật ký** để kiểm tra tệp có lỗi. Tính **SHA-256** để phát hiện tệp trùng nội dung. Mục **Cài đặt** cho phép sao lưu thư viện.
 
+### Nghe thử và xuất âm thanh
+
+Mở WAV, MP3, FLAC hoặc OGG Vorbis bằng **+ Tệp / Gói**, rồi chọn tệp trong **Âm thanh**. Trên Windows, bấm **Nghe thử** để phát tối đa 20 giây đầu. Khi đổi tài nguyên, app dừng đoạn đang phát.
+
+Bấm **Xuất WAV…** ở khung xem, hoặc chọn **WAV** trên thanh công cụ để xuất hàng loạt. Đầu ra là WAV PCM 16-bit giữ tần số lấy mẫu và số kênh mono hoặc stereo. App xuất cả đoạn và hỗ trợ các tệp âm thanh đọc được từ gói. Chọn **Nguyên bản** để giữ byte nguồn, ví dụ với OGG Opus hoặc AudioClip nội bộ Unity.
+
 ### Xuất chuyển động 2D từ sprite sheet
 
 Gói Windows có sẵn **Mau-Sprite.png**, một sprite sheet robot nền trong suốt. Chọn lưới **4 cột × 2 hàng**, dùng khung **1–4** cho `idle` và **5–8** cho `run`. Sau khi xuất, bấm **Mở thư mục xuất** ở thanh trạng thái để lấy cả thư mục đưa vào Godot.

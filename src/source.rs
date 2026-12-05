@@ -120,8 +120,19 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
         (b"ID3", "MP3"),
     ] {
         if head.starts_with(sig) {
-            return (Group::Audio, format, Some("Xuất nguyên tệp"));
+            return (Group::Audio, format, None);
         }
+    }
+    if ext.eq_ignore_ascii_case("mp3")
+        && head.len() >= 4
+        && head[0] == 0xff
+        && head[1] & 0xe0 == 0xe0
+        && head[1] & 0x18 != 0x08
+        && head[1] & 0x06 == 0x02
+        && !matches!(head[2] & 0xf0, 0 | 0xf0)
+        && head[2] & 0x0c != 0x0c
+    {
+        return (Group::Audio, "MP3", None);
     }
     for (sig, format, message) in [
         (

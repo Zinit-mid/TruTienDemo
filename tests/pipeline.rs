@@ -31,6 +31,102 @@ fn scan(roots: Vec<PathBuf>, db: &rusqlite::Connection) -> Result<(Vec<Asset>, j
     Ok((catalog::assets(db)?, summary))
 }
 
+fn wav_u8(channels: u16, samples: &[u8]) -> Vec<u8> {
+    assert_eq!(samples.len() % 2, 0);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(channels.to_le_bytes());
+    wav.extend(8000u32.to_le_bytes());
+    wav.extend((8000u32 * u32::from(channels)).to_le_bytes());
+    wav.extend(channels.to_le_bytes());
+    wav.extend(8u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((samples.len() as u32).to_le_bytes());
+    wav.extend(samples);
+    wav
+}
+
+#[test]
+fn audio_from_zip_exports_interleaved_pcm_and_preserves_original() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let original = wav_u8(2, &[0, 255, 128, 192]);
+    let archive = temp.path().join("audio.zip");
+    let mut zip = ZipWriter::new(File::create(&archive)?);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    zip.start_file("sound/buoc-chan.wav", options)?;
+    zip.write_all(&original)?;
+    zip.finish()?;
+    let db = catalog::database(&temp.path().join("audio.sqlite3"))?;
+    let (assets, _) = scan(vec![archive], &db)?;
+    let asset = assets
+        .iter()
+        .find(|asset| asset.group == Group::Audio)
+        .unwrap();
+    for format in [Format::Wav, Format::Original] {
+        let target = jobs::output_dir(temp.path())?;
+        let job = Job::Export {
+            target: target.clone(),
+            assets: vec![asset.clone()],
+            format,
+        };
+        jobs::execute(&db, &job, &Control::default(), |_| {})?;
+        let manifest = read_json(&target.join("manifest.json"))?;
+        let row = &manifest["assets"][0];
+        assert!(row["error"].is_null());
+        let output = fs::read(target.join(row["path"].as_str().unwrap()))?;
+        if format == Format::Wav {
+            assert_eq!(&output[12..16], b"fmt ");
+            assert_eq!(&output[20..24], &[1, 0, 2, 0]);
+            assert_eq!(&output[24..28], &8000u32.to_le_bytes());
+            assert_eq!(&output[34..36], &16u16.to_le_bytes());
+            assert_eq!(&output[40..44], &8u32.to_le_bytes());
+            assert_eq!(&output[44..], &[0, 128, 0, 127, 0, 0, 0, 64]);
+        } else {
+            assert_eq!(output, original);
+        }
+    }
+    assert_eq!(source::bytes(asset, 1024)?, original);
+    Ok(())
+}
+
+#[test]
+fn audio_preview_is_bounded_and_does_not_truncate_wav_export() -> Result<()> {
+    use game_asset_studio::media::audio::{self, PREVIEW_SECONDS};
+    let temp = tempfile::tempdir()?;
+    let full = temp.path().join("long.wav");
+    fs::write(&full, wav_u8(1, &vec![192; 21 * 8000]))?;
+    let bad = temp.path().join("bad.wav");
+    fs::write(&bad, &wav_u8(1, &[192; 8])[..45])?;
+    let db = catalog::database(&temp.path().join("audio.sqlite3"))?;
+    let (assets, _) = scan(vec![full, bad], &db)?;
+    let full = assets
+        .iter()
+        .find(|asset| asset.name == "long.wav")
+        .unwrap();
+    let preview = audio::decode(full, true, || Ok(()))?;
+    assert!(preview.clipped_preview);
+    assert_eq!(preview.channels(), 1);
+    assert_eq!(preview.sample_rate(), 8000);
+    assert_eq!(
+        preview.duration(),
+        std::time::Duration::from_secs(PREVIEW_SECONDS.into())
+    );
+    let complete = audio::decode(full, false, || Ok(()))?;
+    assert!(!complete.clipped_preview);
+    assert_eq!(complete.duration(), std::time::Duration::from_secs(21));
+    let bad = assets.iter().find(|asset| asset.name == "bad.wav").unwrap();
+    let error = audio::decode(bad, false, || Ok(())).err().unwrap();
+    assert!(error.to_string().contains("bị cắt ngắn"));
+    assert_eq!(
+        source::detect(&[0xff, 0xfb, 0x90, 0x64], "mp3").0,
+        Group::Audio
+    );
+    Ok(())
+}
+
 #[test]
 fn scan_zip_unicode_skip_bad_paths_and_keep_source_unchanged() -> Result<()> {
     let temp = tempfile::tempdir()?;

@@ -9,6 +9,7 @@ use std::io::{BufWriter, Cursor, Seek, Write};
 use std::ops::Range;
 
 pub(crate) mod atlas;
+pub mod audio;
 mod bc;
 mod ctex;
 mod messiah_texture;
@@ -98,10 +99,11 @@ pub enum Format {
     Jpeg,
     Tga,
     Glb,
+    Wav,
 }
 
 impl Format {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Original,
         Self::Auto,
         Self::Png,
@@ -109,6 +111,7 @@ impl Format {
         Self::Jpeg,
         Self::Tga,
         Self::Glb,
+        Self::Wav,
     ];
 
     pub fn label(self) -> &'static str {
@@ -120,6 +123,7 @@ impl Format {
             Self::Jpeg => "JPEG",
             Self::Tga => "TGA",
             Self::Glb => "GLB",
+            Self::Wav => "WAV",
         }
     }
 
@@ -131,12 +135,15 @@ impl Format {
             Self::Jpeg => Some("jpg"),
             Self::Tga => Some("tga"),
             Self::Glb => Some("glb"),
+            Self::Wav => Some("wav"),
         }
     }
 
     pub fn encode(self, pixels: RgbaImage, output: impl Write + Seek) -> Result<()> {
         let format = match self {
-            Self::Original | Self::Auto | Self::Glb => bail!("Cần chọn định dạng ảnh đầu ra"),
+            Self::Original | Self::Auto | Self::Glb | Self::Wav => {
+                bail!("Cần chọn định dạng ảnh đầu ra")
+            }
             Self::Png => ImageFormat::Png,
             Self::Webp => ImageFormat::WebP,
             Self::Jpeg => ImageFormat::Jpeg,
