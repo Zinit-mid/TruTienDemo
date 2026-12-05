@@ -1,7 +1,7 @@
 use super::{Job, Summary, PENDING};
 use crate::catalog;
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -55,7 +55,7 @@ pub fn remove(db: &Connection, id: i64) -> Result<()> {
 }
 
 pub fn promote(db: &Connection) -> Result<Option<(i64, Job)>> {
-    let tx = db.unchecked_transaction()?;
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let active: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM state WHERE key=?1)",
         [PENDING],

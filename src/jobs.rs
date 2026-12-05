@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{anyhow, ensure, Result};
 use image::{Rgba, RgbaImage};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -216,7 +216,7 @@ pub fn output_dir(parent: &Path) -> Result<PathBuf> {
 }
 
 pub fn persist_summary(db: &Connection, summary: &Summary) -> Result<()> {
-    let transaction = db.unchecked_transaction()?;
+    let transaction = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     if summary.mpk_results.is_empty() {
         if let Some(previous) = catalog::get_state::<Summary>(&transaction, LAST_RUN)?
             .filter(|previous| !previous.mpk_results.is_empty())

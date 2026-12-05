@@ -1,6 +1,6 @@
 use crate::media::SpriteSetup;
 use anyhow::{bail, ensure, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -205,7 +205,7 @@ pub fn source_folders(db: &Connection) -> Result<BTreeSet<PathBuf>> {
 
 pub(crate) fn add_source_folders(db: &Connection, discovered: BTreeSet<PathBuf>) -> Result<()> {
     if !discovered.is_empty() {
-        let transaction = db.unchecked_transaction()?;
+        let transaction = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
         let mut folders = source_folders(&transaction)?;
         folders.extend(discovered);
         set_state(&transaction, SOURCE_FOLDERS, &folders)?;
@@ -223,7 +223,7 @@ pub fn database(path: &Path) -> Result<Connection> {
     }
     db.execute_batch(
         "PRAGMA journal_mode=WAL;
-         BEGIN;
+         BEGIN IMMEDIATE;
          CREATE TABLE IF NOT EXISTS asset (
            id TEXT PRIMARY KEY NOT NULL,
            data TEXT NOT NULL,

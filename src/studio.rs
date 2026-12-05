@@ -1,4 +1,5 @@
 use crate::model_view::{self, Camera, Renderer};
+use anyhow::Context;
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
@@ -354,12 +355,13 @@ impl Studio {
         let (tx, updates) = mpsc::channel();
         thread::spawn(move || {
             let result = (|| -> anyhow::Result<Summary> {
-                let db = catalog::database(&db_path)?;
+                let db =
+                    catalog::database(&db_path).context("Không mở được thư viện cho tác vụ")?;
                 let summary = jobs::execute(&db, &request, &worker_control, |progress| {
                     let _ = tx.send(TaskEvent::Progress(progress));
                     context.request_repaint();
                 })?;
-                jobs::persist_summary(&db, &summary)?;
+                jobs::persist_summary(&db, &summary).context("Không lưu được kết quả tác vụ")?;
                 Ok(summary)
             })();
             let _ = tx.send(TaskEvent::Done(result.map_err(|err| format!("{err:#}"))));

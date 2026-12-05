@@ -1,7 +1,8 @@
 # Kiểm thử v0.18.38
 
-- Linux x86_64 đã qua format, Clippy và 70 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Linux x86_64 đã qua format, Clippy và 71 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca hàng đợi thêm nhiều lượt xuất trong lúc một lượt đang chạy, tạm dừng, mở lại thư viện, bỏ một lượt và kiểm tra thứ tự của các tệp xuất cùng lịch sử. Ca khôi phục đọc một tác vụ dang dở theo cấu trúc SQLite của bản trước, thử chạy lại rồi bỏ tác vụ lỗi và xác nhận lượt sau vẫn chạy.
+- Ca ghi đồng thời giữ giao dịch thêm vào hàng đợi chưa hoàn tất trong lúc luồng nền mở thư viện. Sau khi giao dịch hoàn tất, luồng nền tiếp tục và đọc được lượt vừa thêm.
 
 ## Kết quả v0.18.37
 

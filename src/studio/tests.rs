@@ -121,7 +121,11 @@ fn queued_exports_resume_in_order_after_reopening_and_removing_one() -> Result<(
     assert_eq!(queue::waiting(studio.db.as_ref().unwrap())?.len(), 3);
     studio.queue_paused = true;
     poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
-    assert!(targets[0].join("manifest.json").is_file());
+    assert!(
+        targets[0].join("manifest.json").is_file(),
+        "{}",
+        studio.message
+    );
     assert!(targets[1..]
         .iter()
         .all(|target| !target.join("manifest.json").exists()));
@@ -137,7 +141,11 @@ fn queued_exports_resume_in_order_after_reopening_and_removing_one() -> Result<(
     poll_until(&mut studio, &ctx, |studio| {
         studio.job.is_none() && studio.waiting_jobs.is_empty()
     })?;
-    assert!(targets[1].join("manifest.json").is_file());
+    assert!(
+        targets[1].join("manifest.json").is_file(),
+        "{}",
+        studio.message
+    );
     assert!(!targets[2].join("manifest.json").exists());
     assert!(targets[3].join("manifest.json").is_file());
     let db = studio.db.as_ref().unwrap();
@@ -194,6 +202,36 @@ fn failed_pending_job_can_be_discarded_without_losing_the_queue() -> Result<()> 
     })?;
     assert!(studio.suspended.is_none());
     assert_eq!(studio.assets[0].name, "frame.png");
+    Ok(())
+}
+
+#[test]
+fn opening_worker_database_waits_for_a_concurrent_queue_write() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("studio.sqlite3");
+    let db = catalog::database(&path)?;
+    let writer =
+        rusqlite::Transaction::new_unchecked(&db, rusqlite::TransactionBehavior::Immediate)?;
+    queue::enqueue(&writer, &Job::Scan { roots: vec![] })?;
+    let (started_tx, started_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _ = started_tx.send(());
+        let result = catalog::database(&path).and_then(|db| queue::waiting(&db));
+        let _ = result_tx.send(result);
+    });
+    started_rx.recv_timeout(Duration::from_secs(2))?;
+    let before_commit = result_rx.recv_timeout(Duration::from_millis(125));
+    writer.commit()?;
+    let result = match before_commit {
+        Ok(result) => result?,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            result_rx.recv_timeout(Duration::from_secs(4))??
+        }
+        Err(error) => return Err(error.into()),
+    };
+    worker.join().expect("Luồng kiểm thử SQLite đã dừng");
+    assert_eq!(result.len(), 1);
     Ok(())
 }
 
