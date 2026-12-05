@@ -145,7 +145,7 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     poll_until(&mut studio, &ctx, |studio| {
         matches!(studio.photo, Preview::Model(_))
     })?;
-    studio.model_sprite.size = 64;
+    studio.model_sprite.size = 128;
     studio.model_sprite.fps = 2;
     click_sprite_control(&mut studio, &ctx, temp.path(), "Chọn nhiều clip")?;
     click_sprite_control(&mut studio, &ctx, temp.path(), "Turn")?;
@@ -164,6 +164,9 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
     assert_eq!(studio.sprite.clip.frames, Some([1, 4]));
     click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất Godot dạng atlas")?;
     assert!(studio.settings.godot_atlas);
+    click_sprite_control(&mut studio, &ctx, temp.path(), "Tự động")?;
+    click_sprite_control(&mut studio, &ctx, temp.path(), "512 px")?;
+    assert_eq!(studio.settings.godot_atlas_page_size, Some(512));
     click_sprite_control(&mut studio, &ctx, temp.path(), "Xuất bộ chuyển động Godot")?;
     assert!(studio.job.is_some());
     poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
@@ -172,7 +175,9 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
         .as_ref()
         .and_then(|summary| summary.output.as_ref())
         .context("Chưa xuất sprite")?;
-    assert!(target.join("SpriteAtlas.png").is_file());
+    assert!(target.join("SpriteAtlas-001.png").is_file());
+    assert!(target.join("SpriteAtlas-002.png").is_file());
+    assert!(target.join("SpriteAtlas-003.png").is_file());
     assert!(!target.join("Animations").exists());
     validate_in_godot(
         temp.path(),
@@ -184,11 +189,13 @@ fn model_sprite_button_opens_the_sheet_and_exports_godot_directions() -> Result<
         and frames.get_animation_speed("Turn_huong_180") == 2
         and frames.get_animation_loop("Lift_huong_090")
         and not frames.get_animation_loop("Turn_huong_270")
-        and frames.get_frame_texture("Turn_huong_000", 0).get_image().get_size() == Vector2i(64, 64)
+        and frames.get_frame_texture("Turn_huong_000", 0).get_image().get_size() == Vector2i(128, 128)
         and frames.get_frame_texture("Turn_huong_000", 0) is AtlasTexture
         and frames.get_frame_texture("Turn_huong_000", 0).filter_clip
-        and frames.get_frame_texture("Turn_huong_000", 0).atlas == frames.get_frame_texture("Lift_huong_090", 1).atlas
-        and sprite.offset == Vector2(0, -32)
+        and frames.get_frame_texture("Lift_huong_000", 0).atlas == frames.get_frame_texture("Lift_huong_090", 1).atlas
+        and frames.get_frame_texture("Turn_huong_270", 0).atlas != frames.get_frame_texture("Turn_huong_270", 4).atlas
+        and frames.get_frame_texture("Turn_huong_270", 4).atlas.get_width() <= 512
+        and sprite.offset == Vector2(0, -64)
     "#,
     )?;
     Ok(())

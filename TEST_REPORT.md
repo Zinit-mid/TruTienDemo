@@ -1,4 +1,9 @@
-# Kiểm thử v0.18.33
+# Kiểm thử v0.18.34
+
+- Linux x86_64 đã qua format, Clippy và 64 bài kiểm thử. Kiểm tra hai trang 512 px, màu và alpha của từng vùng, hoạt ảnh dùng khung từ nhiều trang, kết quả xuất lặp, từ chối khung quá lớn và xuất atlas một trang.
+- Ca giao diện egui chọn giới hạn 512 px và xuất 36 khung 128 px thành ba trang. Godot 4.7.2 headless đã mở một cảnh và đối chiếu những khung thuộc hai trang của cùng một clip.
+
+## Kết quả v0.18.33
 
 - Linux x86_64 đã qua format, Clippy và 63 bài kiểm thử. Ca atlas kiểm tra xuất lặp, PNG có alpha, lưới có viền và khoảng cách, bỏ các khung ngoài đoạn, dùng chung khung và giữ thứ tự phát ngược hoặc qua lại. Tác vụ cũ tiếp tục dùng các PNG riêng.
 - Ca giao diện egui bật atlas và xuất nhiều hướng từ hai clip GLB. Godot 4.7.2 headless đã mở cảnh xuất, xác nhận các clip trỏ về cùng PNG qua AtlasTexture và kiểm tra kích thước, thứ tự khung, FPS, vòng lặp cùng gốc sprite.

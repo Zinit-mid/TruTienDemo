@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.34
+
+- Chọn cạnh tối đa cho mỗi trang atlas Godot, từ 512 đến 8.192 px. App tự chia PNG khi cần và giữ toàn bộ clip trong cùng một cảnh.
+- JSON ghi danh sách trang và vùng ảnh của từng khung. Xuất một trang vẫn dùng tên `SpriteAtlas.png`.
+
 ## 0.18.33
 
 - Thêm **Xuất Godot dạng atlas** để gom các khung trong bộ chuyển động vào một `SpriteAtlas.png`. Các clip chia sẻ những vùng ảnh dùng chung.

@@ -1,24 +1,39 @@
 use super::{atomic, Control};
 use crate::media::Frame;
 use anyhow::{Context, Result};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
 pub(super) const FRAMES: &str = "SpriteFrames.tres";
 pub(super) const SCENE: &str = "AnimatedSprite2D.tscn";
-pub(super) const ATLAS: &str = "SpriteAtlas.png";
+#[derive(Serialize)]
+pub(super) struct AtlasPage {
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+    pub sha256: String,
+}
+
+pub(super) struct AtlasRegion {
+    pub page: usize,
+    pub rect: Frame,
+}
 
 pub(super) enum FrameTextures<'a> {
     Files(&'a BTreeSet<u32>),
-    Atlas(&'a BTreeMap<u32, Frame>),
+    Atlas {
+        pages: &'a [AtlasPage],
+        regions: &'a BTreeMap<u32, AtlasRegion>,
+    },
 }
 
 impl FrameTextures<'_> {
     fn write(&self, file: &mut impl Write, control: &Control) -> Result<&'static str> {
         let count = match self {
             Self::Files(indices) => indices.len() + 1,
-            Self::Atlas(regions) => regions.len() + 2,
+            Self::Atlas { pages, regions } => regions.len() + pages.len() + 1,
         };
         writeln!(
             file,
@@ -36,17 +51,35 @@ impl FrameTextures<'_> {
                 }
                 Ok("ExtResource")
             }
-            Self::Atlas(regions) => {
-                writeln!(
-                    file,
-                    "[ext_resource type=\"Texture2D\" path=\"{ATLAS}\" id=\"atlas\"]"
-                )?;
-                for (&index, region) in *regions {
+            Self::Atlas { pages, regions } => {
+                let atlas_id = |index| {
+                    if pages.len() == 1 {
+                        "atlas".to_owned()
+                    } else {
+                        format!("atlas_{}", index + 1)
+                    }
+                };
+                for (index, page) in pages.iter().enumerate() {
                     control.check()?;
                     writeln!(
                         file,
-                        "\n[sub_resource type=\"AtlasTexture\" id=\"{}\"]\natlas = ExtResource(\"atlas\")\nregion = Rect2({}, {}, {}, {})\nfilter_clip = true",
-                        index + 1, region.x, region.y, region.width, region.height
+                        "[ext_resource type=\"Texture2D\" path=\"{}\" id=\"{}\"]",
+                        page.path,
+                        atlas_id(index)
+                    )?;
+                }
+                for (&index, region) in *regions {
+                    control.check()?;
+                    let Frame {
+                        x,
+                        y,
+                        width,
+                        height,
+                    } = region.rect;
+                    writeln!(
+                        file,
+                        "\n[sub_resource type=\"AtlasTexture\" id=\"{}\"]\natlas = ExtResource(\"{}\")\nregion = Rect2({x}, {y}, {width}, {height})\nfilter_clip = true",
+                        index + 1, atlas_id(region.page)
                     )?;
                 }
                 Ok("SubResource")

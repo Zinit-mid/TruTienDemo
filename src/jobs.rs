@@ -23,6 +23,7 @@ mod godot_sprite;
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
 pub const LAST_MPK_SCAN: &str = "last_mpk_scan";
+pub const GODOT_ATLAS_PAGE_SIZES: [u32; 5] = [512, 1024, 2048, 4096, media::MAX_IMAGE_SIDE];
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Job {
@@ -66,6 +67,8 @@ pub enum Job {
         clips: Vec<NamedSpriteClip>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         atlas: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        atlas_page_size: Option<u32>,
     },
     Hash {
         assets: Vec<Asset>,
@@ -285,8 +288,17 @@ pub fn execute(
             padding,
             clips,
             atlas,
+            atlas_page_size,
         } => (
-            godot_sprite_batch(target, asset, *grid, *padding, clips, *atlas, &mut run),
+            godot_sprite_batch(
+                target,
+                asset,
+                *grid,
+                *padding,
+                clips,
+                atlas.then_some(atlas_page_size.unwrap_or(media::MAX_IMAGE_SIDE)),
+                &mut run,
+            ),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),
@@ -879,7 +891,7 @@ fn godot_sprite_batch(
     grid: Grid,
     padding: GridPadding,
     clips: &[NamedSpriteClip],
-    atlas: bool,
+    atlas_page_size: Option<u32>,
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<()> {
     run.control.check()?;
@@ -916,16 +928,19 @@ fn godot_sprite_batch(
         .flat_map(|clip| clip.indices.iter().copied())
         .collect();
     run.progress.total = Some(used.len());
-    let (exported, atlas_metadata) = if atlas {
-        let atlas = write_godot_atlas(target, &image, &frames, &used, run)?;
+    let (exported, atlas_pages) = if let Some(maximum) = atlas_page_size {
+        let atlas = write_godot_atlas(target, &image, &frames, &used, maximum, run)?;
         godot_sprite::write(
             target,
             &animations,
-            godot_sprite::FrameTextures::Atlas(&atlas.regions),
+            godot_sprite::FrameTextures::Atlas {
+                pages: &atlas.pages,
+                regions: &atlas.regions,
+            },
             frames[0].height,
             run.control,
         )?;
-        (atlas.entries, Some(atlas.metadata))
+        (atlas.entries, atlas.pages)
     } else {
         let directory = prepare_folder(target, "Animations")?;
         let mut exported = Vec::with_capacity(used.len());
@@ -943,7 +958,7 @@ fn godot_sprite_batch(
             frames[0].height,
             run.control,
         )?;
-        (exported, None)
+        (exported, Vec::new())
     };
     let clips: Vec<_> = animations
         .iter()
@@ -955,13 +970,15 @@ fn godot_sprite_batch(
         })
         .collect();
     let mut manifest = json!({
-        "schema_version": if atlas { 3 } else { 2 }, "source": asset.origin.display(), "asset_id": asset.id,
+        "schema_version": match atlas_pages.len() { 0 => 2, 1 => 3, _ => 4 }, "source": asset.origin.display(), "asset_id": asset.id,
         "rows": grid.rows, "columns": grid.columns, "order": "row-major",
         "frames": exported, "clips": clips,
         "godot": {"sprite_frames": godot_sprite::FRAMES, "scene": godot_sprite::SCENE},
     });
-    if let Some(metadata) = atlas_metadata {
-        manifest["atlas"] = metadata;
+    match atlas_pages.as_slice() {
+        [] => {}
+        [page] => manifest["atlas"] = json!(page),
+        pages => manifest["atlases"] = json!(pages),
     }
     if padding != GridPadding::default() {
         manifest["padding"] = json!(padding);
@@ -971,8 +988,8 @@ fn godot_sprite_batch(
 
 struct GodotAtlas {
     entries: Vec<Value>,
-    regions: BTreeMap<u32, media::Frame>,
-    metadata: Value,
+    regions: BTreeMap<u32, godot_sprite::AtlasRegion>,
+    pages: Vec<godot_sprite::AtlasPage>,
 }
 
 fn write_godot_atlas(
@@ -980,6 +997,7 @@ fn write_godot_atlas(
     image: &RgbaImage,
     frames: &[media::Frame],
     used: &BTreeSet<u32>,
+    maximum: u32,
     run: &mut Run<impl FnMut(Progress)>,
 ) -> Result<GodotAtlas> {
     ensure!(
@@ -987,54 +1005,85 @@ fn write_godot_atlas(
         "Thư mục xuất không hợp lệ"
     );
     let [width, height] = [frames[0].width, frames[0].height];
+    ensure!(
+        GODOT_ATLAS_PAGE_SIZES.contains(&maximum),
+        "Giới hạn trang atlas không hợp lệ"
+    );
+    ensure!(width <= maximum && height <= maximum,
+        "Khung {width} × {height} px vượt giới hạn trang {maximum} px. Hãy chọn kích thước trang lớn hơn");
+    let max_columns = maximum / width;
+    let max_rows = maximum / height;
+    let row_capacity = |columns| {
+        let row_pixels = u64::from(columns * width) * u64::from(height);
+        max_rows.min((media::MAX_IMAGE_AREA / row_pixels) as u32)
+    };
+    let capacity = (1..=max_columns)
+        .map(|columns| columns * row_capacity(columns))
+        .max()
+        .filter(|&value| value > 0)
+        .ok_or_else(|| anyhow!("Khung vượt giới hạn diện tích của PNG"))?;
     let count = used.len() as u32;
-    let columns = (1..=count.min(8192 / width))
-        .filter(|&columns| {
-            media::check_size(columns * width, count.div_ceil(columns) * height).is_ok()
-        })
-        .min_by_key(|&columns| {
-            let w = columns * width;
-            let h = count.div_ceil(columns) * height;
-            (w.max(h), w * h)
-        })
-        .ok_or_else(|| anyhow!("Các khung đã chọn vượt giới hạn kích thước của một atlas PNG"))?;
-    let [atlas_width, atlas_height] = [columns * width, count.div_ceil(columns) * height];
-    let mut sheet = RgbaImage::new(atlas_width, atlas_height);
+    let page_count = count.div_ceil(capacity);
     let mut regions = BTreeMap::new();
     let mut entries = Vec::with_capacity(used.len());
-    for (slot, &index) in (0u32..).zip(used) {
+    let mut pages = Vec::with_capacity(page_count as usize);
+    let mut indices = used.iter().copied();
+    for page in 0..page_count {
         run.control.check()?;
-        let source = frames[index as usize];
-        let region = media::Frame {
-            x: (slot % columns) * width,
-            y: (slot / columns) * height,
-            width,
-            height,
+        let length = (count - page * capacity).min(capacity);
+        let columns = (1..=length.min(max_columns))
+            .filter(|&columns| length.div_ceil(columns) <= row_capacity(columns))
+            .min_by_key(|&columns| {
+                let w = columns * width;
+                let h = length.div_ceil(columns) * height;
+                (w.max(h), w * h)
+            })
+            .ok_or_else(|| anyhow!("Không xếp được các khung trong trang atlas"))?;
+        let [atlas_width, atlas_height] = [columns * width, length.div_ceil(columns) * height];
+        let path = if page_count == 1 {
+            "SpriteAtlas.png".to_owned()
+        } else {
+            format!("SpriteAtlas-{:03}.png", page + 1)
         };
-        let pixels = media::frame_image(image, source);
-        image::imageops::replace(
-            &mut sheet,
-            &pixels,
-            i64::from(region.x),
-            i64::from(region.y),
-        );
-        let mut entry = sprite_frame_metadata(godot_sprite::ATLAS, source, &pixels);
-        entry["source_index"] = json!(index);
-        entry["atlas_rect"] = json!([region.x, region.y, region.width, region.height]);
-        entries.push(entry);
-        regions.insert(index, region);
-        run.progress.done += 1;
-        run.change(format!("{} · khung {}", godot_sprite::ATLAS, index + 1));
+        let mut sheet = RgbaImage::new(atlas_width, atlas_height);
+        for (slot, index) in (0u32..).zip(indices.by_ref().take(length as usize)) {
+            run.control.check()?;
+            let source = frames[index as usize];
+            let rect = media::Frame {
+                x: (slot % columns) * width,
+                y: (slot / columns) * height,
+                width,
+                height,
+            };
+            let pixels = media::frame_image(image, source);
+            image::imageops::replace(&mut sheet, &pixels, i64::from(rect.x), i64::from(rect.y));
+            let mut entry = sprite_frame_metadata(&path, source, &pixels);
+            entry["source_index"] = json!(index);
+            entry["atlas_rect"] = json!([rect.x, rect.y, rect.width, rect.height]);
+            entries.push(entry);
+            regions.insert(
+                index,
+                godot_sprite::AtlasRegion {
+                    page: page as usize,
+                    rect,
+                },
+            );
+            run.progress.done += 1;
+            run.change(format!("{path} · khung {}", index + 1));
+        }
+        let (sha256, bytes) = write_sprite_sheet(&target.join(&path), sheet, run.control)?;
+        run.progress.bytes += bytes;
+        pages.push(godot_sprite::AtlasPage {
+            path,
+            width: atlas_width,
+            height: atlas_height,
+            sha256,
+        });
     }
-    let (sha256, bytes) =
-        write_sprite_sheet(&target.join(godot_sprite::ATLAS), sheet, run.control)?;
-    run.progress.bytes = bytes;
     Ok(GodotAtlas {
         entries,
         regions,
-        metadata: json!({
-            "path": godot_sprite::ATLAS, "width": atlas_width, "height": atlas_height, "sha256": sha256,
-        }),
+        pages,
     })
 }
 

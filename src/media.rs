@@ -14,6 +14,8 @@ mod ctex;
 mod messiah_texture;
 mod unity_texture;
 
+pub(crate) const MAX_IMAGE_AREA: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_SIDE: u32 = 8192;
 pub(crate) const READ_LIMIT: u64 = 128 * 1024 * 1024;
 
 pub fn is_previewable_image(asset: &Asset) -> bool {
@@ -77,11 +79,11 @@ fn decode_raster(data: &[u8], format: Option<ImageFormat>) -> Result<RgbaImage> 
 
 pub(crate) fn check_size(width: u32, height: u32) -> Result<()> {
     ensure!(
-        (1..=8192).contains(&width) && (1..=8192).contains(&height),
+        (1..=MAX_IMAGE_SIDE).contains(&width) && (1..=MAX_IMAGE_SIDE).contains(&height),
         "Kích thước ảnh phải từ 1 đến 8192 pixel mỗi chiều"
     );
     ensure!(
-        u64::from(width) * u64::from(height) <= 32 * 1024 * 1024,
+        u64::from(width) * u64::from(height) <= MAX_IMAGE_AREA,
         "Ảnh vượt giới hạn 32 megapixel"
     );
     Ok(())

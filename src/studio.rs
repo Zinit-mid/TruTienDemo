@@ -65,6 +65,8 @@ struct Settings {
     source_folder: Option<PathBuf>,
     #[serde(default)]
     godot_atlas: bool,
+    #[serde(default)]
+    godot_atlas_page_size: Option<u32>,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             scan_all_files: false,
             source_folder: None,
             godot_atlas: false,
+            godot_atlas_page_size: None,
         }
     }
 }
@@ -679,6 +682,7 @@ impl Studio {
                         padding: self.sprite.padding,
                         clips: self.sprite.animations.clone(),
                         atlas: self.settings.godot_atlas,
+                        atlas_page_size: self.settings.godot_atlas_page_size,
                     }
                 } else {
                     Job::Sprites {
@@ -779,11 +783,29 @@ impl Studio {
         }
 
         let editing = self.sprite_edit.is_some();
-        if ui
+        let mut changed = ui
             .checkbox(&mut self.settings.godot_atlas, "Xuất Godot dạng atlas")
-            .on_hover_text("Gom các khung trong bộ vào SpriteAtlas.png")
-            .changed()
-        {
+            .on_hover_text("Gom các khung trong bộ vào ảnh atlas")
+            .changed();
+        if self.settings.godot_atlas {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Cạnh tối đa của trang");
+                let limit = &mut self.settings.godot_atlas_page_size;
+                egui::ComboBox::from_id_salt("godot-atlas-page-size")
+                    .selected_text(
+                        limit.map_or_else(|| "Tự động".to_owned(), |size| format!("{size} px")),
+                    )
+                    .show_ui(ui, |ui| {
+                        changed |= ui.selectable_value(limit, None, "Tự động").changed();
+                        for size in jobs::GODOT_ATLAS_PAGE_SIZES {
+                            changed |= ui
+                                .selectable_value(limit, Some(size), format!("{size} px"))
+                                .changed();
+                        }
+                    });
+            });
+        }
+        if changed {
             self.save_settings(ui.ctx());
         }
         let export = ui
