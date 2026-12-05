@@ -1973,8 +1973,10 @@ impl Studio {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for (name, detail) in [
                         ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
+                        ("Valve VPK", "Mở *_dir.vpk hoặc phần dữ liệu cùng thư mục. Đọc VPK v1/v2, kiểm tra CRC-32 và xuất từng mục."),
+                        ("Quake PAK", "Đọc mục không nén trong gói có chữ ký PACK và danh mục Quake hợp lệ."),
                         ("RAR", "Bấm Trích xuất để giải nén RAR4/RAR5, nạp từng tệp vào thư viện và mở ảnh đầu tiên. App bỏ qua mục cần mật khẩu, đường dẫn lỗi và mục vượt ngưỡng."),
-                        ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP, PCX và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
+                        ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP, PCX, texture Valve VTF 2D tương thích và khung đầu GIF. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
                         ("Godot CTEX", "Xem và xuất ảnh từ texture PNG, WebP, pixel 8-bit và BC1–BC5/BC7. Xuất nguyên bản giữ file .ctex."),

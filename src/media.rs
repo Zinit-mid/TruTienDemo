@@ -19,6 +19,7 @@ mod messiah_texture;
 mod pcx;
 pub(crate) use pcx::is_pcx;
 mod unity_texture;
+mod vtf;
 
 pub(crate) const MAX_IMAGE_AREA: u64 = 32 * 1024 * 1024;
 pub(crate) const MAX_IMAGE_SIDE: u32 = 8192;
@@ -47,6 +48,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
         messiah_texture::decode(&data)
     } else if asset.format == "PCX" || is_pcx(&data) {
         pcx::decode(&data)
+    } else if data.starts_with(b"VTF\0") {
+        vtf::decode(&data)
     } else {
         decode_raster(&data, (asset.format == "TGA").then_some(ImageFormat::Tga))
     }

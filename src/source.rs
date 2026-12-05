@@ -15,6 +15,7 @@ pub mod godot_resource;
 mod mpk;
 mod pck;
 mod serialized;
+mod stored_archive;
 mod unity;
 mod unity_animation;
 mod unity_rig;
@@ -71,6 +72,13 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
 }
 
 pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static str>) {
+    if head.starts_with(b"VTF\0") {
+        return (
+            Group::Image,
+            "VTF",
+            Some("Texture Valve VTF. Xem và xuất PNG cho ảnh 2D tương thích."),
+        );
+    }
     if head.starts_with(b"GST2") {
         return (Group::Image, "CTEX", Some("Texture bên trong Godot 4. Xem và chuyển đổi PNG, WebP, pixel 8-bit và BC1–BC5/BC7 được hỗ trợ."));
     }
@@ -196,7 +204,12 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
         (
             b"\x34\x12\xaa\x55",
             "VPK",
-            "Đã nhận diện VPK. Chưa có bộ đọc nội dung",
+            "Gói Valve VPK. Đọc danh mục v1/v2 và các phần dữ liệu đi kèm.",
+        ),
+        (
+            b"PACK",
+            "QUAKE PAK",
+            "Gói Quake PAK. Đọc danh mục và tệp không nén.",
         ),
         (b"BSA\0", "BSA", "Đã nhận diện BSA. Chưa có bộ đọc nội dung"),
         (b"BTDX", "BA2", "Đã nhận diện BA2. Chưa có bộ đọc nội dung"),
@@ -241,6 +254,9 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
         },
         Origin::Unity(entry) => format!("unity:{}:{}", entry.archive.display(), entry.path),
         Origin::Pck(entry) => format!("pck:{}:{}", entry.archive.display(), entry.path),
+        Origin::StoredArchive(entry) => {
+            format!("stored:{}:{}", entry.archive.display(), entry.path)
+        }
         Origin::Mpk(entry) => format!(
             "mpk:{}:{:016x}:{}",
             entry.archive.display(),
@@ -693,6 +709,20 @@ pub(crate) fn inspect(path: &Path) -> Result<Asset> {
         asset.format = format.to_owned();
         asset.detail = Some("Gói Messiah. Cần MPKINFO v3 và phần .mpk cùng thư mục.".into());
     }
+    let vpk_index = asset.group == Group::Archive && asset.format == "VPK";
+    if !vpk_index && suffix(&name) == "vpk" {
+        if let Some(index) = stored_archive::part_index(&name) {
+            let known_part =
+                stored_archive::companion_index(path).is_some_and(|index| index.is_file());
+            if known_part || asset.group == Group::Unknown {
+                asset.group = Group::Archive;
+                asset.format = "VPK PART".into();
+                asset.detail = Some(format!(
+                    "Phần dữ liệu VPK số {index}. Mở tệp *_dir.vpk để tra danh mục."
+                ));
+            }
+        }
+    }
     asset.modified_ns = modified_ns(&metadata);
     Ok(asset)
 }
@@ -892,7 +922,8 @@ fn scan_path(
                 );
             if !candidate
                 && (asset.group == Group::Unknown
-                    || (folders.packs_only(item.path()) && asset.group != Group::Archive))
+                    || (folders.packs_only(item.path()) && asset.group != Group::Archive
+                        && asset.format != "UNITY SERIALIZED"))
             {
                 continue;
             }
@@ -903,7 +934,10 @@ fn scan_path(
                 )))?;
             }
             let folder = folders.unity_install(item.path()).or_else(|| {
-                if matches!(asset.format.as_str(), "PCK" | "MPK" | "MPKINFO") {
+                if matches!(
+                    asset.format.as_str(),
+                    "PCK" | "MPK" | "MPKINFO" | "VPK" | "QUAKE PAK"
+                ) {
                     item.path().parent()
                 } else {
                     None
@@ -938,6 +972,28 @@ fn scan_path(
             }
             asset if asset.group == Group::Archive && asset.format == "UNITYFS" => {
                 scan_unity(item.path(), asset, emit, check)?;
+            }
+            asset
+                if asset.group == Group::Archive
+                    && matches!(asset.format.as_str(), "VPK" | "QUAKE PAK") =>
+            {
+                stored_archive::scan(item.path(), asset, emit, check)?;
+            }
+            asset if asset.format == "VPK PART" && item.depth() == 0 => {
+                emit(ScanItem::Asset(asset))?;
+                if let Some(index) = stored_archive::companion_index(item.path()) {
+                    match inspect(&index) {
+                        Ok(container)
+                            if container.group == Group::Archive && container.format == "VPK" =>
+                        {
+                            stored_archive::scan(&index, container, emit, check)?;
+                        }
+                        _ => emit(ScanItem::Warning(format!(
+                            "Thiếu chỉ mục VPK tương thích: {}",
+                            index.display()
+                        )))?,
+                    }
+                }
             }
             asset if asset.format == "UNITY SERIALIZED" => {
                 let origin = SerializedSource::File {
@@ -982,6 +1038,9 @@ pub fn read(asset: &Asset, run: impl FnOnce(&mut dyn Read) -> Result<()>) -> Res
     match &asset.origin {
         Origin::File(path) => run(&mut open_stamped(path, asset.size, asset.modified_ns)?),
         Origin::Mpk(entry) => mpk::read_entry(entry, asset.size, asset.modified_ns, run),
+        Origin::StoredArchive(entry) => {
+            stored_archive::read(entry, asset.size, asset.modified_ns, run)
+        }
         Origin::Pck(entry) => {
             let file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
             pck::read_entry(

@@ -1,5 +1,7 @@
 # Bàn giao
 
+- `src/source/stored_archive.rs` đọc Quake PAK và Valve VPK v1/v2. VPK dùng CRC-32 và kiểm tra dấu thời gian của chỉ mục lẫn phần dữ liệu. Ca tích hợp chỉ dùng fixture tự tạo. `src/media/vtf.rs` dùng bộ giải mã BC có sẵn cho VTF 2D và xuất qua đường PNG chung.
+
 - `src/jobs/bevy_sprite.rs` dùng chung dữ liệu chuyển động với Godot và xuất PNG, JSON cùng module Bevy 0.19.1. Module đầu ra dùng `Sprite.rect`, `Anchor::BOTTOM_CENTER` và thời gian tích lũy theo từng clip.
 
 - Bước cài cập nhật dùng `src/update/windows.rs` và `backup_before_install` để xác minh MSI, chụp thư viện SQLite đang mở ở chế độ chỉ đọc, xác minh lại rồi gọi Windows Installer. App tạm chặn thao tác ghi thư viện trong thời gian này.

@@ -1,5 +1,8 @@
 use eframe::egui;
-use game_asset_studio::{catalog::Asset, media};
+use game_asset_studio::{
+    catalog::{Asset, Origin},
+    media,
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::mpsc,
@@ -14,6 +17,7 @@ struct Key {
     id: String,
     bytes: u64,
     modified_ns: Option<u64>,
+    part_modified_ns: Option<u64>,
 }
 
 impl From<&Asset> for Key {
@@ -22,6 +26,12 @@ impl From<&Asset> for Key {
             id: asset.id.clone(),
             bytes: asset.size,
             modified_ns: asset.modified_ns,
+            part_modified_ns: match &asset.origin {
+                Origin::StoredArchive(entry) => {
+                    entry.part.as_ref().and_then(|part| part.modified_ns)
+                }
+                _ => None,
+            },
         }
     }
 }

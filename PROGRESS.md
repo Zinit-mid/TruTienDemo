@@ -1,5 +1,7 @@
 # Tiến độ
 
+- Quét và xuất từng mục của Quake PAK và Valve VPK v1/v2. Khung xem và xuất PNG đọc texture VTF 2D tương thích.
+
 - Bộ chuyển động 2D dùng chung thiết lập để xuất cảnh Godot hoặc ảnh và module Rust Bevy 0.19.1.
 
 - Luồng cập nhật tự tạo bản sao SQLite trong thư mục `sao-luu-cap-nhat` trước khi mở Windows Installer.

@@ -144,6 +144,12 @@ Các clip mẫu **EulerStream**, **EulerDense**, **EulerStep** và **EulerConsta
 
 **ReachStream** minh họa clip Generic kết hợp đường cong thưa (StreamedClip), mẫu theo khung (DenseClip) và kênh cố định (ConstantClip). App ghép các kênh theo CRC32 đường dẫn xương. GLB dùng CUBICSPLINE hoặc STEP cho kênh thưa và LINEAR cho kênh lấy mẫu hoặc cố định. Một thuộc tính Transform phải dùng cùng kiểu nội suy cho các thành phần có chuyển động. Các thành phần quaternion cubic phải dùng chung mốc thời gian. Root motion riêng, kênh discrete, các định dạng nén khác, Humanoid, weighted tangent và kênh điều khiển vật liệu hoặc đối tượng khác chưa hỗ trợ. **Nguyên bản** vẫn xuất được byte của AnimationClip.
 
+### Gói Valve VPK và Quake PAK
+
+- Mở **+ Tệp / Gói** và chọn tệp VPK hoặc Quake PAK, hoặc dùng **+ Thư mục** để quét thư mục game. Với Valve VPK nhiều phần, đặt `*_dir.vpk` cùng các phần `*_000.vpk`, `*_001.vpk`… Có thể chọn một phần để app tìm chỉ mục cùng tên.
+- Chọn mục trong thư viện và bấm **Xuất tài nguyên**. Chế độ **Tự động** chuyển texture Valve VTF 2D tương thích sang PNG. Chế độ **Nguyên bản** giữ byte của mục. Nhật ký báo phần VPK thiếu, mục sai giới hạn và sai CRC-32.
+- Quake PAK được nhận bằng chữ ký `PACK` và kiểm tra danh mục. Các biến thể `.pak` khác cần bộ đọc riêng.
+
 ### Mở gói Godot PCK
 
 Chọn **Tệp / Gói**, mở **Mau-Godot.pck** đính kèm và đợi quét. Tìm **Texture-Tu-Godot.ctex**, **Bang-Mau.png** hoặc **Mau-Chuyen-Dong.glb** để xem. Đánh dấu mục cần lưu rồi chọn xuất nguyên bản. Cột nguồn và tệp manifest ghi đường dẫn res:// trong gói. Hỗ trợ PCK độc lập format 2–4 với danh mục và mục đọc được không mã hóa.

@@ -16,6 +16,8 @@
 | src/model/unity_mesh.rs | Đọc mesh Unity tĩnh với đỉnh nhúng hoặc lưu ngoài và tạo GLB |
 | examples/unity_mesh_sample.rs | Gói UnityFS mẫu chứa mesh có đỉnh nhúng và lưu ngoài |
 | src/model.rs | preview, inspect, read_buffers và metadata |
+| src/source/stored_archive.rs | Quake PAK, Valve VPK, tệp đi kèm và CRC-32 |
+| src/media/vtf.rs | Đọc texture 2D Valve VTF |
 | src/source/pck.rs | Danh mục Godot PCK và kiểm tra dữ liệu entry |
 | src/source/unity_rig/materials.rs | Tìm slot Material và Texture2D của SkinnedMeshRenderer Unity 2022.3 |
 | src/model/unity_mesh/materials.rs | Nhúng vật liệu màu cơ bản và PNG vào GLB |

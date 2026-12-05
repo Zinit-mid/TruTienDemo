@@ -1,4 +1,12 @@
-# Kiểm thử v0.18.52
+# Kiểm thử v0.18.53
+
+- Thêm ca quét thư mục hỗn hợp, giữ gói nhận diện và ứng viên chưa xác minh. Bản kết hợp đang chờ CI Windows; chưa xác nhận kết quả.
+
+- Ba ca tích hợp dùng fixture tự tạo để đối chiếu byte mục Quake PAK, VPK v1 nhúng, VPK v2 nhiều phần và pixel VTF xuất PNG.
+- Ca sai dữ liệu kiểm tra mục vượt vùng, đường dẫn đi lên, thiếu phần, CRC-32 sai, nguồn bị đổi và offset VTF không hợp lệ.
+- Chưa nghiệm thu trên thư viện game thương mại.
+
+## Kết quả v0.18.52
 
 - Ca giao diện xuất cùng bộ clip sang Godot và Bevy, đối chiếu FPS, thứ tự khung, chế độ lặp, vùng ảnh và từng pixel PNG theo nguồn.
 - Bevy 0.19.1 headless biên dịch module từ đầu ra, đọc PNG qua `AssetServer` và xác minh alpha, điểm gốc, vùng có viền và khoảng đệm, tên tiếng Việt có dấu ngoặc kép, clip lặp ở 8 FPS và clip dừng ở khung cuối.

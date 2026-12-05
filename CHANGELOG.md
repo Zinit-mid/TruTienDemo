@@ -1,5 +1,13 @@
 # Thay đổi
 
+## 0.18.53
+
+- Quét thông minh giữ các gói nhận diện được và liệt kê ứng viên PAK, UCAS, UTOC, BND, BHD, BDT, CPK, ARC, WAD chưa xác minh; không coi đó là nội dung đã giải mã.
+
+- Đọc danh mục Valve VPK v1/v2, ghép dữ liệu trong chỉ mục với phần `_000.vpk` trở đi và kiểm tra CRC-32 khi đọc hết từng mục.
+- Đọc gói Quake PAK theo chữ ký PACK và danh mục. Chọn, xem và xuất từng mục trong thư viện.
+- Xem và xuất PNG từ texture Valve VTF 2D dùng RGBA, BGRA, RGB, BGR hoặc DXT1/3/5 tương thích.
+
 ## 0.18.52
 
 - **Xuất bộ chuyển động Bevy** tạo PNG, JSON và module Rust cho Bevy 0.19.1, giữ FPS, thứ tự khung và chế độ lặp của từng động tác.

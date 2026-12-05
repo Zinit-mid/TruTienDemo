@@ -23,6 +23,9 @@
 | Texture 2D Messiah | Chữ ký 02 02 02 01 | Mipmap ZSTD không mã hóa lớn nhất, RGBA8, L8, A8 và BC1–BC5/BC7 | PNG, WebP, TGA, JPEG hoặc nguyên tệp texture |
 | Mesh tĩnh Messiah | Chữ ký .MESSIAH và subtype 8 | Một khối hình học, chỉ mục 16 bit, bản ghi subgrid 16–128 byte căn chỉnh 4 byte, trailer 52 byte; hỗ trợ P3F, N4B, C4B và tối đa hai T2F | GLB có subgrid, pháp tuyến, màu đỉnh, UV và tiếp tuyến T4H_B4H hợp lệ khi có; hoặc nguyên bản |
 | Messiah MPKINFO v3 và MPK | Tìm chỉ mục cùng bộ, tách phần theo số và đặt tên bằng mã tệp | Xem tệp rời và mục nén ZZZ4 hoặc ZSTD có định dạng bên trong được hỗ trợ | Xuất nội dung đã giải nén hoặc lưu byte gốc của khối chưa đọc được |
+| Valve VPK v1/v2 | Chữ ký, phiên bản, danh mục, dữ liệu nhúng hoặc phần đánh số | Tệp có định dạng app hỗ trợ, gồm texture VTF 2D | Từng tệp nguyên bản hoặc chuyển đổi ảnh, kiểm tra CRC-32 khi đọc hết mục |
+| Quake PAK | Chữ ký PACK và danh mục không nén | Tệp có định dạng app hỗ trợ | Từng tệp nguyên bản hoặc chuyển đổi ảnh |
+| Valve VTF 7.0–7.5 | Chữ ký VTF và kiểu pixel | Mipmap lớn nhất, khung đầu của ảnh 2D RGBA/BGRA/RGB/BGR hoặc DXT1/3/5 | PNG, WebP, TGA, JPEG hoặc nguyên bản |
 | Godot PCK độc lập format 2–4 | Chữ ký, phiên bản Godot, số mục và tên nguồn res:// | Xem ảnh và GLB/glTF theo khả năng định dạng | Từng tệp nguyên bản hoặc chuyển định dạng ảnh đã hỗ trợ |
 | UnityFS format 6–8 | Phiên bản Unity, phiên bản gói, số mục và đường dẫn | Xem ảnh và GLB/glTF khi gói chứa trực tiếp các tệp đó | Tệp nguyên bản, gồm SerializedFile, hoặc PNG/WebP nếu định dạng ảnh được hỗ trợ |
 | Unity SerializedFile format 17–22 | Phiên bản Unity, nền tảng, Class ID, Path ID, kích thước và loại đối tượng | Thông tin đối tượng | Tệp cha nguyên bản hoặc từng đối tượng dạng .unityobj |
@@ -36,6 +39,8 @@
 Chế độ xuất **Tự động** chọn PNG cho ảnh, GLB cho Mesh Unity và nguyên bản cho các loại khác. Khi bộ đọc không chuyển đổi được ảnh hoặc Mesh Unity, app thử lưu byte nguồn và báo lý do.
 
 Giới hạn ảnh là 128 MiB đầu vào, 8.192 px mỗi chiều và 32 megapixel. ZIP bỏ qua liên kết tượng trưng, đường dẫn vượt gói, mục vượt 4 GiB hoặc tỷ lệ giải nén bất thường. Các gói lồng nhau được liệt kê như tệp. Phần xem 3D dựng tối đa 13.333 tam giác. OpenGL hiển thị màu gốc của vật liệu, màu đỉnh, UV, bộ lọc texture, bề mặt hai mặt, vật liệu unlit và các chế độ alpha OPAQUE/MASK/BLEND với sắp xếp trong suốt theo độ sâu tam giác. Có thể chuyển sang khung lưới. Bộ phát dùng LINEAR, STEP và CUBICSPLINE cho các kênh di chuyển, xoay, tỷ lệ và trọng số morph. App dùng tối đa 256 morph target mỗi primitive, áp dụng độ dời POSITION trước skin và giữ trọng số mặc định của node hoặc mesh. Texture PNG/JPEG có thể nằm trong GLB, data URI hoặc tệp tương đối trong thư mục hoặc ZIP. Một texture tối đa 4.096 px mỗi chiều và 24 MiB khi nén. Khung xem dùng đèn đơn giản và chưa tính đủ PBR, normal map, metallic/roughness, texture phát sáng hoặc độ dời NORMAL/TANGENT của morph target. Kết quả xuất mô hình có texture hoặc buffer ngoài cần mang các tệp phụ theo đường dẫn tham chiếu.
+
+Valve VPK và Quake PAK đọc tối đa 200.000 mục và 4 GiB mỗi mục. Danh mục và tên sau khi ghép của VPK có giới hạn 64 MiB. VPK chưa đọc biến thể Respawn hoặc giải mã VTex của Source 2. VTF chưa hiển thị cubemap và texture 3D.
 
 PCK đọc tối đa 200.000 mục, 64 MiB danh mục, 4.096 byte đường dẫn và 4 GiB mỗi tệp. App kiểm tra MD5 của từng mục khi có trong danh mục và đọc hết tệp. PCK nhúng trong EXE, gói sparse, dữ liệu mã hóa và bản vá delta chưa hỗ trợ. CTEX dạng Basis Universal, ETC, ASTC, BC6/HDR và các kiểu pixel khác chưa giải mã. CTEX chưa hỗ trợ và tệp Godot như RES, SCN có thể lưu ở dạng gốc. glTF dùng texture hoặc buffer rời cần các tệp đó theo đường dẫn tham chiếu khi mang ra ngoài gói.
 
@@ -54,3 +59,5 @@ Mục **Game đã cài** trên Windows đọc thư viện Steam và manifest Epi
 Mục **Cài đặt** kiểm tra bản phát hành ổn định trên GitHub, tải MSI hoặc ZIP và đối chiếu dung lượng cùng SHA-256. **Cài cập nhật** sao lưu SQLite, kiểm tra lại MSI và mở Windows Installer. Bộ cài tạo lối mở trong Start Menu và giữ dữ liệu thư viện riêng.
 
 Các phần còn thiếu gồm bộ đọc Unreal, tái tạo cây node và thuộc tính của cảnh PackedScene, PBR và các codec Unity AudioClip đóng gói bởi FMOD ngoài PCM 16-bit.
+
+Quét thông minh giữ gói đã nhận diện và ứng viên theo đuôi PAK, UCAS, UTOC, BND, BHD, BDT, CPK, ARC, WAD chưa xác minh. Ứng viên chỉ có thể lưu nguyên bản, không bảo đảm đọc nội dung.
