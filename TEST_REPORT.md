@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.46
+# Kiểm thử v0.18.47
+
+- Linux x86_64 đã qua format, Clippy và 86 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Windows đã mở bộ cài ở giao diện đầy đủ, bấm Browse, chọn thư mục có dấu cách rồi bấm Install và Finish. Kiểm tra cả cài mới và chuyển bản 0.18.46 đã phát hành từ thư mục mặc định sang thư mục tự chọn.
+- Ca nâng cấp ở chế độ của nút Cài cập nhật đã giữ thư mục đã lưu, kiểm tra đích của lối mở Start Menu và giữ tệp mẫu của thư viện qua cả nâng cấp lẫn gỡ cài đặt. Xem [lượt chạy trên Windows](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47531496710).
+
+## Kết quả v0.18.46
 
 - Linux x86_64 đã qua format, Clippy và 86 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Godot 4.7.2 tạo cảnh PackedScene nhúng QuadMesh, tham chiếu một tệp âm thanh và lưu cả RSRC lẫn RSCC. App đọc đúng danh sách, kiểm tra bản trong PCK và giữ nguyên byte của tệp cảnh.
