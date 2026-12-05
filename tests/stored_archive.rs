@@ -47,8 +47,17 @@ fn quake_pak_validates_directory_and_exports_only_real_entries() -> Result<()> {
     fs::write(&unrelated, b"completely different archive format")?;
     let db = catalog::database(&temp.path().join("library.sqlite3"))?;
     let (items, summary) = scan(&db, &root, true)?;
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     assert!(items.iter().any(|item| item.format == "QUAKE PAK"));
+    let candidate = items
+        .iter()
+        .find(|item| item.name == "unrecognized.pak")
+        .unwrap();
+    assert_eq!(candidate.group, Group::Unknown);
+    assert_eq!(
+        source::bytes(candidate, 1024)?,
+        b"completely different archive format"
+    );
     let data = items
         .into_iter()
         .find(|item| item.name == "character.json")
