@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.46
+
+- Xem lớp gốc, phiên bản, tài nguyên nhúng và đường dẫn phụ thuộc của tệp Godot 4 nhị phân `.res` và `.scn`, kể cả trong PCK.
+- Nghe thử và xuất WAV từ AudioStreamWAV hoặc AudioStreamMP3 được lưu bằng Zstandard trong tài nguyên Godot RSCC.
+
 ## 0.18.45
 
 - Tích hợp C runtime vào bản Windows để bộ cài dùng được trên máy chưa có Visual C++ Redistributable.

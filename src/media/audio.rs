@@ -82,6 +82,7 @@ pub fn supports(asset: &Asset) -> bool {
                 | "FLAC"
                 | "GODOT WAV"
                 | "GODOT MP3"
+                | "GODOT AUDIO RSCC"
                 | "UNITY AUDIOCLIP"
         )
 }
@@ -101,9 +102,10 @@ pub fn decode(asset: &Asset, preview: bool, check: impl Fn() -> Result<()>) -> R
             return unity::decode_fsb5(&data, preview);
         }
     }
-    if let Some(format) = godot_audio_format(&data) {
-        let resource = godot::read(&data)?;
-        if format == "GODOT WAV" {
+    if data.starts_with(b"RSRC") || data.starts_with(b"RSCC") {
+        let binary = source::godot_resource::binary_bytes(&data, &check)?;
+        let resource = godot::read(&binary)?;
+        if !resource.is_mp3 {
             return godot::decode_pcm(resource, preview);
         }
         data = resource.audio.to_vec();

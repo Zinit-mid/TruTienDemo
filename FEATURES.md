@@ -1,4 +1,4 @@
-# Phạm vi v0.5
+# Phạm vi hỗ trợ
 
 | Loại | Nhận diện / liệt kê | Xem trước | Xuất |
 |---|---|---|---|
@@ -13,7 +13,8 @@
 | GLTF và GLB | Header, sau đó xác thực glTF 2.0 khi đọc | Phát clip, kiểm tra xương và metadata. Xem vật liệu và texture màu gốc PNG/JPEG | Tệp gốc và danh sách phụ thuộc. GLB tự chứa giữ nguyên dữ liệu |
 | JSON | Nhận diện đầu tài liệu | Dạng văn bản đã định dạng | Nguyên bản |
 | WAV, OGG, FLAC, MP3 | Chữ ký. Nhận MP3 không ID3 khi đuôi là .mp3 | Windows phát tối đa 20 giây đầu từ WAV PCM/ADPCM, OGG Vorbis hoặc Opus, FLAC và MP3 mono/stereo | WAV PCM 16-bit hoặc nguyên bản |
-| Âm thanh Godot 4 | Tài nguyên nhị phân chưa nén của AudioStreamWAV/MP3 | PCM 8/16-bit và MP3 mono/stereo bên trong tài nguyên | WAV PCM 16-bit hoặc nguyên bản |
+| Âm thanh Godot 4 | AudioStreamWAV/MP3 dạng RSRC hoặc RSCC nén Zstandard | PCM 8/16-bit và MP3 mono/stereo bên trong tài nguyên | WAV PCM 16-bit hoặc nguyên bản |
+| Tài nguyên nhị phân Godot 4 | RSRC và RSCC Zstandard, format 4–6 | Lớp gốc, phiên bản, tối đa 96 mục nhúng và 96 đường dẫn phụ thuộc, kể cả PackedScene | Nguyên bản |
 | Unity AudioClip Windows 2020.3–2022.3 | Class ID 83, dữ liệu trong .resS/.resource | WAV, MP3, FLAC, OGG tương thích và FSB5 phiên bản 1 dùng PCM 16-bit một luồng | WAV PCM 16-bit hoặc đối tượng gốc |
 | Texture 2D Messiah | Chữ ký 02 02 02 01 | Mipmap ZSTD không mã hóa lớn nhất, RGBA8, L8, A8 và BC1–BC5/BC7 | PNG, WebP, TGA, JPEG hoặc nguyên tệp texture |
 | Mesh tĩnh Messiah | Chữ ký .MESSIAH và subtype 8 | Một khối hình học, chỉ mục 16 bit, bản ghi subgrid 16–128 byte căn chỉnh 4 byte, trailer 52 byte; hỗ trợ P3F, N4B, C4B và tối đa hai T2F | GLB có subgrid, pháp tuyến, màu đỉnh, UV và tiếp tuyến T4H_B4H hợp lệ khi có; hoặc nguyên bản |
@@ -48,4 +49,4 @@ Mục **Game đã cài** trên Windows đọc thư viện Steam và manifest Epi
 
 Mục **Cài đặt** kiểm tra bản phát hành ổn định trên GitHub, tải MSI hoặc ZIP và đối chiếu dung lượng cùng SHA-256. **Cài cập nhật** mở Windows Installer để nâng cấp bản cài MSI. Bộ cài tạo lối mở trong Start Menu và giữ dữ liệu thư viện riêng.
 
-Các phần còn thiếu gồm bộ đọc Unreal, thêm các kiểu tài nguyên nội bộ Godot như PackedScene và RSCC nén, PBR và các codec Unity AudioClip đóng gói bởi FMOD ngoài PCM 16-bit.
+Các phần còn thiếu gồm bộ đọc Unreal, tái tạo cây node và thuộc tính của cảnh PackedScene, PBR và các codec Unity AudioClip đóng gói bởi FMOD ngoài PCM 16-bit.

@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "game-asset-studio"
-version = "0.18.45"
+version = "0.18.46"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

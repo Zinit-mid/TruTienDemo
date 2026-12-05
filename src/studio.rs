@@ -1987,6 +1987,9 @@ fn load_preview(asset: &Asset) -> anyhow::Result<Option<Loaded>> {
             let value = serde_json::from_slice(&bytes)?;
             Ok(Some(Loaded::Text(catalog::pretty(&value))))
         }
+        (Group::Data, "GODOT RESOURCE") => Ok(Some(Loaded::Text(catalog::pretty(
+            &source::godot_resource::inspect(asset)?,
+        )))),
         _ => Ok(None),
     }
 }

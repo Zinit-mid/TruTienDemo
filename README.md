@@ -31,7 +31,7 @@ Mở WAV, MP3, FLAC, OGG Vorbis hoặc OGG Opus bằng **+ Tệp / Gói**, rồi
 
 Bấm **Xuất WAV…** ở khung xem, hoặc chọn **WAV** trên thanh công cụ để xuất hàng loạt. Đầu ra là WAV PCM 16-bit, giữ số kênh mono hoặc stereo và dùng 48 kHz cho Opus. App xuất cả đoạn và hỗ trợ các tệp âm thanh đọc được từ gói.
 
-Với Godot 4, app đọc tài nguyên nhị phân chưa nén của lớp `AudioStreamWAV` dùng PCM 8/16-bit và `AudioStreamMP3`, kể cả các tệp `.sample` và `.mp3str` nằm trong PCK. Với Unity Windows 2020.3–2022.3, app đọc `AudioClip` có tệp dữ liệu đi kèm chứa WAV, MP3, FLAC, OGG hoặc FSB5 PCM 16-bit một luồng. Chọn **Nguyên bản** để lưu byte nguồn của đối tượng có codec khác.
+Với Godot 4, app đọc tài nguyên nhị phân của lớp `AudioStreamWAV` dùng PCM 8/16-bit và `AudioStreamMP3`, gồm tệp RSRC và RSCC nén Zstandard. App đọc được các tệp `.sample` và `.mp3str` nằm trong PCK. Với Unity Windows 2020.3–2022.3, app đọc `AudioClip` có tệp dữ liệu đi kèm chứa WAV, MP3, FLAC, OGG hoặc FSB5 PCM 16-bit một luồng. Chọn **Nguyên bản** để lưu byte nguồn của đối tượng có codec khác.
 
 ### Xuất chuyển động 2D từ sprite sheet
 
@@ -135,6 +135,8 @@ Các clip mẫu **EulerStream**, **EulerDense**, **EulerStep** và **EulerConsta
 ### Mở gói Godot PCK
 
 Chọn **Tệp / Gói**, mở **Mau-Godot.pck** đính kèm và đợi quét. Tìm **Texture-Tu-Godot.ctex**, **Bang-Mau.png** hoặc **Mau-Chuyen-Dong.glb** để xem. Đánh dấu mục cần lưu rồi chọn xuất nguyên bản. Cột nguồn và tệp manifest ghi đường dẫn res:// trong gói. Hỗ trợ PCK độc lập format 2–4 với danh mục và mục đọc được không mã hóa.
+
+Chọn tệp nhị phân `.res` hoặc `.scn` để xem lớp gốc, tài nguyên nhúng và đường dẫn phụ thuộc. App đọc header Godot 4 format 4–6, gồm RSCC nén Zstandard. Với cảnh `PackedScene`, chọn **Nguyên bản** để lấy tệp cảnh và lưu các phụ thuộc theo đường dẫn được liệt kê.
 
 ### Xuất texture CTEX thành ảnh
 

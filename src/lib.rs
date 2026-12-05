@@ -6,3 +6,4 @@ mod messiah_zstd;
 pub mod model;
 pub mod source;
 pub mod update;
+mod zstd_frame;

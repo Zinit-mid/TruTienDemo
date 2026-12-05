@@ -1,4 +1,15 @@
-# Kiểm thử v0.18.44
+# Kiểm thử v0.18.46
+
+- Linux x86_64 đã qua format, Clippy và 86 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Godot 4.7.2 tạo cảnh PackedScene nhúng QuadMesh, tham chiếu một tệp âm thanh và lưu cả RSRC lẫn RSCC. App đọc đúng danh sách, kiểm tra bản trong PCK và giữ nguyên byte của tệp cảnh.
+- Ca âm thanh đối chiếu từng byte của 13.000 byte PCM từ tệp nén nhiều khối, kể cả trong PCK. Ca RSCC tổng hợp kiểm tra khối cuối rỗng, bảng khối sai, tệp thiếu phần đuôi và hủy tác vụ.
+
+## Kết quả v0.18.45
+
+- Linux x86_64 đã qua format, Clippy và 84 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Quy trình Windows dùng `dumpbin` kiểm tra bản phát hành không nạp C runtime động và tiếp tục thử cài, nâng cấp và gỡ MSI.
+
+## Kết quả v0.18.44
 
 - Linux x86_64 đã qua format, Clippy và 84 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca GLB dùng hai morph target, hai node dùng chung mesh và cả ba kiểu nội suy. Đối chiếu tọa độ khi node ghi đè trọng số mesh, sau đó dựng PNG và xác nhận hình thay đổi giữa hai khung của cùng clip.

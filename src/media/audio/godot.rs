@@ -1,15 +1,25 @@
 use super::{raw_pcm, Pcm};
-use anyhow::{bail, ensure, Context, Result};
+use crate::source::godot_resource::{audio_prefix, BinaryResource, Reader};
+use anyhow::{bail, ensure, Result};
 
 pub(crate) fn godot_audio_format(head: &[u8]) -> Option<&'static str> {
-    if !head.starts_with(b"RSRC\0\0\0\0")
-        || head.get(12..16) != Some(&4u32.to_le_bytes())
-        || head.get(24..28) != Some(&15u32.to_le_bytes())
+    let inflated;
+    let head = if let Some(payload) = head.strip_prefix(b"RSRC") {
+        payload
+    } else if head.starts_with(b"RSCC") {
+        inflated = audio_prefix(head)?;
+        &inflated
+    } else {
+        return None;
+    };
+    if !head.starts_with(b"\0\0\0\0")
+        || head.get(8..12) != Some(&4u32.to_le_bytes())
+        || head.get(20..24) != Some(&15u32.to_le_bytes())
     {
         return None;
     }
-    // The scanner has a 40-byte probe. The decoder checks the full class name.
-    match head.get(28..40)? {
+    // Some archives expose only the first 40 file bytes for classification.
+    match head.get(24..36)? {
         b"AudioStreamW" => Some("GODOT WAV"),
         b"AudioStreamM" => Some("GODOT MP3"),
         _ => None,
@@ -23,45 +33,7 @@ enum Value<'a> {
     Bytes(&'a [u8]),
 }
 
-struct Reader<'a>(&'a [u8]);
-
 impl<'a> Reader<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (value, remaining) = self
-            .0
-            .split_at_checked(count)
-            .context("Tài nguyên Godot bị cắt ngắn")?;
-        self.0 = remaining;
-        Ok(value)
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
-    }
-
-    fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into()?))
-    }
-
-    fn string(&mut self) -> Result<&'a str> {
-        let len = self.u32()? as usize;
-        self.string_at(len)
-    }
-
-    fn string_at(&mut self, len: usize) -> Result<&'a str> {
-        ensure!(len <= 16 * 1024, "Chuỗi trong tài nguyên Godot quá dài");
-        let bytes = self.take(len)?;
-        Ok(std::str::from_utf8(
-            bytes.strip_suffix(&[0]).unwrap_or(bytes),
-        )?)
-    }
-
-    fn count(&mut self) -> Result<usize> {
-        let count = self.u32()? as usize;
-        ensure!(count <= 65_536, "Bảng tài nguyên Godot quá lớn");
-        Ok(count)
-    }
-
     fn variant(&mut self, real_bytes: usize, depth: usize) -> Result<Value<'a>> {
         ensure!(depth < 16, "Tài nguyên Godot lồng quá sâu");
         let kind = self.u32()?;
@@ -100,80 +72,28 @@ impl<'a> Reader<'a> {
 pub(super) struct AudioResource<'a> {
     pub(super) audio: &'a [u8],
     format: u32,
+    pub(super) is_mp3: bool,
     rate: u32,
     stereo: bool,
 }
 
 pub(super) fn read(data: &[u8]) -> Result<AudioResource<'_>> {
+    let resource = BinaryResource::parse(data)?;
     ensure!(
-        data.len() >= 8 && data.starts_with(b"RSRC") && data.ends_with(b"RSRC"),
-        "Tài nguyên Godot bị cắt ngắn"
-    );
-    let mut reader = Reader(&data[4..]);
-    ensure!(reader.u32()? == 0, "Chưa hỗ trợ Godot Big Endian");
-    reader.u32()?;
-    let major = reader.u32()?;
-    reader.u32()?;
-    let version = reader.u32()?;
-    ensure!(
-        major == 4 && (4..=6).contains(&version),
-        "Chưa hỗ trợ phiên bản tài nguyên Godot này"
-    );
-    let kind = reader.string()?;
-    ensure!(
-        matches!(kind, "AudioStreamWAV" | "AudioStreamMP3"),
+        matches!(resource.kind, "AudioStreamWAV" | "AudioStreamMP3"),
         "Tài nguyên Godot không chứa âm thanh WAV hoặc MP3"
     );
-    reader.u64()?;
-    let flags = reader.u32()?;
-    reader.u64()?;
-    if flags & 8 != 0 {
-        reader.string()?;
-    }
-    reader.take(44)?;
-    let names = (0..reader.count()?)
-        .map(|_| reader.string())
-        .collect::<Result<Vec<_>>>()?;
-    for _ in 0..reader.count()? {
-        reader.string()?;
-        reader.string()?;
-        if flags & 2 != 0 {
-            reader.u64()?;
-        }
-    }
-    let mut root = 0;
-    for _ in 0..reader.count()? {
-        reader.string()?;
-        root = usize::try_from(reader.u64()?)?;
-    }
-    let header_end = data.len() - reader.0.len();
-    let end = data.len() - 4;
-    ensure!(
-        (header_end..end).contains(&root),
-        "Vị trí tài nguyên âm thanh Godot không hợp lệ"
-    );
-    let mut properties = Reader(&data[root..end]);
-    ensure!(
-        properties.string()? == kind,
-        "Loại tài nguyên âm thanh Godot không khớp"
-    );
-    let real_bytes = if flags & 4 != 0 { 8 } else { 4 };
+    let mut properties = resource.root_properties()?;
     let mut result = AudioResource {
         audio: &[],
         format: 0,
+        is_mp3: resource.kind == "AudioStreamMP3",
         rate: 44_100,
         stereo: false,
     };
     for _ in 0..properties.count()? {
-        let index = properties.u32()?;
-        let name = if index & 0x8000_0000 == 0 {
-            *names
-                .get(index as usize)
-                .context("Tên thuộc tính Godot không hợp lệ")?
-        } else {
-            properties.string_at((index & 0x7fff_ffff) as usize)?
-        };
-        let value = properties.variant(real_bytes, 0)?;
+        let name = resource.property_name(&mut properties)?;
+        let value = properties.variant(resource.real_bytes, 0)?;
         match (name, value) {
             ("data", Value::Bytes(audio)) => result.audio = audio,
             ("format", Value::Int(format)) => result.format = format,

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zip::{read::ZipFile, ZipArchive};
 
+pub mod godot_resource;
 mod mpk;
 mod pck;
 mod serialized;
@@ -122,6 +123,20 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
             Group::Audio,
             format,
             Some("Âm thanh nhúng trong tài nguyên Godot 4."),
+        );
+    }
+    if head.starts_with(b"RSCC") && matches!(ext, "sample" | "mp3str") {
+        return (
+            Group::Audio,
+            "GODOT AUDIO RSCC",
+            Some("Tài nguyên âm thanh Godot nén Zstandard."),
+        );
+    }
+    if head.starts_with(b"RSRC") || head.starts_with(b"RSCC") {
+        return (
+            Group::Data,
+            "GODOT RESOURCE",
+            Some("Tài nguyên nhị phân Godot. Khung xem đọc lớp gốc và danh sách phụ thuộc."),
         );
     }
     for (sig, format) in [
