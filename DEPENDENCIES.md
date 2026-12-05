@@ -8,6 +8,7 @@
 | lz4_flex 0.13.2 | Giải nén danh mục và khối dữ liệu UnityFS | MIT |
 | crc32fast 1.5 | Ghép binding DenseClip theo CRC32 của đường dẫn xương | MIT hoặc Apache-2.0 |
 | zip 4.6 | Đọc ZIP Deflate/Stored | MIT |
+| rar-rs 0.19.1 | Giải nén RAR và kiểm tra dữ liệu từng mục | BSD-2-Clause và Apache-2.0 cho các phần được ghi nguồn |
 | glam 0.30 | Ma trận, quaternion và nội suy mô hình | MIT hoặc Apache-2.0 |
 | gltf 1.4 | Đọc glTF 2.0 | MIT hoặc Apache-2.0 |
 | rusqlite 0.32 | Thư viện SQLite | MIT, SQLite thuộc phạm vi công cộng |

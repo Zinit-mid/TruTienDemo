@@ -391,10 +391,12 @@ impl Studio {
         if let Some(result) = finished {
             self.job = None;
             let mut imported_asset = None;
+            let mut imported_folder = None;
             match result {
                 Ok(summary) => {
                     if !summary.cancelled {
                         imported_asset.clone_from(&summary.imported_asset);
+                        imported_folder.clone_from(&summary.imported_folder);
                     }
                     let replaced_by_other_job = summary.mpk_results.is_empty();
                     let previous = self.summary.replace(summary);
@@ -419,8 +421,8 @@ impl Studio {
                     }
                 }
             }
-            if imported_asset.is_some() {
-                self.set_source_folder(None, ctx);
+            if imported_asset.is_some() || imported_folder.is_some() {
+                self.set_source_folder(imported_folder, ctx);
                 self.set_mpk_filter(None);
                 self.filter.clear();
                 self.set_view(View::All);
@@ -654,6 +656,29 @@ impl Studio {
 
     fn begin_export(&mut self, ctx: &egui::Context) {
         self.choose_export_folder(self.highlighted(), self.settings.format, ctx);
+    }
+
+    fn begin_rar_extraction(&mut self, asset: Asset, ctx: &egui::Context) {
+        if !self.can_submit() || !jobs::can_extract_rar(&asset) {
+            return;
+        }
+        if let Some(parent) = rfd::FileDialog::new()
+            .set_title("Chọn nơi lưu các tệp trích xuất")
+            .pick_folder()
+        {
+            match jobs::output_dir(&parent) {
+                Ok(target) => self.start(
+                    Job::ExtractRar {
+                        asset: Box::new(asset),
+                        target,
+                    },
+                    ctx,
+                ),
+                Err(error) => {
+                    self.message = format!("Không tạo được thư mục trích xuất: {error:#}")
+                }
+            }
+        }
     }
 
     fn import_atlas(&mut self, ctx: &egui::Context, metadata: PathBuf, destination: PathBuf) {
@@ -1349,6 +1374,14 @@ impl Studio {
                             ui.label(self.assets[i].group().label());
                         });
                         ui.add_space(8.0);
+                        let extractable_rar = jobs::can_extract_rar(&self.assets[i]);
+                        if extractable_rar && ui
+                            .add_enabled(self.can_submit(), egui::Button::new("Trích xuất"))
+                            .on_hover_text("Giải nén từng tệp, nạp vào thư viện và mở ảnh để xem trước")
+                            .clicked()
+                        {
+                            self.begin_rar_extraction(self.assets[i].clone(), ctx);
+                        }
                         let mut export_sprite = false;
                         let mut export_sprite_batch = false;
                         let mut render_model_sprite = false;
@@ -1359,7 +1392,11 @@ impl Studio {
                                 ui.spinner();
                             }
                             Preview::None => {
-                                ui.label("Tệp có thể được lưu ở định dạng nguyên bản.");
+                                if extractable_rar {
+                                    ui.label("Bấm Trích xuất để mở các tệp bên trong gói RAR.");
+                                } else {
+                                    ui.label("Tệp có thể được lưu ở định dạng nguyên bản.");
+                                }
                             }
                             Preview::Error(error) => {
                                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -1650,7 +1687,7 @@ impl Studio {
                         ui.separator();
                         section(ui, "THÔNG TIN NGUỒN");
                         let detail = self.assets[i].detail.clone();
-                        if let Some(detail) = detail {
+                        if let Some(detail) = detail.filter(|_| !extractable_rar) {
                             ui.label(detail);
                         }
                         if let Some(sha) = &self.assets[i].sha256 {
@@ -1857,6 +1894,7 @@ impl Studio {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for (name, detail) in [
                         ("ZIP", "Liệt kê và đọc mục ZIP lưu thường hoặc nén Deflate. Tự bỏ mục khóa, đường dẫn lỗi và mục vượt ngưỡng."),
+                        ("RAR", "Bấm Trích xuất để giải nén RAR4/RAR5, nạp từng tệp vào thư viện và mở ảnh đầu tiên. App bỏ qua mục cần mật khẩu, đường dẫn lỗi và mục vượt ngưỡng."),
                         ("Hình ảnh", "Xem PNG, JPEG, WebP, TGA, DDS, BMP và khung đầu GIF mà bộ giải mã hỗ trợ. Xuất PNG, WebP, TGA hoặc JPEG nền trắng."),
                         ("Sprite", "Chia lưới đều, phát lặp, tua từng khung và xuất PNG trong suốt kèm FPS, pivot và vùng nội dung."),
                         ("glTF/GLB", "Xem lưới và texture màu gốc PNG/JPEG, bật hiển thị bộ xương và phát clip di chuyển, xoay, tỷ lệ. Xuất nguyên tệp. GLB tự chứa giữ cả mesh, xương và clip trong một tệp."),
@@ -1876,6 +1914,9 @@ impl Studio {
                         ui.label(detail);
                         ui.add_space(10.0);
                     }
+                    ui.collapsing("Giấy phép bộ đọc RAR", |ui| {
+                        ui.monospace(include_str!("../licenses/rar-rs.txt"));
+                    });
                 });
             }
             _ => (),

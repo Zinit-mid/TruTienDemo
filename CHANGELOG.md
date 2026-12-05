@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.48
+
+- Thêm nút **Trích xuất** khi chọn tệp RAR. App giải nén, nạp từng tệp vào thư viện và chuyển ngay sang thư mục kết quả.
+- Tự mở ảnh đầu tiên đọc được. Bấm từng tệp ảnh để xem ở khung **Xem trước**.
+
 ## 0.18.47
 
 - Bộ cài MSI có màn hình chọn thư mục, nút **Browse…**, tiến độ và thông báo hoàn tất.

@@ -25,6 +25,12 @@ Bạn có thể thêm lượt quét, nhập atlas, tính SHA-256, xuất tài ng
 
 Khi mở lại app, chọn **Chạy tiếp** hoặc **Bỏ tác vụ** nếu có lượt dang dở. Nếu chỉ còn các lượt đang chờ, bấm **Chạy hàng đợi**. Một lượt lỗi cần được chạy lại hoặc bỏ qua trước khi app chuyển sang lượt kế tiếp.
 
+### Trích xuất gói RAR
+
+Chọn tệp `.rar` trong thư viện hoặc mở bằng **+ Tệp / Gói**. Bấm **Trích xuất** ở khung **Xem trước**, rồi chọn nơi lưu. App tạo thư mục `GameAssets-…`, giữ cấu trúc tệp bên trong, nạp kết quả vào thư viện và mở ảnh đầu tiên. Bấm từng ảnh trong danh sách để xem trước. Nếu kết quả chỉ có tệp gói như `.pak`, khả năng xem ảnh phụ thuộc vào định dạng của gói đó.
+
+Mở **Nhật ký tác vụ** để xem mục bị lỗi, đường dẫn không hợp lệ hoặc mục cần mật khẩu. Giới hạn là 100.000 tệp, 4 GiB mỗi tệp, 16 GiB tổng đầu ra và từ điển giải nén 256 MiB. App giữ tệp đã có nếu không thể xác nhận nội dung trùng với mục đang trích xuất.
+
 ### Nghe thử và xuất âm thanh
 
 Mở WAV, MP3, FLAC, OGG Vorbis hoặc OGG Opus bằng **+ Tệp / Gói**, rồi chọn tệp trong **Âm thanh**. Trên Windows, bấm **Nghe thử** để phát tối đa 20 giây đầu. Khi đổi tài nguyên, app dừng đoạn đang phát.

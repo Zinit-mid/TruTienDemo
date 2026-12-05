@@ -4,6 +4,7 @@
 |---|---|---|---|
 | Tệp rời, thư mục | Tự tìm vùng dữ liệu Unity trong một hoặc nhiều thư mục cài, tìm thêm gói UnityFS, SerializedFile, PCK và ZIP bên ngoài vùng dữ liệu, lọc theo thư mục nguồn, chọn nhiều tệp, kéo thả, hủy/tạm dừng, lưu tác vụ | Theo định dạng | Nguyên bản hoặc chuyển định dạng ảnh |
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
+| RAR4/RAR5 | Chữ ký, danh mục khi bấm Trích xuất | Từng tệp được nạp vào thư viện sau khi giải nén. Tự mở ảnh đầu tiên tương thích | Giữ cấu trúc thư mục và từng tệp nguyên bản |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
 | Godot CTEX | Chữ ký GST2 | PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Dùng mipmap lớn nhất | PNG, WebP, TGA, JPEG hoặc nguyên tệp CTEX |
 | Sprite lưới đều | Người dùng nhập hàng, cột, viền từng mép, khoảng cách giữa các ô và chọn đoạn khung bằng số hoặc bấm trực tiếp trên lưới | FPS, timeline, từng khung, phát xuôi, ngược hoặc qua lại, lặp hoặc một lần. Lưu và nạp cấu hình theo từng ảnh. Xem trước và sửa từng động tác trong bộ Godot | PNG và JSON có pivot, alpha, khung bao, thời gian. SpriteFrames và AnimatedSprite2D cho Godot 4 hỗ trợ PNG riêng hoặc atlas nhiều trang với giới hạn kích thước tùy chọn |

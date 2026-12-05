@@ -183,7 +183,7 @@ pub fn detect<'a>(head: &[u8], ext: &'a str) -> (Group, &'a str, Option<&'static
         (
             b"Rar!\x1a\x07",
             "RAR",
-            "Đã nhận diện RAR. Chưa có bộ đọc nội dung",
+            "Gói RAR. Chọn Trích xuất để giải nén từng tệp và nạp vào thư viện.",
         ),
         (
             b"MPQ\x1a",
@@ -882,7 +882,7 @@ fn scan_path(
         if let Some(folders) = game {
             let readable_pack = matches!(
                 asset.format.as_str(),
-                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP" | "MPK" | "MPKINFO"
+                "PCK" | "UNITYFS" | "UNITY SERIALIZED" | "ZIP" | "RAR" | "MPK" | "MPKINFO"
             );
             if asset.group == Group::Unknown || (folders.packs_only(item.path()) && !readable_pack)
             {

@@ -89,6 +89,70 @@ fn poll_until(
 }
 
 #[test]
+fn rar_extraction_loads_individual_files_and_opens_image_preview() -> Result<()> {
+    use rar_rs::{
+        ArchiveVersion, ArchiveWriter, CompressionLevel, EntryWriteOptions, WriterOptions,
+    };
+
+    let temp = tempfile::tempdir()?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(3, 2, image::Rgba([14, 121, 32, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)?;
+    let pack_data = b"Du lieu goi thu nghiem".repeat(1024);
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("studio"));
+    for (file, version) in [
+        ("pak4.rar", ArchiveVersion::V29),
+        ("pak5.rar", ArchiveVersion::V50),
+    ] {
+        let rar = temp.path().join(file);
+        let mut writer =
+            ArchiveWriter::create_with(&rar, WriterOptions::default().compression(version))?;
+        let compressed = EntryWriteOptions::new().compression_level(CompressionLevel::NORMAL);
+        writer.add_bytes("sprites/hero.png", png.get_ref(), compressed)?;
+        writer.add_bytes("data/test.pak", &pack_data, compressed)?;
+        writer.finish()?;
+        let original = fs::read(&rar)?;
+        assert!(rar_rs::ArchiveReader::open(&rar)?
+            .entries()
+            .any(|entry| entry.compressed_size() < entry.size()));
+
+        studio.open_inputs(vec![rar.clone()], &ctx);
+        poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+        let asset = studio
+            .assets
+            .iter()
+            .find(|asset| asset.name == file)
+            .unwrap()
+            .clone();
+        let target = jobs::output_dir(temp.path())?;
+        studio.filter = "từ khóa cũ".into();
+        studio.start(
+            Job::ExtractRar {
+                asset: Box::new(asset),
+                target: target.clone(),
+            },
+            &ctx,
+        );
+        poll_until(&mut studio, &ctx, |studio| {
+            studio.job.is_none() && matches!(studio.photo, Preview::Picture(_))
+        })?;
+        let folder = target.canonicalize()?;
+        assert_eq!(studio.settings.source_folder.as_ref(), Some(&folder));
+        assert!(studio.filter.is_empty());
+        assert_eq!(studio.assets[studio.focused.unwrap()].name, "hero.png");
+        assert!(studio
+            .assets
+            .iter()
+            .any(|item| item.name == "test.pak" && studio.in_source(item)));
+        assert_eq!(fs::read(target.join("sprites/hero.png"))?, *png.get_ref());
+        assert_eq!(fs::read(target.join("data/test.pak"))?, pack_data);
+        assert_eq!(fs::read(rar)?, original);
+    }
+    Ok(())
+}
+
+#[test]
 fn installed_game_scan_uses_the_selected_folder_and_existing_queue() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let game = temp.path().join("Game A");

@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.47
+# Kiểm thử v0.18.48
+
+- Linux x86_64 đã qua format, Clippy và 88 bài kiểm thử, gồm ca Godot 4.7.2 headless.
+- Tác vụ RAR4 và RAR5 giải nén kho có dữ liệu thực sự được nén, giữ nguyên byte PNG, tệp `.pak` mẫu và kho nguồn. App lọc đúng thư mục kết quả, xóa từ khóa cũ và hiện ảnh trong khung xem trước.
+- Bộ kiểm tra tên mục từ chối đường dẫn tuyệt đối, dấu đi lên thư mục cha, luồng tệp NTFS và tên thiết bị dành riêng của Windows.
+
+## Kết quả v0.18.47
 
 - Linux x86_64 đã qua format, Clippy và 86 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Windows đã mở bộ cài ở giao diện đầy đủ, bấm Browse, chọn thư mục có dấu cách rồi bấm Install và Finish. Kiểm tra cả cài mới và chuyển bản 0.18.46 đã phát hành từ thư mục mặc định sang thư mục tự chọn.

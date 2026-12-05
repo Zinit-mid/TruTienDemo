@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 mod godot_sprite;
 pub mod queue;
+mod rar;
+pub use rar::can_extract as can_extract_rar;
 
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
@@ -49,6 +51,10 @@ pub enum Job {
         target: PathBuf,
         assets: Vec<Asset>,
         format: Format,
+    },
+    ExtractRar {
+        asset: Box<Asset>,
+        target: PathBuf,
     },
     Sprites {
         target: PathBuf,
@@ -84,6 +90,7 @@ impl Job {
             Self::ImportAtlas { .. } => "Nhập atlas sprite",
             Self::RenderModelSprites { .. } => "Dựng sprite 3D nhiều hướng",
             Self::Export { .. } => "Xuất tài nguyên",
+            Self::ExtractRar { .. } => "Trích xuất RAR",
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
             Self::Hash { .. } => "Tính SHA-256",
@@ -146,6 +153,8 @@ pub struct Summary {
     pub mpk_results: BTreeMap<usize, MpkScanReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported_asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_folder: Option<PathBuf>,
     pub cancelled: bool,
 }
 
@@ -248,9 +257,10 @@ pub fn execute(
         omitted: 0,
     };
     let mut imported_asset = None;
+    let mut imported_folder = None;
     let (result, output) = match job {
-        Job::Scan { roots } => (scan(db, roots, false, &mut run), None),
-        Job::ScanGame { roots } => (scan(db, roots, true, &mut run), None),
+        Job::Scan { roots } => (scan(db, roots, false, &mut run).map(drop), None),
+        Job::ScanGame { roots } => (scan(db, roots, true, &mut run).map(drop), None),
         Job::ImportAtlas { metadata, target } => (
             import_atlas(db, metadata, target, &mut run).map(|id| imported_asset = Some(id)),
             Some(target.clone()),
@@ -271,6 +281,13 @@ pub fn execute(
             format,
         } => (
             export(db, target, assets, *format, &mut run),
+            Some(target.clone()),
+        ),
+        Job::ExtractRar { asset, target } => (
+            rar::extract(db, asset, target, &mut run).map(|(folder, image)| {
+                imported_folder = Some(folder);
+                imported_asset = image;
+            }),
             Some(target.clone()),
         ),
         Job::Sprites {
@@ -325,6 +342,7 @@ pub fn execute(
         log: run.log,
         mpk_results: run.mpk_results,
         imported_asset,
+        imported_folder,
         cancelled,
     })
 }
@@ -489,10 +507,12 @@ fn scan(
     roots: &[PathBuf],
     game: bool,
     run: &mut Run<impl FnMut(Progress)>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let control = run.control;
     let mut batch = Vec::with_capacity(64);
     let mut folders = BTreeSet::new();
+    let mut first_image = None;
+    let mut first_asset = None;
     let scan_inputs = if game {
         source::scan_game
     } else {
@@ -503,6 +523,10 @@ fn scan(
         |entry| {
             match entry {
                 ScanItem::Asset(asset) => {
+                    first_asset.get_or_insert_with(|| asset.id.clone());
+                    if first_image.is_none() && media::is_previewable_image(&asset) {
+                        first_image = Some(asset.id.clone());
+                    }
                     run.progress.done += 1;
                     if matches!(asset.origin, catalog::Origin::File(_)) {
                         run.progress.bytes = run.progress.bytes.saturating_add(asset.size);
@@ -534,7 +558,7 @@ fn scan(
         flush(db, &mut batch)?;
         catalog::add_source_folders(db, folders)?;
     }
-    result
+    result.map(|()| first_image.or(first_asset))
 }
 
 fn flush(db: &Connection, batch: &mut Vec<Asset>) -> Result<()> {
