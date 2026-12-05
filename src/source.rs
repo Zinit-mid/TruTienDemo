@@ -922,7 +922,8 @@ fn scan_path(
                 );
             if !candidate
                 && (asset.group == Group::Unknown
-                    || (folders.packs_only(item.path()) && asset.group != Group::Archive
+                    || (folders.packs_only(item.path())
+                        && asset.group != Group::Archive
                         && asset.format != "UNITY SERIALIZED"))
             {
                 continue;
