@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod installed_games;
 pub mod jobs;
 pub mod media;
 mod messiah_zstd;

@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.39
+# Kiểm thử v0.18.40
+
+- Linux x86_64 đã qua format, Clippy và 76 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca Steam kiểm tra thư viện chính, thư viện phụ, VDF kiểu cũ, tên tiếng Việt và bỏ qua game tải dở, thư mục đã dời hoặc đường dẫn lỗi. Ca Epic kiểm tra manifest JSON có BOM, bỏ bản tải dở và DLC, gộp mục trùng thư mục.
+- Ca giao diện chuyển thư mục game đã chọn vào hàng đợi, chạy đúng phạm vi và lọc danh mục theo thư mục đó.
+
+## Kết quả v0.18.39
 
 - Linux x86_64 đã qua format, Clippy và 73 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca khôi phục nạp lại danh mục, mục yêu thích, nhóm tài nguyên, cài đặt, cấu hình sprite và hàng đợi trong cùng cửa sổ. Đã đối chiếu byte của tệp sao lưu và dùng bản dự phòng tự tạo để quay lại thư viện trước đó.

@@ -13,6 +13,7 @@
 | rusqlite 0.32 | Thư viện SQLite | MIT, SQLite thuộc phạm vi công cộng |
 | rfd 0.15 | Hộp chọn tệp của hệ điều hành | MIT |
 | Symphonia 0.5.5 | Giải mã WAV, OGG Vorbis, FLAC và MP3 | MPL-2.0 |
+| steamlocate 2.1, keyvalues-parser 0.2 | Tìm Steam và đọc manifest thư mục cài game | MIT, MIT hoặc Apache-2.0 |
 | Các crate khác | Hash, JSON, I/O, build resource | Xác định từ Cargo.lock và metadata package |
 
 Ứng dụng dùng phông hệ điều hành khi khả dụng. Biểu tượng được tạo cho dự án. Bản đầu chưa kèm Blender, FFmpeg, AssetRipper, FModel, CUE4Parse hoặc công cụ ngoài. Lựa chọn adapter sau khi có bundle hợp lệ và kiểm tra CLI, giấy phép và dữ liệu cần trao đổi.

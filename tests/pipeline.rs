@@ -31,6 +31,108 @@ fn scan(roots: Vec<PathBuf>, db: &rusqlite::Connection) -> Result<(Vec<Asset>, j
     Ok((catalog::assets(db)?, summary))
 }
 
+#[test]
+fn discovers_steam_libraries_and_skips_unfinished_or_invalid_manifests() -> Result<()> {
+    use game_asset_studio::installed_games::{discover_from, Launcher};
+    let temp = tempfile::tempdir()?;
+    let steam = temp.path().join("primary");
+    let secondary = temp.path().join("secondary");
+    let legacy = temp.path().join("legacy");
+    for directory in [&steam, &secondary, &legacy] {
+        fs::create_dir_all(directory.join("steamapps/common/Bản thử"))?;
+    }
+    let escaped = |path: &Path| path.to_string_lossy().replace('\\', "\\\\");
+    let library_file = steam.join("steamapps/libraryfolders.vdf");
+    fs::write(
+        &library_file,
+        format!(
+            "\u{feff}\"LibraryFolders\" {{ \"0\" {{ \"path\" \"{}\" \"apps\" {{ \"42\" \"4\" }} }} \"1\" \"{}\" }}",
+            escaped(&secondary),
+            escaped(&legacy)
+        ),
+    )?;
+    for (dir, id, name, folder, flags) in [
+        (&steam, 41, "Game thư viện chính", "Bản thử", 4),
+        (&secondary, 42, "Game ổ phụ", "Bản thử", 6),
+        (&legacy, 43, "Game thư viện cũ", "Bản thử", 4),
+        (&secondary, 44, "Game đang tải", "Bản thử", 2),
+        (&secondary, 45, "Game dời ổ", "Không còn", 4),
+        (&secondary, 46, "Đường dẫn lỗi", "../common", 4),
+    ] {
+        fs::write(
+            dir.join(format!("steamapps/appmanifest_{id}.acf")),
+            format!(
+                r#""AppState" {{ "appID" "{id}" "name" "{name}" "installdir" "{folder}" "StateFlags" "{flags}" }}"#
+            ),
+        )?;
+    }
+    fs::write(secondary.join("steamapps/appmanifest_47.acf"), b"bad data")?;
+    let original = fs::read(&library_file)?;
+    let report = discover_from(&[steam.clone(), secondary.clone(), steam], &[]);
+    let names: Vec<_> = report.games.iter().map(|game| game.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Game thư viện chính", "Game thư viện cũ", "Game ổ phụ"]
+    );
+    assert!(report
+        .games
+        .iter()
+        .all(|game| game.launcher == Launcher::Steam));
+    assert_eq!(
+        report.games[2].directory,
+        secondary.join("steamapps/common/Bản thử").canonicalize()?
+    );
+    assert_eq!(report.unreadable, 2);
+    assert_eq!(fs::read(library_file)?, original);
+    Ok(())
+}
+
+#[test]
+fn discovers_epic_game_and_filters_missing_incomplete_and_addon_entries() -> Result<()> {
+    use game_asset_studio::installed_games::{discover_from, Launcher};
+    let temp = tempfile::tempdir()?;
+    let manifests = temp.path().join("Metadata");
+    let install = temp.path().join("Game Tiếng Việt");
+    fs::create_dir(&manifests)?;
+    fs::create_dir(&install)?;
+    let item = json!({
+        "DisplayName": "Game Tiếng Việt",
+        "InstallLocation": install,
+        "AppName": "Main",
+        "MainGameAppName": "",
+        "bIsIncompleteInstall": false
+    });
+    let mut normal = vec![0xef, 0xbb, 0xbf];
+    normal.extend(serde_json::to_vec(&item)?);
+    fs::write(manifests.join("a.ITEM"), &normal)?;
+    fs::write(manifests.join("b.item"), &normal)?;
+    let mut addon = item.clone();
+    addon["AppName"] = json!("Dlc");
+    addon["MainGameAppName"] = json!("Main");
+    fs::write(manifests.join("addon.item"), serde_json::to_vec(&addon)?)?;
+    let mut incomplete = item.clone();
+    incomplete["bIsIncompleteInstall"] = json!(true);
+    fs::write(
+        manifests.join("incomplete.item"),
+        serde_json::to_vec(&incomplete)?,
+    )?;
+    let mut missing = item;
+    missing["InstallLocation"] = json!(temp.path().join("missing"));
+    fs::write(
+        manifests.join("missing.item"),
+        serde_json::to_vec(&missing)?,
+    )?;
+    fs::write(manifests.join("corrupt.item"), b"[invalid")?;
+    let report = discover_from(&[], std::slice::from_ref(&manifests));
+    assert_eq!(report.unreadable, 1);
+    assert_eq!(report.games.len(), 1);
+    assert_eq!(report.games[0].name, "Game Tiếng Việt");
+    assert_eq!(report.games[0].launcher, Launcher::Epic);
+    assert_eq!(report.games[0].directory, install.canonicalize()?);
+    assert_eq!(fs::read(manifests.join("a.ITEM"))?, normal);
+    Ok(())
+}
+
 fn wav_u8(channels: u16, samples: &[u8]) -> Vec<u8> {
     assert_eq!(samples.len() % 2, 0);
     let mut wav = b"RIFF".to_vec();

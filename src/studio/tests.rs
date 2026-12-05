@@ -89,6 +89,32 @@ fn poll_until(
 }
 
 #[test]
+fn installed_game_scan_uses_the_selected_folder_and_existing_queue() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let game = temp.path().join("Game A");
+    fs::create_dir(&game)?;
+    image::RgbaImage::new(2, 2).save(game.join("sprite.png"))?;
+    image::RgbaImage::new(1, 1).save(temp.path().join("outside.png"))?;
+    let game = game.canonicalize()?;
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, temp.path().join("studio"));
+    studio.queue_paused = true;
+    studio.set_view(View::InstalledGames);
+    studio.scan_installed_game(game.clone(), &ctx);
+    assert!(matches!(studio.view, View::All));
+    assert_eq!(studio.settings.source_folder.as_ref(), Some(&game));
+    assert_eq!(studio.waiting_jobs.len(), 1);
+    assert!(studio.job.is_none());
+    studio.queue_paused = false;
+    studio.advance_queue(&ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    assert_eq!(studio.assets.len(), 1);
+    assert_eq!(studio.assets[0].name, "sprite.png");
+    assert!(studio.waiting_jobs.is_empty());
+    Ok(())
+}
+
+#[test]
 fn restoring_library_reloads_settings_and_queue_and_saves_the_previous_state() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("studio");

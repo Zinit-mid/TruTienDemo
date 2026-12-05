@@ -24,6 +24,7 @@ const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
 mod audio;
+mod game_picker;
 mod library_restore;
 mod task_queue;
 
@@ -35,6 +36,7 @@ enum View {
     All,
     Favorites,
     Duplicates,
+    InstalledGames,
     Group(Group),
     Queue,
     Log,
@@ -48,6 +50,7 @@ impl View {
             Self::All => "Tất cả tài nguyên",
             Self::Favorites => "Yêu thích",
             Self::Duplicates => "Tệp trùng",
+            Self::InstalledGames => "Game đã cài",
             Self::Group(group) => group.label(),
             Self::Queue => "Hàng đợi tác vụ",
             Self::Log => "Nhật ký tác vụ",
@@ -59,7 +62,7 @@ impl View {
     fn library(self) -> bool {
         !matches!(
             self,
-            Self::Queue | Self::Log | Self::Settings | Self::Formats
+            Self::InstalledGames | Self::Queue | Self::Log | Self::Settings | Self::Formats
         )
     }
 }
@@ -142,6 +145,7 @@ pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
     restore_task: Option<library_restore::RestoreTask>,
+    game_picker: game_picker::GamePicker,
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
@@ -224,6 +228,7 @@ impl Studio {
             db,
             db_path,
             restore_task: None,
+            game_picker: game_picker::GamePicker::default(),
             _instance: instance,
             startup_error,
             assets: state.assets,
@@ -988,6 +993,7 @@ impl Studio {
                     self.nav(ui, View::All);
                     self.nav(ui, View::Favorites);
                     self.nav(ui, View::Duplicates);
+                    self.nav(ui, View::InstalledGames);
                     section(ui, "NHÓM TÀI NGUYÊN");
                     for group in Group::ALL {
                         self.nav(ui, View::Group(group));
@@ -1690,6 +1696,12 @@ impl Studio {
         ui.heading(self.view.title());
         ui.add_space(12.0);
         match self.view {
+            View::InstalledGames => {
+                let can_scan = self.can_submit();
+                if let Some(directory) = self.game_picker.show(ui, can_scan) {
+                    self.scan_installed_game(directory, ctx);
+                }
+            }
             View::Queue => self.queue_view(ctx, ui),
             View::Log => {
                 let mut open = None;

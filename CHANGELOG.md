@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.40
+
+- Thêm **Game đã cài** để tìm thư mục game từ thư viện Steam và Epic Games trên Windows, kể cả thư viện Steam trên ổ khác.
+- Chọn **Quét game** để đưa thư mục cài vào hàng đợi quét và lọc danh mục theo game đó.
+
 ## 0.18.39
 
 - Thêm **Khôi phục thư viện…** trong **Cài đặt**. App kiểm tra bản sao SQLite, tự tạo bản dự phòng rồi nạp lại thư viện, cài đặt và hàng đợi ngay trong cửa sổ hiện tại.

@@ -42,4 +42,6 @@ Hàng đợi lưu các lượt quét, nhập, xuất, dựng sprite và tính ch
 
 Mục **Cài đặt** tạo và khôi phục bản sao SQLite. App kiểm tra bản sao trước khi áp dụng, tạo bản dự phòng của thư viện hiện tại và nạp lại danh mục, cài đặt, cấu hình sprite và hàng đợi sau khi hoàn tất.
 
-Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus, phát hiện thư viện Steam/Epic, updater tự cài và bộ cài Windows.
+Mục **Game đã cài** trên Windows đọc thư viện Steam và manifest Epic Games. Có thể tìm theo tên hoặc launcher, chọn từng thư mục đưa vào hàng đợi quét và lọc kết quả theo game.
+
+Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus, updater tự cài và bộ cài Windows.

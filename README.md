@@ -74,6 +74,8 @@ Dùng **Giữ nhân vật tại chỗ** và chọn node gốc nếu game sẽ đ
 
 ### Tự tìm dữ liệu từ thư mục cài game
 
+Trên Windows, mở **Game đã cài** ở thanh bên để tìm game Steam hoặc Epic Games. Danh sách đọc từ dữ liệu cài đặt trên máy, kể cả thư viện Steam ở ổ khác. Tìm theo tên hoặc launcher rồi bấm **Quét game**. App quét thư mục đã chọn theo cài đặt hiện tại và lọc danh mục theo game đó. Bấm **Tìm lại** sau khi cài hoặc chuyển game sang ổ khác.
+
 **+ Thư mục** chấp nhận thư mục cài game hoặc thư mục cha chứa nhiều game. Kéo thư mục vào app cũng dùng chế độ tự tìm dữ liệu game khi chế độ này đang bật. App tự nhận diện thư mục Unity `*_Data` ở các cấp bên dưới thư mục đã chọn, kể cả `StreamingAssets`. Bên ngoài `*_Data` của một bản cài Unity, app tiếp tục tìm UnityFS, SerializedFile, Godot PCK độc lập và ZIP, kể cả gói UnityFS đổi đuôi. Ở các nhánh khác, app quét các định dạng nhận diện được như ảnh và GLB. Nhật ký ghi thư mục đã quét, các thư mục Unity tìm được và cảnh báo khi không tìm thấy mục nào.
 
 Sau khi quét, mở **Thư mục nguồn** phía trên ô tìm kiếm và chọn thư mục game để xem các tài nguyên thuộc đường dẫn đó. Có thể chọn thư mục thủ công cho dữ liệu đã quét ở bản trước. **Chọn mục đang hiện** chọn các mục khớp cả thư mục, nhóm và từ khóa. Khi đổi thư mục, app bỏ chọn các mục cũ. Chọn **Tất cả thư mục** để xem lại cả thư viện. Tắt **Tự tìm dữ liệu game** trong **Cài đặt** để dùng **+ Thư mục** quét toàn bộ tệp.
