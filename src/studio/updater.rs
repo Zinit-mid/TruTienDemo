@@ -11,7 +11,7 @@ enum Check {
     Checking(Reply<Option<Release>>),
     Current,
     Available {
-        release: Release,
+        release: Box<Release>,
         transfer: Transfer,
     },
     Failed(String),
@@ -164,7 +164,7 @@ impl Updater {
                 if let Some(result) = poll(receiver) {
                     self.0 = match result {
                         Ok(Some(release)) => Check::Available {
-                            release,
+                            release: Box::new(release),
                             transfer: Transfer::Idle,
                         },
                         Ok(None) => Check::Current,
