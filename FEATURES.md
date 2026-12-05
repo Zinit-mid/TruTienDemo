@@ -40,4 +40,6 @@ Unity Mesh hỗ trợ chỉ mục 16/32 bit, nhiều submesh có baseVertex và 
 
 Hàng đợi lưu các lượt quét, nhập, xuất, dựng sprite và tính checksum vào SQLite. App chạy từng lượt theo thứ tự thêm, cho phép bỏ lượt chờ và mở thư mục đích của 16 kết quả gần nhất.
 
-Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus, phát hiện thư viện Steam/Epic, khôi phục bản sao thư viện ngay trong UI, updater tự cài và bộ cài Windows.
+Mục **Cài đặt** tạo và khôi phục bản sao SQLite. App kiểm tra bản sao trước khi áp dụng, tạo bản dự phòng của thư viện hiện tại và nạp lại danh mục, cài đặt, cấu hình sprite và hàng đợi sau khi hoàn tất.
+
+Các phần còn thiếu gồm adapter Unreal, giải mã tài nguyên nội bộ Godot, morph target, PBR, giải mã AudioClip nội bộ Unity và OGG Opus, phát hiện thư viện Steam/Epic, updater tự cài và bộ cài Windows.

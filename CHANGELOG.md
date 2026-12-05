@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.39
+
+- Thêm **Khôi phục thư viện…** trong **Cài đặt**. App kiểm tra bản sao SQLite, tự tạo bản dự phòng rồi nạp lại thư viện, cài đặt và hàng đợi ngay trong cửa sổ hiện tại.
+- Đọc được bản sao cũ tạo trước khi có hàng đợi tác vụ.
+
 ## 0.18.38
 
 - Lưu nhiều lượt quét, nhập và xuất vào hàng đợi SQLite rồi tự chạy lần lượt. Có thể bỏ lượt đang chờ, tạm dừng hàng đợi và tiếp tục sau khi mở lại app.

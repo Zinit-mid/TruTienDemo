@@ -7,6 +7,27 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod restore;
+pub use restore::restore;
+
+const SCHEMA_VERSION: i64 = 1;
+const LIBRARY_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS asset (
+  id TEXT PRIMARY KEY NOT NULL,
+  data TEXT NOT NULL,
+  favorite INTEGER NOT NULL DEFAULT 0,
+  custom_group TEXT,
+  sha256 TEXT
+);
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS job_queue (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  request TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_history (id INTEGER PRIMARY KEY, report TEXT NOT NULL);";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Group {
     Character,
@@ -218,30 +239,14 @@ pub fn database(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(6))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version > 1 {
+    if version > SCHEMA_VERSION {
         bail!("Thư viện được tạo bởi phiên bản ứng dụng mới hơn");
     }
-    db.execute_batch(
-        "PRAGMA journal_mode=WAL;
-         BEGIN IMMEDIATE;
-         CREATE TABLE IF NOT EXISTS asset (
-           id TEXT PRIMARY KEY NOT NULL,
-           data TEXT NOT NULL,
-           favorite INTEGER NOT NULL DEFAULT 0,
-           custom_group TEXT,
-           sha256 TEXT
-         );
-         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS job_queue (
-           id INTEGER PRIMARY KEY,
-           title TEXT NOT NULL,
-           detail TEXT NOT NULL,
-           request TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS job_history (id INTEGER PRIMARY KEY, report TEXT NOT NULL);
-         PRAGMA user_version = 1;
-         COMMIT;",
-    )?;
+    db.execute_batch("PRAGMA journal_mode=WAL;")?;
+    let transaction = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
+    transaction.execute_batch(LIBRARY_SCHEMA)?;
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    transaction.commit()?;
     Ok(db)
 }
 
@@ -364,6 +369,7 @@ pub fn backup(db: &Connection, destination: &Path) -> Result<PathBuf> {
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("Đường dẫn UTF-8 không hợp lệ"))?],
     )?;
+    staging.as_file().sync_all()?;
     let backup_name = format!(
         "thu-vien-{}.sqlite3",
         &staging

@@ -89,6 +89,154 @@ fn poll_until(
 }
 
 #[test]
+fn restoring_library_reloads_settings_and_queue_and_saves_the_previous_state() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path().join("studio");
+    let ctx = egui::Context::default();
+    let mut studio = Studio::new(&ctx, None, data.clone());
+    let previous = temp.path().join("library-a.png");
+    image::RgbaImage::new(2, 2).save(&previous)?;
+    studio.open_inputs(vec![previous.clone()], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    let mut saved_asset = studio.assets[0].clone();
+    saved_asset.favorite = true;
+    saved_asset.custom_group = Some(Group::Character);
+    let db = studio.db.as_ref().unwrap();
+    catalog::preferences(db, &saved_asset)?;
+    let mut setup = SpriteSetup::default();
+    setup.grid.columns = 2;
+    setup.grid.rows = 2;
+    setup.grid.fps = 12;
+    catalog::save_sprite_setup(db, &saved_asset.id, [2, 2], setup)?;
+    studio.settings.dark = false;
+    studio.save_settings(&ctx);
+    studio.queue_paused = true;
+    studio.open_inputs(vec![previous], &ctx);
+    let backup = catalog::backup(studio.db.as_ref().unwrap(), temp.path())?;
+    let original_backup = fs::read(&backup)?;
+
+    studio.remove_waiting(studio.waiting_jobs[0].id);
+    studio.queue_paused = false;
+    let newer = temp.path().join("library-b.png");
+    image::RgbaImage::new(1, 1).save(&newer)?;
+    studio.open_inputs(vec![newer], &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.job.is_none())?;
+    assert_eq!(studio.assets.len(), 2);
+    studio.settings.dark = true;
+    studio.save_settings(&ctx);
+
+    studio.begin_restore(backup.clone(), &ctx);
+    assert!(!studio.can_submit());
+    poll_until(&mut studio, &ctx, |studio| studio.restore_task.is_none())?;
+    assert!(
+        studio.message.starts_with("Đã khôi phục thư viện"),
+        "{}",
+        studio.message
+    );
+    assert_eq!(studio.assets.len(), 1);
+    assert_eq!(studio.assets[0].id, saved_asset.id);
+    assert!(studio.assets[0].favorite);
+    assert_eq!(studio.assets[0].group(), Group::Character);
+    assert!(!studio.settings.dark);
+    assert!(studio.queue_paused);
+    assert_eq!(studio.waiting_jobs.len(), 1);
+    assert!(studio.job.is_none());
+    let db = studio.db.as_ref().unwrap();
+    assert_eq!(
+        catalog::load_sprite_setup(db, &saved_asset.id, [2, 2])?
+            .unwrap()
+            .grid
+            .fps,
+        12
+    );
+    assert_eq!(fs::read(backup)?, original_backup);
+
+    let rollback = fs::read_dir(data.join("sao-luu-truoc-khoi-phuc"))?
+        .next()
+        .context("Thiếu bản dự phòng")??
+        .path();
+    let rollback_db = catalog::database(&rollback)?;
+    assert_eq!(catalog::assets(&rollback_db)?.len(), 2);
+    assert!(
+        catalog::get_state::<Settings>(&rollback_db, "settings")?
+            .unwrap()
+            .dark
+    );
+    assert!(queue::waiting(&rollback_db)?.is_empty());
+    drop(rollback_db);
+    studio.begin_restore(rollback, &ctx);
+    poll_until(&mut studio, &ctx, |studio| studio.restore_task.is_none())?;
+    assert!(
+        studio.message.starts_with("Đã khôi phục thư viện"),
+        "{}",
+        studio.message
+    );
+    assert_eq!(studio.assets.len(), 2);
+    assert!(studio.settings.dark);
+    Ok(())
+}
+
+#[test]
+fn restore_checks_invalid_inputs_and_supports_backups_without_queue_tables() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let live_dir = temp.path().join("live");
+    fs::create_dir(&live_dir)?;
+    let live = live_dir.join("library.sqlite3");
+    let mut db = catalog::database(&live)?;
+    catalog::set_state(&db, "fixture", &"hiện tại")?;
+
+    let wrong = temp.path().join("wrong.sqlite3");
+    let wrong_db = Connection::open(&wrong)?;
+    wrong_db.execute_batch("CREATE TABLE other (id INTEGER); PRAGMA user_version=1;")?;
+    drop(wrong_db);
+    let truncated = temp.path().join("truncated.sqlite3");
+    fs::write(&truncated, b"SQLite format 3\0")?;
+    let legacy = temp.path().join("legacy.sqlite3");
+    let legacy_db = catalog::database(&legacy)?;
+    catalog::set_state(&legacy_db, "fixture", &"bản lưu")?;
+    legacy_db.execute_batch("DROP TABLE job_history; DROP TABLE job_queue;")?;
+    let schema_with_extra_object = temp.path().join("extra.sqlite3");
+    let extra = catalog::database(&schema_with_extra_object)?;
+    extra.execute_batch("CREATE VIEW extra_view AS SELECT id FROM asset;")?;
+    drop(extra);
+
+    for path in [&live, &wrong, &truncated, &schema_with_extra_object] {
+        assert!(
+            catalog::restore(&mut db, path, |_| Ok(())).is_err(),
+            "{}",
+            path.display()
+        );
+        assert_eq!(
+            catalog::get_state::<String>(&db, "fixture")?.unwrap(),
+            "hiện tại"
+        );
+    }
+    assert!(catalog::restore::<()>(&mut db, &legacy, |_| anyhow::bail!(
+        "fixture rejects content"
+    ))
+    .is_err());
+    assert!(!live_dir.join("sao-luu-truoc-khoi-phuc").exists());
+    let (rollback, restored) = catalog::restore(&mut db, &legacy, |checked| {
+        assert!(queue::waiting(checked)?.is_empty());
+        Ok(catalog::get_state::<String>(checked, "fixture")?.unwrap())
+    })?;
+    assert_eq!(restored, "bản lưu");
+    assert_eq!(
+        catalog::get_state::<String>(&db, "fixture")?.unwrap(),
+        "bản lưu"
+    );
+    assert_eq!(
+        catalog::get_state::<String>(&legacy_db, "fixture")?.unwrap(),
+        "bản lưu"
+    );
+    assert_eq!(
+        catalog::get_state::<String>(&catalog::database(&rollback)?, "fixture")?.unwrap(),
+        "hiện tại"
+    );
+    Ok(())
+}
+
+#[test]
 fn queued_exports_resume_in_order_after_reopening_and_removing_one() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("data");

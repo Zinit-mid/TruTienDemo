@@ -43,8 +43,10 @@ impl Studio {
     }
 
     pub(super) fn resume_pending(&mut self, ctx: &egui::Context) {
-        if let Some(request) = self.suspended.take() {
-            self.launch_worker(request, ctx);
+        if self.can_submit() && self.job.is_none() {
+            if let Some(request) = self.suspended.take() {
+                self.launch_worker(request, ctx);
+            }
         }
     }
 

@@ -136,7 +136,11 @@ Chọn một texture **CTEX** trong danh mục. Đánh dấu tệp, chọn **PNG
 
 Chọn một tệp GLB/glTF trong thư viện. Trong khung **Xem trước**, chọn tên clip thay cho **Tư thế gốc**, rồi bấm **Phát** hoặc kéo thanh thời gian. Bật **Hiện bộ xương** để đối chiếu khớp với lưới đang biến dạng. Bật **Hiện vật liệu và texture** để xem màu trên mô hình. Bản Windows kèm **Mau-Chuyen-Dong.glb** với texture PNG nhúng và bốn clip. Texture rời của glTF cần nằm đúng đường dẫn được tham chiếu trong tệp.
 
-Tệp nguồn được mở chỉ đọc. SQLite lưu danh mục, nguồn, phân loại, mục yêu thích, checksum đã tính, tác vụ đang chạy, hàng đợi và 16 kết quả gần nhất. Trên Windows, dữ liệu nằm trong %LOCALAPPDATA%\GameAssetStudio. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
+### Sao lưu và khôi phục thư viện
+
+Trong **Cài đặt**, chọn **Sao lưu thư viện** để tạo tệp `thu-vien-….sqlite3`. Khi cần khôi phục, chọn **Khôi phục thư viện…** rồi chọn tệp sao lưu. Sau khi bạn xác nhận, app kiểm tra tệp và lưu thư viện hiện tại trong thư mục `sao-luu-truoc-khoi-phuc` cạnh cơ sở dữ liệu. App nạp lại thư viện ngay sau khi hoàn tất. Có thể chọn bản dự phòng này để quay lại trạng thái trước lần khôi phục.
+
+SQLite lưu danh mục, đường dẫn nguồn, phân loại, mục yêu thích, cài đặt, cấu hình sprite, checksum, tác vụ đang chạy, hàng đợi và 16 kết quả gần nhất. Tệp tài nguyên được đọc từ các đường dẫn nguồn. Trên Windows, dữ liệu thư viện nằm trong %LOCALAPPDATA%\GameAssetStudio. Các lần quét lập chỉ mục lại bằng ID ổn định. Khi xuất lại cùng tác vụ, tệp đích giống hệt được chấp nhận và tệp đích khác dữ liệu gây cảnh báo.
 
 ## Build từ mã nguồn
 

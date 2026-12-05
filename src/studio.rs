@@ -24,6 +24,7 @@ const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
 mod audio;
+mod library_restore;
 mod task_queue;
 
 #[cfg(test)]
@@ -140,6 +141,7 @@ enum SpriteSetupAction {
 pub struct Studio {
     db: Option<Connection>,
     db_path: PathBuf,
+    restore_task: Option<library_restore::RestoreTask>,
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
@@ -207,40 +209,25 @@ impl Studio {
             Err(error) => (None, None, Some(format!("{error:#}"))),
         };
         let mut message = String::new();
-        let mut assets = Vec::new();
-        let mut source_folders = BTreeSet::new();
-        let mut settings = Settings::default();
-        let mut summary = None;
-        let mut last_mpk_scan = None;
-        let mut suspended = None;
-        let mut waiting_jobs = Vec::new();
-        let mut completed_jobs = Vec::new();
-        if let Some(connection) = &db {
-            let loaded = (|| -> anyhow::Result<()> {
-                assets = catalog::assets(connection)?;
-                source_folders = catalog::source_folders(connection)?;
-                settings = catalog::get_state(connection, "settings")?.unwrap_or_default();
-                summary = catalog::get_state(connection, jobs::LAST_RUN)?;
-                last_mpk_scan = catalog::get_state(connection, jobs::LAST_MPK_SCAN)?;
-                suspended = catalog::get_state(connection, jobs::PENDING)?;
-                waiting_jobs = queue::waiting(connection)?;
-                completed_jobs = queue::completed(connection)?;
-                Ok(())
-            })();
-            if let Err(error) = loaded {
+        let state = match db.as_ref().map(library_restore::LibraryState::read) {
+            Some(Ok(state)) => state,
+            Some(Err(error)) => {
                 message = format!("Không đọc được thư viện: {error:#}");
+                library_restore::LibraryState::default()
             }
-        }
-        let queue_paused = suspended.is_none() && !waiting_jobs.is_empty();
-        apply_theme(ctx, &settings);
+            None => library_restore::LibraryState::default(),
+        };
+        let queue_paused = state.suspended.is_none() && !state.waiting_jobs.is_empty();
+        apply_theme(ctx, &state.settings);
         let (preview_tx, preview_rx) = mpsc::channel();
         Self {
             db,
             db_path,
+            restore_task: None,
             _instance: instance,
             startup_error,
-            assets,
-            source_folders,
+            assets: state.assets,
+            source_folders: state.source_folders,
             mpk_filter: None,
             view: View::All,
             visible: Vec::new(),
@@ -273,15 +260,15 @@ impl Studio {
             sprite_grid_anchor: None,
             frame: 0,
             playback: None,
-            settings,
+            settings: state.settings,
             job: None,
-            suspended,
-            waiting_jobs,
-            completed_jobs,
+            suspended: state.suspended,
+            waiting_jobs: state.waiting_jobs,
+            completed_jobs: state.completed_jobs,
             queue_paused,
             progress: Progress::default(),
-            summary,
-            last_mpk_scan,
+            summary: state.summary,
+            last_mpk_scan: state.last_mpk_scan,
             show_mpk_scan: false,
             message,
         }
@@ -375,6 +362,7 @@ impl Studio {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        self.poll_restore(ctx);
         let mut finished = None;
         if let Some(worker) = &self.job {
             loop {
@@ -1090,6 +1078,11 @@ impl Studio {
                 if !self.progress.recent.is_empty() {
                     ui.add(egui::Label::new(&self.progress.recent).truncate());
                 }
+            } else if self.restore_task.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Đang kiểm tra và khôi phục thư viện…");
+                });
             } else if self.suspended.is_some() {
                 ui.horizontal(|ui| {
                     ui.label("Có tác vụ chưa hoàn tất");
@@ -1834,6 +1827,13 @@ impl Studio {
                         };
                     }
                 }
+                if ui
+                    .add_enabled(self.can_restore(), egui::Button::new("Khôi phục thư viện…"))
+                    .on_disabled_hover_text("Đợi tác vụ hiện tại kết thúc trước khi khôi phục.")
+                    .clicked()
+                {
+                    self.pick_restore_file(ctx);
+                }
                 ui.separator();
                 ui.label(format!("Phiên bản {}", env!("CARGO_PKG_VERSION")));
                 ui.hyperlink_to(
@@ -1897,7 +1897,7 @@ impl eframe::App for Studio {
         self.header(ctx);
         self.status(ctx);
         self.sidebar(ctx);
-        if self.view.library() {
+        if self.view.library() && self.restore_task.is_none() {
             self.inspector(ctx, || {
                 rfd::FileDialog::new()
                     .set_title("Chọn thư mục lưu khung sprite")
@@ -1905,11 +1905,13 @@ impl eframe::App for Studio {
             });
         }
         egui::CentralPanel::default().show(ctx, |ui| {
-            if self.view.library() {
-                self.catalog_view(ctx, ui);
-            } else {
-                self.other(ctx, ui);
-            }
+            ui.add_enabled_ui(self.restore_task.is_none(), |ui| {
+                if self.view.library() {
+                    self.catalog_view(ctx, ui);
+                } else {
+                    self.other(ctx, ui);
+                }
+            });
         });
         if self.waiting_preview.is_some() && !self.preview_busy {
             ctx.request_repaint();

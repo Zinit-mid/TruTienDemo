@@ -3,7 +3,7 @@ resolver = "2"
 
 [package]
 name = "game-asset-studio"
-version = "0.18.38"
+version = "0.18.39"
 edition = "2021"
 rust-version = "1.89"
 build = "build.rs"
@@ -21,8 +21,9 @@ lz4_flex = { version = "0.13", default-features = false, features = ["std", "saf
 md-5 = "=0.10.6"
 percent-encoding = "2.3"
 rfd = { version = "=0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }
-rusqlite = { version = "=0.32.1", features = ["bundled"] }
+rusqlite = { version = "=0.32.1", features = ["backup", "bundled"] }
 ruzstd = "=0.8.2"
+same-file = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

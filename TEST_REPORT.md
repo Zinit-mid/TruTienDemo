@@ -1,4 +1,10 @@
-# Kiểm thử v0.18.38
+# Kiểm thử v0.18.39
+
+- Linux x86_64 đã qua format, Clippy và 73 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
+- Ca khôi phục nạp lại danh mục, mục yêu thích, nhóm tài nguyên, cài đặt, cấu hình sprite và hàng đợi trong cùng cửa sổ. Đã đối chiếu byte của tệp sao lưu và dùng bản dự phòng tự tạo để quay lại thư viện trước đó.
+- Ca tương thích khôi phục bản sao chỉ có danh mục và trạng thái, tạo lại bảng hàng đợi còn thiếu và từ chối SQLite hỏng, tệp của ứng dụng khác, cơ sở dữ liệu đang mở hoặc bản sao có cấu trúc không hợp lệ.
+
+## Kết quả v0.18.38
 
 - Linux x86_64 đã qua format, Clippy và 71 bài kiểm thử, gồm nạp cảnh sprite bằng Godot 4.7.2 headless.
 - Ca hàng đợi thêm nhiều lượt xuất trong lúc một lượt đang chạy, tạm dừng, mở lại thư viện, bỏ một lượt và kiểm tra thứ tự của các tệp xuất cùng lịch sử. Ca khôi phục đọc một tác vụ dang dở theo cấu trúc SQLite của bản trước, thử chạy lại rồi bỏ tác vụ lỗi và xác nhận lượt sau vẫn chạy.
