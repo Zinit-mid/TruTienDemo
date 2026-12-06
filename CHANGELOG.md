@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.18.59
+
+- Bộ cài MSI có tùy chọn tạo biểu tượng Desktop và giữ lựa chọn khi nâng cấp.
+- Kiểm thử tạo, giữ và gỡ shortcut, giữ thư mục cài và dữ liệu thư viện.
+- KTX2 hỗ trợ BC1 RGB UNORM và sRGB.
+
 ## 0.18.58
 
 - KTX2 đọc R8/RG8 và metadata hướng ảnh, tự lật ảnh khi cần.
