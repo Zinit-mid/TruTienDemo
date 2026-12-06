@@ -1,6 +1,6 @@
 # Kiểm thử v0.18.58
 
-- Fixture KTX2 R8/RG8, lật ngang và metadata lỗi. Chờ CI Windows.
+- Fixture KTX2 R8/RG8, lật ngang và metadata lỗi. CI lần đầu dừng ở Rustfmt; đã sửa định dạng và chạy lại.
 
 # Kiểm thử v0.18.57
 

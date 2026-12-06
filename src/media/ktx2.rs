@@ -107,9 +107,8 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
 fn apply_orientation(image: &mut RgbaImage, mut data: &[u8]) -> Result<()> {
     let mut found = false;
     while !data.is_empty() {
-        let length = u32::from_le_bytes(
-            data.get(..4).context("Thiếu metadata KTX2")?.try_into()?,
-        ) as usize;
+        let length =
+            u32::from_le_bytes(data.get(..4).context("Thiếu metadata KTX2")?.try_into()?) as usize;
         data = &data[4..];
         let entry = data.get(..length).context("Metadata KTX2 bị cắt")?;
         let split = entry
