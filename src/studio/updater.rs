@@ -78,6 +78,26 @@ impl Updater {
             Check::Available { release, transfer } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("Có bản v{}", release.version())).strong());
+                    #[cfg(windows)]
+                    if let (Some(package), Some(library)) = (release.installer(), library) {
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Cập nhật ngay"))
+                            .clicked()
+                        {
+                            let package = package.clone();
+                            let library = library.to_path_buf();
+                            self.installing = Some(background(ui.ctx(), move || {
+                                let directory = tempfile::Builder::new()
+                                    .prefix("GameAssetStudio-update-")
+                                    .tempdir()?;
+                                let path = update::download(&package, directory.path())?;
+                                update::install(&package, &path, &library)?;
+                                let _ = directory.keep();
+                                Ok(())
+                            }));
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     for (package, label) in [
                         (release.installer(), "Tải bộ cài Windows…"),
                         (release.portable(), "Tải ZIP portable…"),
@@ -151,7 +171,7 @@ impl Updater {
                     Transfer::Failed(error) => {
                         ui.colored_label(
                             ui.visuals().error_fg_color,
-                            format!("Không lưu được gói cập nhật: {error}"),
+                            format!("Không hoàn tất cập nhật: {error}"),
                         );
                     }
                 }
@@ -181,11 +201,14 @@ impl Updater {
                 }
                 Err(error) => {
                     if let Check::Available {
-                        transfer: Transfer::Saved { action_error, .. },
-                        ..
+                        transfer, ..
                     } = &mut self.check
                     {
-                        *action_error = Some(format!("Không cài được cập nhật: {error}"));
+                        if let Transfer::Saved { action_error, .. } = transfer {
+                            *action_error = Some(format!("Không cài được cập nhật: {error}"));
+                        } else {
+                            *transfer = Transfer::Failed(error);
+                        }
                     }
                 }
             }

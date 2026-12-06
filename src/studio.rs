@@ -29,10 +29,10 @@ const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 mod audio;
 mod game_picker;
 mod library_restore;
+mod release_manager;
 mod task_queue;
 mod thumbnails;
 mod updater;
-mod release_manager;
 
 #[cfg(test)]
 mod tests;
@@ -70,7 +70,12 @@ impl View {
     fn library(self) -> bool {
         !matches!(
             self,
-            Self::InstalledGames | Self::Queue | Self::Log | Self::Settings | Self::ReleaseManager | Self::Formats
+            Self::InstalledGames
+                | Self::Queue
+                | Self::Log
+                | Self::Settings
+                | Self::ReleaseManager
+                | Self::Formats
         )
     }
 }
@@ -2032,7 +2037,7 @@ impl eframe::App for Studio {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Đang sao lưu thư viện và chuẩn bị cài cập nhật…");
+                    ui.label("Đang tải, xác minh hoặc sao lưu và chuẩn bị cài cập nhật…");
                 });
             });
             return;
