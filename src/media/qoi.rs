@@ -52,11 +52,11 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
                     2 => {
                         let delta = chunks.next().context("Thiếu LUMA QOI")?;
                         let dg = (tag & 63).wrapping_sub(32);
-                        pixel[0] = pixel[0]
-                            .wrapping_add(dg.wrapping_add((delta >> 4).wrapping_sub(8)));
+                        pixel[0] =
+                            pixel[0].wrapping_add(dg.wrapping_add((delta >> 4).wrapping_sub(8)));
                         pixel[1] = pixel[1].wrapping_add(dg);
-                        pixel[2] = pixel[2]
-                            .wrapping_add(dg.wrapping_add((delta & 15).wrapping_sub(8)));
+                        pixel[2] =
+                            pixel[2].wrapping_add(dg.wrapping_add((delta & 15).wrapping_sub(8)));
                     }
                     _ => run = tag & 63,
                 },
@@ -90,7 +90,19 @@ mod tests {
     fn decodes_all_qoi_chunk_types_and_preserves_alpha() -> Result<()> {
         let pixel = [10, 20, 30, 128];
         let chunks = [
-            0xff, 10, 20, 30, 128, 0xc1, 0xfe, 1, 2, 3, 0x79, 0xa1, 0x79,
+            0xff,
+            10,
+            20,
+            30,
+            128,
+            0xc1,
+            0xfe,
+            1,
+            2,
+            3,
+            0x79,
+            0xa1,
+            0x79,
             hash(pixel) as u8,
         ];
         let image = decode(&fixture(7, &chunks))?;
