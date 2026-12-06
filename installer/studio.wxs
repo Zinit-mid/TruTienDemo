@@ -22,6 +22,11 @@
     <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Open Game Asset Studio from the Windows Start menu." />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes">
+      <RegistrySearch Id="PreviousDesktopShortcut" Root="HKCU"
+                      Key="Software\GameAssetStudio\Installer" Name="DesktopShortcut"
+                      Type="raw" Win64="yes" />
+    </Property>
     <Property Id="STUDIOPREVIOUSFOLDER">
       <RegistrySearch Id="PreviousStudioFolder" Root="HKCU" Key="Software\GameAssetStudio\Installer"
                       Name="InstallLocation" Type="raw" Win64="yes" />
@@ -54,6 +59,8 @@
           <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
           <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
         </Control>
+        <Control Id="DesktopOption" Type="CheckBox" X="20" Y="132" Width="330" Height="17"
+                 Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a desktop shortcut" />
         <Control Id="Separator" Type="Line" X="0" Y="152" Width="370" Height="0" />
         <Control Id="Install" Type="PushButton" X="208" Y="165" Width="63" Height="18" Default="yes" Text="Install">
           <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
@@ -89,10 +96,20 @@
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder">
+        <Component Id="StudioDesktopShortcut" Guid="D535907A-6E25-4B99-B52A-70C590218DFA" Win64="yes">
+          <Condition>DESKTOPSHORTCUT = "1"</Condition>
+          <Shortcut Id="StudioDesktopLink" Name="Game Asset Studio"
+                    Target="[#StudioExe]" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\GameAssetStudio\Installer"
+                         Name="DesktopShortcut" Value="1" Type="string" KeyPath="yes" />
+        </Component>
+      </Directory>
     </Directory>
 
     <Feature Id="Studio" Title="Game Asset Studio" Level="1">
       <ComponentRef Id="StudioProgram" />
+      <ComponentRef Id="StudioDesktopShortcut" />
     </Feature>
   </Product>
 </Wix>
