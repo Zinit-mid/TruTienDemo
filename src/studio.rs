@@ -32,6 +32,7 @@ mod library_restore;
 mod task_queue;
 mod thumbnails;
 mod updater;
+mod release_manager;
 
 #[cfg(test)]
 mod tests;
@@ -46,6 +47,7 @@ enum View {
     Queue,
     Log,
     Settings,
+    ReleaseManager,
     Formats,
 }
 
@@ -60,6 +62,7 @@ impl View {
             Self::Queue => "Hàng đợi tác vụ",
             Self::Log => "Nhật ký tác vụ",
             Self::Settings => "Cài đặt",
+            Self::ReleaseManager => "Dọn Release GitHub",
             Self::Formats => "Định dạng hỗ trợ",
         }
     }
@@ -67,7 +70,7 @@ impl View {
     fn library(self) -> bool {
         !matches!(
             self,
-            Self::InstalledGames | Self::Queue | Self::Log | Self::Settings | Self::Formats
+            Self::InstalledGames | Self::Queue | Self::Log | Self::Settings | Self::ReleaseManager | Self::Formats
         )
     }
 }
@@ -161,6 +164,7 @@ pub struct Studio {
     restore_task: Option<library_restore::RestoreTask>,
     game_picker: game_picker::GamePicker,
     updater: updater::Updater,
+    release_manager: release_manager::Manager,
     _instance: Option<File>,
     startup_error: Option<String>,
     assets: Vec<Asset>,
@@ -247,6 +251,7 @@ impl Studio {
             restore_task: None,
             game_picker: game_picker::GamePicker::default(),
             updater: updater::Updater::default(),
+            release_manager: release_manager::Manager::default(),
             _instance: instance,
             startup_error,
             assets: state.assets,
@@ -1069,6 +1074,7 @@ impl Studio {
                     self.nav(ui, View::Queue);
                     self.nav(ui, View::Log);
                     self.nav(ui, View::Settings);
+                    self.nav(ui, View::ReleaseManager);
                     ui.add_space(14.0);
                 });
             });
@@ -1909,6 +1915,7 @@ impl Studio {
                     self.choose_export_folder(assets, Format::Auto, ctx);
                 }
             }
+            View::ReleaseManager => self.release_manager.show(ui),
             View::Settings => {
                 let mut changed = ui
                     .checkbox(&mut self.settings.dark, "Giao diện tối")

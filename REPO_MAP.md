@@ -37,3 +37,5 @@
 | tests/fixture/rig.rs | Tạo GLB mẫu có bốn clip |
 | tests/pipeline.rs | ZIP, RGBA, hồ sơ xuất, DB, khôi phục tác vụ và GLB |
 | .github/workflows/windows.yml | Kiểm tra và build Windows x64 |
+
+| src/studio/release_manager.rs | Dọn Release GitHub theo số bản giữ lại, xác nhận thủ công |
