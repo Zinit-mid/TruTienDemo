@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)] [string] $Package,
     [Parameter(Mandatory)] [string] $Log,
-    [Parameter(Mandatory)] [string] $InstallDirectory
+    [Parameter(Mandatory)] [string] $InstallDirectory,
+    [switch] $DesktopShortcut
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,13 @@ try {
     $pathBox.SetFocus()
     $pathBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($InstallDirectory)
     Click-SetupButton $browse.Button
+    if ($DesktopShortcut) {
+        $checkbox = (Find-SetupButton 'Create a desktop shortcut' $installer).Button
+        $toggle = $checkbox.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) {
+            $toggle.Toggle()
+        }
+    }
     Click-SetupButton (Find-SetupButton 'Install' $installer).Button
     Click-SetupButton (Find-SetupButton 'Finish' $installer).Button
     if (!$installer.WaitForExit(30000)) { throw 'Windows Installer did not exit after Finish.' }
