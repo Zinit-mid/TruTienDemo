@@ -74,7 +74,7 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
         }
         codec => {
             let format = match codec {
-                133 | 134 => BlockFormat::Bc1,
+                131..=134 => BlockFormat::Bc1,
                 135 | 136 => BlockFormat::Bc2,
                 137 | 138 => BlockFormat::Bc3,
                 139 => BlockFormat::Bc4,
@@ -87,6 +87,11 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
                 "Kích thước khối KTX2 không hợp lệ"
             );
             format.decode(pixels, &mut image);
+            if matches!(codec, 131 | 132) {
+                for pixel in image.pixels_mut() {
+                    pixel[3] = 255;
+                }
+            }
         }
     }
     let metadata_start = word(56) as usize;
@@ -176,6 +181,23 @@ mod tests {
         );
         bytes[60] = 255;
         assert!(decode(&bytes).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn ktx2_bc1_rgb_is_opaque() -> Result<()> {
+        // BC1 with color0 <= color1 and selector 3 for every pixel.
+        let block = [0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+        for codec in [131, 132] {
+            assert_eq!(
+                decode(&fixture(codec, &block))?.into_raw(),
+                [0, 0, 0, 255, 0, 0, 0, 255]
+            );
+        }
+        assert_eq!(
+            decode(&fixture(133, &block))?.into_raw(),
+            [0, 0, 0, 0, 0, 0, 0, 0]
+        );
         Ok(())
     }
 
