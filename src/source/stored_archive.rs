@@ -60,6 +60,7 @@ struct Directory {
     records: Vec<Record>,
     data: DataSection,
     format: String,
+    skipped: usize,
 }
 
 pub(super) fn part_index(name: &str) -> Option<u16> {
@@ -109,7 +110,14 @@ pub(super) fn scan(
         let directory = if valve {
             valve_directory(&mut file, length, check)?
         } else {
-            quake_directory(&mut file, length, check)?
+            match quake_directory(&mut file, length, check) {
+                Ok(directory) => directory,
+                Err(_) => {
+                    check()?;
+                    file.seek(SeekFrom::Start(0))?;
+                    indexed_pack_directory(&mut file, length, check)?
+                }
+            }
         };
         Ok((file, directory))
     })();
@@ -130,10 +138,14 @@ pub(super) fn scan(
             return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
         }
     };
+    if directory.format == "PACK INDEX16" {
+        container.format = directory.format.clone();
+    }
     container.detail = Some(format!(
-        "{} · {} mục",
+        "{} · {} mục đọc trực tiếp · {} mục nén chưa hỗ trợ",
         directory.format,
-        directory.records.len()
+        directory.records.len(),
+        directory.skipped
     ));
     emit(ScanItem::Asset(container))?;
     let mut names = HashSet::new();
@@ -350,6 +362,67 @@ fn quake_directory(
             size,
         },
         format: "Quake PAK".into(),
+        skipped: 0,
+    })
+}
+
+// Recognize the bounded 32-byte header / 16-byte index variant.
+// Unknown compression modes are never treated as raw payloads.
+fn indexed_pack_directory(
+    file: &mut File,
+    size: u64,
+    check: &impl Fn() -> Result<()>,
+) -> Result<Directory> {
+    ensure!(&take::<4>(file)? == b"PACK", "Sai chữ ký PACK");
+    let count = u64::from(word(file)?);
+    let index = u64::from(word(file)?);
+    let start = u64::from(word(file)?);
+    ensure!(
+        count > 0
+            && count <= MAX_RECORDS as u64
+            && start == 32
+            && index >= start
+            && index.checked_add(count * 16) == Some(size),
+        "Danh mục PACK chưa được hỗ trợ"
+    );
+    file.seek(SeekFrom::Start(index))?;
+    let mut input = io::BufReader::new(file);
+    let mut records = Vec::new();
+    let mut ids = HashSet::new();
+    let mut skipped = 0;
+    for _ in 0..count {
+        check()?;
+        let id = word(&mut input)?;
+        let offset = u64::from(word(&mut input)?);
+        let length = u64::from(word(&mut input)?);
+        let flags = word(&mut input)?;
+        let stored = u64::from(flags & 0x00ff_ffff);
+        ensure!(ids.insert(id), "Mã mục PACK trùng");
+        ensure!(offset >= start, "Mục PACK chồng lên header");
+        range_end(offset, stored, index)?;
+        if flags >> 24 != 0 || stored != length {
+            skipped += 1;
+            continue;
+        }
+        records.push(Record {
+            path: format!("{id:08x}.bin"),
+            invalid_name: false,
+            offset,
+            size: stored,
+            preload_offset: 0,
+            preload_size: 0,
+            crc32: None,
+            part: None,
+        });
+    }
+    Ok(Directory {
+        records,
+        data: DataSection::Quake {
+            directory: index..size,
+            size,
+        },
+        format: "PACK INDEX16".into(),
+        skipped,
     })
 }
 
@@ -441,6 +514,7 @@ fn valve_directory(
             data: start..data_end,
         },
         format: format!("Valve VPK v{version}"),
+        skipped: 0,
     })
 }
 
