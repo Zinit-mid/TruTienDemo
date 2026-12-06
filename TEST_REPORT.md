@@ -1,6 +1,10 @@
+# Kiểm thử v0.18.56
+
+- Fixture KTX2 tự tạo đối chiếu RGBA, BGR, BC1, offset sai, dữ liệu thiếu và supercompression chưa hỗ trợ. Chờ CI Windows.
+
 # Kiểm thử v0.18.55
 
-- Fixture KTX 1 tự tạo: RGBA, RGB có đệm hàng, BC1, dữ liệu thiếu và texture 3D không hỗ trợ. Chờ CI Windows.
+- Fixture KTX 1 tự tạo: RGBA, RGB có đệm hàng, BC1, dữ liệu thiếu và texture 3D không hỗ trợ. Windows x64 đã qua format, Clippy, tests, build, kiểm thử MSI và smoke test; phát hành thành công. [CI](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47603601778).
 
 # Kiểm thử v0.18.54
 

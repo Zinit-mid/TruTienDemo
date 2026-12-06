@@ -16,6 +16,7 @@ mod ctex;
 pub(crate) mod image_edit;
 pub use image_edit::{ColorKey, ImageEdit};
 mod ktx;
+mod ktx2;
 mod messiah_texture;
 mod pcx;
 mod qoi;
@@ -52,6 +53,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
         pcx::decode(&data)
     } else if data.starts_with(ktx::MAGIC) {
         ktx::decode(&data)
+    } else if data.starts_with(ktx2::MAGIC) {
+        ktx2::decode(&data)
     } else if data.starts_with(b"qoif") {
         qoi::decode(&data)
     } else if data.starts_with(b"VTF\0") {

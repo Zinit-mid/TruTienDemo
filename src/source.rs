@@ -46,6 +46,9 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
     if head.starts_with(b"\xff\xd8\xff") {
         return Some("JPEG");
     }
+    if head.starts_with(b"\xabKTX 20\xbb\r\n\x1a\n") {
+        return Some("KTX2");
+    }
     if head.starts_with(b"\xabKTX 11\xbb\r\n\x1a\n") {
         return Some("KTX");
     }

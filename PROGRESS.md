@@ -1,6 +1,8 @@
 # Tiến độ
 
-- Bổ sung KTX 1 cho texture 2D, chưa hỗ trợ KTX2, ETC, ASTC hoặc Basis Universal.
+- Thêm KTX2 2D không supercompression; chưa hỗ trợ Basis, ETC, ASTC, texture array hay cubemap.
+
+- Bổ sung KTX 1 cho texture 2D, chưa hỗ trợ KTX2 supercompression, ETC, ASTC hoặc Basis Universal.
 
 - Thêm bộ đọc ảnh QOI với giới hạn kích thước và bảo toàn alpha, chờ CI Windows.
 

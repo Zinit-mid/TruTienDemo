@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.56
+
+- Xem và xuất texture KTX2 2D RGB/BGR/RGBA/BGRA8 và BC1–BC5/BC7 không supercompression.
+
 ## 0.18.55
 
 - Đọc texture KTX 1 dạng 2D, RGB/RGBA8 và BC1–BC5/BC7 tương thích. Xem mipmap lớn nhất theo thứ tự hàng lưu trữ, xuất PNG và giữ alpha.
