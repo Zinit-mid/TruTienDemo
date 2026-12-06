@@ -1,3 +1,7 @@
+# Kiểm thử v0.18.57
+
+- Fixture KTX2 Zstandard tự tạo đối chiếu RGBA và kích thước khai báo sai. Chờ CI Windows.
+
 # Kiểm thử v0.18.56
 
 - Fixture KTX2 tự tạo đối chiếu RGBA, BGR, BC1, offset sai, dữ liệu thiếu và supercompression chưa hỗ trợ. Chờ CI Windows.

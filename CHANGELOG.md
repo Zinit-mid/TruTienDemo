@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.57
+
+- Đọc mipmap KTX2 nén Zstandard, giới hạn bộ nhớ và kiểm tra kích thước giải nén.
+
 ## 0.18.56
 
 - Xem và xuất texture KTX2 2D RGB/BGR/RGBA/BGRA8 và BC1–BC5/BC7 không supercompression.

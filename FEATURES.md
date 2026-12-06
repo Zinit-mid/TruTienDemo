@@ -6,7 +6,7 @@
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
 | RAR4/RAR5 | Chữ ký, danh mục khi bấm Trích xuất | Từng tệp được nạp vào thư viện sau khi giải nén. Tự mở ảnh đầu tiên tương thích | Giữ cấu trúc thư mục và từng tệp nguyên bản |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
-| KTX 2 | Chữ ký KTX2 | RGB/BGR/RGBA/BGRA8 và BC1–BC5/BC7 không supercompression | PNG, WebP, JPEG, TGA hoặc nguyên bản |
+| KTX 2 | Chữ ký KTX2 | RGB/BGR/RGBA/BGRA8 và BC1–BC5/BC7 lưu thô hoặc Zstandard | PNG, WebP, JPEG, TGA hoặc nguyên bản |
 | KTX 1 | Chữ ký KTX 1 | Texture 2D đơn little-endian, RGB/RGBA8 và BC1–BC5/BC7 tương thích; theo thứ tự hàng lưu trữ | PNG, WebP, JPEG, TGA hoặc nguyên bản |
 | QOI | Chữ ký qoif | RGBA, giữ alpha | PNG, WebP, JPEG, TGA hoặc nguyên bản |
 | PCX | Đầu tệp, kích thước và bố cục kênh màu | Ảnh bảng màu hoặc RGB, gồm PCX nén RLE | PNG, WebP, JPEG, TGA hoặc nguyên bản |

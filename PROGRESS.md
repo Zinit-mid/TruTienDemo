@@ -1,5 +1,7 @@
 # Tiến độ
 
+- Bổ sung KTX2 Zstandard; Basis, ETC và ASTC vẫn chưa hỗ trợ.
+
 - Thêm KTX2 2D không supercompression; chưa hỗ trợ Basis, ETC, ASTC, texture array hay cubemap.
 
 - Bổ sung KTX 1 cho texture 2D, chưa hỗ trợ KTX2 supercompression, ETC, ASTC hoặc Basis Universal.

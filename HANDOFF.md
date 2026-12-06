@@ -1,6 +1,6 @@
 # Bàn giao
 
-- KTX2 tại `src/media/ktx2.rs`, đọc mipmap lớn nhất không supercompression, không áp dụng metadata hướng ảnh.
+- KTX2 tại `src/media/ktx2.rs`, đọc mipmap lớn nhất lưu thô hoặc Zstandard, không áp dụng metadata hướng ảnh.
 
 - Bộ đọc `src/media/ktx.rs` xử lý mipmap đầu tiên của KTX 1 2D little-endian. Chưa áp dụng metadata hướng ảnh; không hỗ trợ cubemap và texture array.
 

@@ -19,7 +19,11 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
         word(28) == 0 && word(32) == 0 && word(36) == 1,
         "Chỉ hỗ trợ texture KTX2 2D đơn"
     );
-    ensure!(word(44) == 0, "Chưa hỗ trợ supercompression KTX2");
+    let compression = word(44);
+    ensure!(
+        matches!(compression, 0 | 2),
+        "Chưa hỗ trợ supercompression KTX2"
+    );
     let levels = word(40).max(1) as usize;
     let index_end = levels
         .checked_mul(24)
@@ -28,11 +32,22 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
     let start = usize::try_from(wide(80))?;
     let size = usize::try_from(wide(88))?;
     ensure!(
-        start >= index_end && wide(88) == wide(96),
+        start >= index_end && (compression != 0 || wide(88) == wide(96)),
         "Chỉ mục mipmap KTX2 không hợp lệ"
     );
     let end = start.checked_add(size).context("Mip KTX2 vượt giới hạn")?;
-    let pixels = data.get(start..end).context("Thiếu dữ liệu mipmap KTX2")?;
+    let stored = data.get(start..end).context("Thiếu dữ liệu mipmap KTX2")?;
+    let expected = usize::try_from(wide(96))?;
+    ensure!(expected <= 128 * 1024 * 1024, "Mip KTX2 vượt giới hạn");
+    let mut decoded = Vec::new();
+    let pixels = if compression == 2 {
+        crate::zstd_frame::decode_with(stored, expected, 128 * 1024 * 1024, |chunk| {
+            decoded.extend_from_slice(chunk);
+        })?;
+        decoded.as_slice()
+    } else {
+        stored
+    };
     let mut image = RgbaImage::new(width, height);
     match word(12) {
         format @ (23 | 29 | 30 | 36 | 37 | 43 | 44 | 50) => {
@@ -82,6 +97,20 @@ mod tests {
         }
         bytes.extend(pixels);
         bytes
+    }
+
+    #[test]
+    fn ktx2_zstd_mip() -> Result<()> {
+        let rgba = [1, 2, 3, 128, 4, 5, 6, 255];
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x20, 8, 0x41, 0, 0];
+        frame.extend(rgba);
+        let mut bytes = fixture(37, &frame);
+        bytes[44] = 2;
+        bytes[96..104].copy_from_slice(&8u64.to_le_bytes());
+        assert_eq!(decode(&bytes)?.into_raw(), rgba);
+        bytes[96] = 9;
+        assert!(decode(&bytes).is_err());
+        Ok(())
     }
 
     #[test]
