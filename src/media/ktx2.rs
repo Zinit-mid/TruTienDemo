@@ -50,6 +50,16 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
     };
     let mut image = RgbaImage::new(width, height);
     match word(12) {
+        9 | 16 => {
+            let channels = if word(12) == 9 { 1 } else { 2 };
+            ensure!(
+                pixels.len() == width as usize * height as usize * channels,
+                "Kích thước pixel KTX2 không hợp lệ"
+            );
+            for (p, out) in pixels.chunks_exact(channels).zip(image.pixels_mut()) {
+                *out = Rgba([p[0], *p.get(1).unwrap_or(&0), 0, 255]);
+            }
+        }
         format @ (23 | 29 | 30 | 36 | 37 | 43 | 44 | 50) => {
             let channels = if format <= 36 { 3 } else { 4 };
             let bgr = matches!(format, 30 | 36 | 44 | 50);
@@ -79,7 +89,56 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
             format.decode(pixels, &mut image);
         }
     }
+    let metadata_start = word(56) as usize;
+    let metadata_size = word(60) as usize;
+    if metadata_size != 0 {
+        let metadata_end = metadata_start
+            .checked_add(metadata_size)
+            .context("Metadata KTX2 vượt giới hạn")?;
+        ensure!(
+            metadata_start >= index_end && metadata_end <= start,
+            "Vị trí metadata KTX2 không hợp lệ"
+        );
+        apply_orientation(&mut image, &data[metadata_start..metadata_end])?;
+    }
     Ok(image)
+}
+
+fn apply_orientation(image: &mut RgbaImage, mut data: &[u8]) -> Result<()> {
+    let mut found = false;
+    while !data.is_empty() {
+        let length = u32::from_le_bytes(
+            data.get(..4).context("Thiếu metadata KTX2")?.try_into()?,
+        ) as usize;
+        data = &data[4..];
+        let entry = data.get(..length).context("Metadata KTX2 bị cắt")?;
+        let split = entry
+            .iter()
+            .position(|&b| b == 0)
+            .context("Thiếu tên metadata KTX2")?;
+        if &entry[..split] == b"KTXorientation" {
+            ensure!(!found, "Metadata hướng KTX2 trùng lặp");
+            found = true;
+            let value = &entry[split + 1..];
+            let value = value.strip_suffix(&[0]).unwrap_or(value);
+            ensure!(
+                matches!(value, b"rd" | b"ru" | b"ld" | b"lu"),
+                "Hướng texture KTX2 không hợp lệ"
+            );
+            if value[0] == b'l' {
+                image::imageops::flip_horizontal_in_place(image);
+            }
+            if value[1] == b'u' {
+                image::imageops::flip_vertical_in_place(image);
+            }
+        }
+        let padded = length
+            .checked_add(3)
+            .context("Metadata KTX2 vượt giới hạn")?
+            & !3;
+        data = data.get(padded..).context("Thiếu đệm metadata KTX2")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -97,6 +156,28 @@ mod tests {
         }
         bytes.extend(pixels);
         bytes
+    }
+
+    #[test]
+    fn ktx2_orientation_and_channels() -> Result<()> {
+        let mut bytes = fixture(16, &[1, 2, 3, 4]);
+        let entry = b"KTXorientation\0ld\0";
+        let mut metadata = (entry.len() as u32).to_le_bytes().to_vec();
+        metadata.extend(entry);
+        metadata.resize(metadata.len().next_multiple_of(4), 0);
+        let start = 104 + metadata.len();
+        bytes[56..60].copy_from_slice(&104u32.to_le_bytes());
+        bytes[60..64].copy_from_slice(&(metadata.len() as u32).to_le_bytes());
+        bytes[80..88].copy_from_slice(&(start as u64).to_le_bytes());
+        bytes.splice(104..104, metadata);
+        assert_eq!(decode(&bytes)?.into_raw(), [3, 4, 0, 255, 1, 2, 0, 255]);
+        assert_eq!(
+            decode(&fixture(9, &[7, 8]))?.into_raw(),
+            [7, 0, 0, 255, 8, 0, 0, 255]
+        );
+        bytes[60] = 255;
+        assert!(decode(&bytes).is_err());
+        Ok(())
     }
 
     #[test]

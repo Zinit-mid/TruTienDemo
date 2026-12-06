@@ -1,5 +1,7 @@
 # Tiến độ
 
+- KTX2 hỗ trợ hướng ảnh và kênh R8/RG8.
+
 - Bổ sung KTX2 Zstandard; Basis, ETC và ASTC vẫn chưa hỗ trợ.
 
 - Thêm KTX2 2D không supercompression; chưa hỗ trợ Basis, ETC, ASTC, texture array hay cubemap.

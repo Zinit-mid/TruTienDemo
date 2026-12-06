@@ -1,10 +1,14 @@
+# Kiểm thử v0.18.58
+
+- Fixture KTX2 R8/RG8, lật ngang và metadata lỗi. Chờ CI Windows.
+
 # Kiểm thử v0.18.57
 
-- Fixture KTX2 Zstandard tự tạo đối chiếu RGBA và kích thước khai báo sai. Chờ CI Windows.
+- Fixture KTX2 Zstandard tự tạo đối chiếu RGBA và kích thước khai báo sai. Windows x64 qua format, Clippy, tests, build, MSI, smoke test và phát hành. [CI](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47609755299).
 
 # Kiểm thử v0.18.56
 
-- Fixture KTX2 tự tạo đối chiếu RGBA, BGR, BC1, offset sai, dữ liệu thiếu và supercompression chưa hỗ trợ. Chờ CI Windows.
+- Fixture KTX2 tự tạo đối chiếu RGBA, BGR, BC1, offset sai, dữ liệu thiếu và supercompression chưa hỗ trợ. CI riêng bị hủy khi cập nhật 0.18.57; ca kiểm thử được giữ và chạy ở 0.18.57.
 
 # Kiểm thử v0.18.55
 

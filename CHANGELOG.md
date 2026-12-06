@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.58
+
+- KTX2 đọc R8/RG8 và metadata hướng ảnh, tự lật ảnh khi cần.
+
 ## 0.18.57
 
 - Đọc mipmap KTX2 nén Zstandard, giới hạn bộ nhớ và kiểm tra kích thước giải nén.
