@@ -1,5 +1,7 @@
 # Tiến độ
 
+- Thêm bộ đọc ảnh QOI với giới hạn kích thước và bảo toàn alpha, chờ CI Windows.
+
 - Quét và xuất từng mục của Quake PAK và Valve VPK v1/v2. Khung xem và xuất PNG đọc texture VTF 2D tương thích.
 
 - Bộ chuyển động 2D dùng chung thiết lập để xuất cảnh Godot hoặc ảnh và module Rust Bevy 0.19.1.

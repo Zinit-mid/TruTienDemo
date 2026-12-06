@@ -1,3 +1,7 @@
+# Kiểm thử v0.18.54
+
+- Thêm fixture QOI tự tạo cho mọi loại chunk, alpha, dữ liệu thiếu, vượt kích thước và thừa pixel. Chờ CI Windows.
+
 # Kiểm thử v0.18.53
 
 - Windows x64: format, Clippy và 98 bài kiểm thử đều đạt. Build release, checksum SHA-256, kiểm thử MSI và chạy ứng dụng với sprite mẫu đều thành công. MSI và ZIP đã phát hành tại v0.18.53. [Lượt CI](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47580542031).

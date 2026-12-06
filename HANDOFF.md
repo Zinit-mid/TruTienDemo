@@ -1,5 +1,7 @@
 # Bàn giao
 
+- Bộ đọc QOI tại `src/media/qoi.rs`, nhận diện theo chữ ký trong `src/source.rs` và dùng luồng ảnh chung. Fixture tự tạo trong module.
+
 - `src/source/stored_archive.rs` đọc Quake PAK và Valve VPK v1/v2. VPK dùng CRC-32 và kiểm tra dấu thời gian của chỉ mục lẫn phần dữ liệu. Ca tích hợp chỉ dùng fixture tự tạo. `src/media/vtf.rs` dùng bộ giải mã BC có sẵn cho VTF 2D và xuất qua đường PNG chung.
 
 - `src/jobs/bevy_sprite.rs` dùng chung dữ liệu chuyển động với Godot và xuất PNG, JSON cùng module Bevy 0.19.1. Module đầu ra dùng `Sprite.rect`, `Anchor::BOTTOM_CENTER` và thời gian tích lũy theo từng clip.

@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.54
+
+- Đọc ảnh QOI theo chữ ký, hiển thị ảnh RGBA và xuất PNG, WebP, JPEG hoặc TGA. Kiểm tra giới hạn kích thước, số điểm ảnh và dữ liệu bị cắt.
+
 ## 0.18.53
 
 - Quét thông minh giữ các gói nhận diện được và liệt kê ứng viên PAK, UCAS, UTOC, BND, BHD, BDT, CPK, ARC, WAD chưa xác minh; không coi đó là nội dung đã giải mã.

@@ -17,6 +17,7 @@ pub(crate) mod image_edit;
 pub use image_edit::{ColorKey, ImageEdit};
 mod messiah_texture;
 mod pcx;
+mod qoi;
 pub(crate) use pcx::is_pcx;
 mod unity_texture;
 mod vtf;
@@ -48,6 +49,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
         messiah_texture::decode(&data)
     } else if asset.format == "PCX" || is_pcx(&data) {
         pcx::decode(&data)
+    } else if data.starts_with(b"qoif") {
+        qoi::decode(&data)
     } else if data.starts_with(b"VTF\0") {
         vtf::decode(&data)
     } else {

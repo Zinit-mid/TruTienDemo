@@ -6,6 +6,7 @@
 | ZIP | Chữ ký, thư mục trung tâm, mục Stored/Deflate | Đọc trực tiếp một lớp ZIP | Từng mục, không ghi đè |
 | RAR4/RAR5 | Chữ ký, danh mục khi bấm Trích xuất | Từng tệp được nạp vào thư viện sau khi giải nén. Tự mở ảnh đầu tiên tương thích | Giữ cấu trúc thư mục và từng tệp nguyên bản |
 | PNG, JPEG, WebP, TGA, DDS, BMP, GIF | Chữ ký hoặc trường đầu tệp | RGBA, GIF khung đầu, tương thích tùy codec | PNG, WebP, JPEG nền trắng, TGA hoặc nguyên bản |
+| QOI | Chữ ký qoif | RGBA, giữ alpha | PNG, WebP, JPEG, TGA hoặc nguyên bản |
 | PCX | Đầu tệp, kích thước và bố cục kênh màu | Ảnh bảng màu hoặc RGB, gồm PCX nén RLE | PNG, WebP, JPEG, TGA hoặc nguyên bản |
 | Chỉnh ảnh 2D | Ảnh tương thích trong thư viện | Bỏ nền màu nối mép, cắt viền trong suốt, đổi chiều rộng và cao bằng điểm ảnh gần nhất | PNG mới và JSON kích thước, vùng cắt, SHA-256 |
 | Godot CTEX | Chữ ký GST2 | PNG/WebP nhúng, pixel 8-bit và BC1–BC5/BC7. Dùng mipmap lớn nhất | PNG, WebP, TGA, JPEG hoặc nguyên tệp CTEX |

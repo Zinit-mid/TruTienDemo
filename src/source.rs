@@ -46,6 +46,9 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
     if head.starts_with(b"\xff\xd8\xff") {
         return Some("JPEG");
     }
+    if head.starts_with(b"qoif") && head.len() >= 14 {
+        return Some("QOI");
+    }
     if head.starts_with(b"DDS ") {
         return Some("DDS");
     }
