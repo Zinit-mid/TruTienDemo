@@ -2025,7 +2025,7 @@ impl eframe::App for Studio {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Đang sao lưu thư viện và chuẩn bị cài cập nhật…");
+                    ui.label("Đang tải, xác minh hoặc sao lưu và chuẩn bị cài cập nhật…");
                 });
             });
             return;
