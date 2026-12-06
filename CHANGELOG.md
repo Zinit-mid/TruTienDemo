@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.60
+
+- Cập nhật trực tiếp trong ứng dụng: tải bộ cài, xác minh SHA-256, sao lưu thư viện và mở Windows Installer.
+
 ## 0.18.59
 
 - Bộ cài MSI có tùy chọn tạo biểu tượng Desktop và giữ lựa chọn khi nâng cấp.
