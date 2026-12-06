@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.55
+
+- Đọc texture KTX 1 dạng 2D, RGB/RGBA8 và BC1–BC5/BC7 tương thích. Xem mipmap lớn nhất theo thứ tự hàng lưu trữ, xuất PNG và giữ alpha.
+
 ## 0.18.54
 
 - Đọc ảnh QOI theo chữ ký, hiển thị ảnh RGBA và xuất PNG, WebP, JPEG hoặc TGA. Kiểm tra giới hạn kích thước, số điểm ảnh và dữ liệu bị cắt.

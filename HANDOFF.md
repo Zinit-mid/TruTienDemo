@@ -1,5 +1,7 @@
 # Bàn giao
 
+- Bộ đọc `src/media/ktx.rs` xử lý mipmap đầu tiên của KTX 1 2D little-endian. Chưa áp dụng metadata hướng ảnh; chưa hỗ trợ KTX 2, cubemap và texture array.
+
 - Bộ đọc QOI tại `src/media/qoi.rs`, nhận diện theo chữ ký trong `src/source.rs` và dùng luồng ảnh chung. Fixture tự tạo trong module.
 
 - `src/source/stored_archive.rs` đọc Quake PAK và Valve VPK v1/v2. VPK dùng CRC-32 và kiểm tra dấu thời gian của chỉ mục lẫn phần dữ liệu. Ca tích hợp chỉ dùng fixture tự tạo. `src/media/vtf.rs` dùng bộ giải mã BC có sẵn cho VTF 2D và xuất qua đường PNG chung.

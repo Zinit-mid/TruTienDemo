@@ -1,5 +1,7 @@
 # Tiến độ
 
+- Bổ sung KTX 1 cho texture 2D, chưa hỗ trợ KTX2, ETC, ASTC hoặc Basis Universal.
+
 - Thêm bộ đọc ảnh QOI với giới hạn kích thước và bảo toàn alpha, chờ CI Windows.
 
 - Quét và xuất từng mục của Quake PAK và Valve VPK v1/v2. Khung xem và xuất PNG đọc texture VTF 2D tương thích.

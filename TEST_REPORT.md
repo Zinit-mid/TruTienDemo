@@ -1,6 +1,10 @@
+# Kiểm thử v0.18.55
+
+- Fixture KTX 1 tự tạo: RGBA, RGB có đệm hàng, BC1, dữ liệu thiếu và texture 3D không hỗ trợ. Chờ CI Windows.
+
 # Kiểm thử v0.18.54
 
-- Thêm fixture QOI tự tạo cho mọi loại chunk, alpha, dữ liệu thiếu, vượt kích thước và thừa pixel. Chờ CI Windows.
+- Thêm fixture QOI tự tạo cho mọi loại chunk, alpha, dữ liệu thiếu, vượt kích thước và thừa pixel. Windows x64: 100 bài kiểm thử đạt, MSI và ZIP đã phát hành. [CI](https://github.com/Zinit-mid/TruTienDemo/actions/runs/47586077707).
 
 # Kiểm thử v0.18.53
 
