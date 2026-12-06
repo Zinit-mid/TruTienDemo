@@ -1321,6 +1321,34 @@ mod game_scan_tests {
     use super::*;
 
     #[test]
+    fn pack_signature_alone_does_not_confirm_quake() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("unknown.pak");
+        let fixture = b"PACK\x00\x00\x00\x00\x03\x00\x00\x00";
+        fs::write(&file, fixture)?;
+        let mut assets = Vec::new();
+        let mut warnings = 0;
+        scan(
+            &[file],
+            |item| {
+                match item {
+                    ScanItem::Asset(asset) => assets.push(asset),
+                    ScanItem::Warning(_) => warnings += 1,
+                    _ => (),
+                }
+                Ok(())
+            },
+            || Ok(()),
+        )?;
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].group, Group::Unknown);
+        assert_eq!(assets[0].format, "PAK");
+        assert_eq!(warnings, 1);
+        assert_eq!(bytes(&assets[0], 1024)?, fixture);
+        Ok(())
+    }
+
+    #[test]
     fn smart_scan_retains_unverified_container_candidates() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
