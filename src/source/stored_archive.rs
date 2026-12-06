@@ -117,7 +117,15 @@ pub(super) fn scan(
         Ok(opened) => opened,
         Err(error) => {
             check()?;
-            container.detail = Some(format!("Không đọc được danh mục: {error:#}"));
+            if !valve {
+                container.group = crate::catalog::Group::Unknown;
+                container.format = "PAK".to_owned();
+                container.detail = Some(format!(
+                    "Có chữ ký PACK nhưng chưa xác minh được định dạng Quake PAK: {error:#}. Có thể là định dạng riêng của engine hoặc tệp lỗi. Chưa thể xem nội dung."
+                ));
+            } else {
+                container.detail = Some(format!("Không đọc được danh mục: {error:#}"));
+            }
             emit(ScanItem::Asset(container))?;
             return emit(ScanItem::Warning(format!("{}: {error:#}", path.display())));
         }
