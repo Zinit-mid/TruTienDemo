@@ -1349,6 +1349,49 @@ mod game_scan_tests {
     }
 
     #[test]
+    fn indexed_pack_reads_original_raw_entry_and_skips_unknown_compression() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("indexed.pak");
+        let payload = b"original synthetic fixture";
+        let mut fixture = b"PACK".to_vec();
+        for word in [2_u32, 32 + payload.len() as u32 + 1, 32] {
+            fixture.extend(word.to_le_bytes());
+        }
+        fixture.resize(32, 0);
+        fixture.extend(payload);
+        fixture.push(0);
+        for word in [
+            1_u32,
+            32,
+            payload.len() as u32,
+            payload.len() as u32,
+            2,
+            32 + payload.len() as u32,
+            10,
+            0x2000_0001,
+        ] {
+            fixture.extend(word.to_le_bytes());
+        }
+        fs::write(&file, fixture)?;
+        let mut assets = Vec::new();
+        scan(
+            &[file],
+            |item| {
+                if let ScanItem::Asset(asset) = item {
+                    assets.push(asset);
+                }
+                Ok(())
+            },
+            || Ok(()),
+        )?;
+        assert_eq!(assets.len(), 2);
+        assert_eq!(assets[0].format, "PACK INDEX16");
+        assert_eq!(assets[1].name, "00000001.bin");
+        assert_eq!(bytes(&assets[1], 1024)?, payload);
+        Ok(())
+    }
+
+    #[test]
     fn smart_scan_retains_unverified_container_candidates() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
