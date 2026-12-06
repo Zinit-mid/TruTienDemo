@@ -200,10 +200,7 @@ impl Updater {
                     return true;
                 }
                 Err(error) => {
-                    if let Check::Available {
-                        transfer, ..
-                    } = &mut self.check
-                    {
+                    if let Check::Available { transfer, .. } = &mut self.check {
                         if let Transfer::Saved { action_error, .. } = transfer {
                             *action_error = Some(format!("Không cài được cập nhật: {error}"));
                         } else {
