@@ -1392,6 +1392,37 @@ mod game_scan_tests {
     }
 
     #[test]
+    fn indexed_pack_with_quake_like_header_is_not_misclassified() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("ambiguous.pak");
+        let mut fixture = b"PACK".to_vec();
+        for word in [12_u32, 64, 32] {
+            fixture.extend(word.to_le_bytes());
+        }
+        fixture.resize(64, 0);
+        for id in 0..12_u32 {
+            for word in [id, 32, 1, 1] {
+                fixture.extend(word.to_le_bytes());
+            }
+        }
+        fs::write(&file, fixture)?;
+        let mut assets = Vec::new();
+        scan(
+            &[file],
+            |item| {
+                if let ScanItem::Asset(asset) = item {
+                    assets.push(asset);
+                }
+                Ok(())
+            },
+            || Ok(()),
+        )?;
+        assert_eq!(assets[0].format, "PACK INDEX16");
+        assert_eq!(assets.len(), 13);
+        Ok(())
+    }
+
+    #[test]
     fn smart_scan_retains_unverified_container_candidates() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
