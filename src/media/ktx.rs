@@ -9,9 +9,8 @@ pub(super) fn decode(data: &[u8]) -> Result<RgbaImage> {
         data.len() >= 68 && data.starts_with(MAGIC),
         "Header KTX không hợp lệ"
     );
-    let word = |offset: usize| -> u32 {
-        u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
-    };
+    let word =
+        |offset: usize| -> u32 { u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) };
     ensure!(word(12) == 0x04030201, "Chưa hỗ trợ KTX big-endian");
     let (width, height) = (word(36), word(40));
     check_size(width, height)?;
