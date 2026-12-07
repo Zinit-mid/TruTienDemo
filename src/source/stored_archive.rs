@@ -3,7 +3,7 @@ use super::{
 };
 use crate::catalog::{Asset, Origin, StoredArchiveOrigin, VpkPart};
 use anyhow::{bail, ensure, Context, Result};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -61,6 +61,7 @@ struct Directory {
     data: DataSection,
     format: String,
     skipped: usize,
+    compression_flags: BTreeMap<u8, usize>,
 }
 
 pub(super) fn part_index(name: &str) -> Option<u16> {
@@ -147,6 +148,21 @@ pub(super) fn scan(
         directory.records.len(),
         directory.skipped
     ));
+    if !directory.compression_flags.is_empty() {
+        let flags = directory
+            .compression_flags
+            .iter()
+            .map(|(flag, count)| format!("0x{flag:02X}: {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if let Some(detail) = &mut container.detail {
+            detail.push_str(&format!(" · Cờ nén chưa hỗ trợ: {flags}"));
+        }
+        emit(ScanItem::Warning(format!(
+            "{}: Cờ nén PACK chưa hỗ trợ: {flags}",
+            path.display()
+        )))?;
+    }
     emit(ScanItem::Asset(container))?;
     let mut names = HashSet::new();
     for record in directory.records {
@@ -368,6 +384,7 @@ fn quake_directory(
         },
         format: "Quake PAK".into(),
         skipped: 0,
+        compression_flags: BTreeMap::new(),
     })
 }
 
@@ -395,6 +412,7 @@ fn indexed_pack_directory(
     let mut records = Vec::new();
     let mut ids = HashSet::new();
     let mut skipped = 0;
+    let mut compression_flags = BTreeMap::new();
     for _ in 0..count {
         check()?;
         let id = word(&mut input)?;
@@ -407,6 +425,7 @@ fn indexed_pack_directory(
         range_end(offset, stored, index)?;
         if flags >> 24 != 0 || stored != length {
             skipped += 1;
+            *compression_flags.entry((flags >> 24) as u8).or_insert(0) += 1;
             continue;
         }
         records.push(Record {
@@ -428,6 +447,7 @@ fn indexed_pack_directory(
         },
         format: "PACK INDEX16".into(),
         skipped,
+        compression_flags,
     })
 }
 
@@ -520,6 +540,7 @@ fn valve_directory(
         },
         format: format!("Valve VPK v{version}"),
         skipped: 0,
+        compression_flags: BTreeMap::new(),
     })
 }
 
