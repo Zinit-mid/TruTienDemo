@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.66
+
+- Hiển thị sẵn thông số lưới sprite Kingsoft **SPR** (số khung hình, số hướng, lưới cột×hàng, kích thước ô) trong khung Xem trước để dễ cắt sprite sheet sang Godot/Bevy.
+
 ## 0.18.65
 
 - Hỗ trợ nhận diện, xem trước và xuất PNG/sprite sheet cho định dạng ảnh động Kingsoft **SPR** (`SPR\0`, bảng màu 24-bit, RLE alpha, nhiều hướng/khung hình) trong các gói PAK Kiếm Thế.

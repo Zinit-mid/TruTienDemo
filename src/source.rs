@@ -289,7 +289,11 @@ fn identified(origin: Origin, name: &str, size: u64, head: &[u8]) -> Asset {
         origin,
         size,
         modified_ns: None,
-        detail: detail.map(str::to_owned),
+        detail: detail.map(str::to_owned).or_else(|| {
+            (format == "SPR")
+                .then(|| crate::media::spr_summary(head))
+                .flatten()
+        }),
         favorite: false,
         custom_group: None,
         sha256: None,

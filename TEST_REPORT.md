@@ -1,3 +1,8 @@
+# Kiểm thử v0.18.65 – v0.18.66 (Linux x86_64)
+
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 117 bài kiểm thử đạt (28 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 4 stored_archive).
+- Bổ sung bộ giải mã Kingsoft `SPR` (`SPR\0`, bảng màu 24-bit, RLE alpha, tự ghép sprite sheet nhiều hướng/khung hình) kèm thông số lưới trong Xem trước, lọc bỏ `__MACOSX`/`._*` và phân loại tự động gói `PACK INDEX16`.
+
 # Kiểm thử sau v0.18.62 (Linux x86_64)
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 114 bài kiểm thử đạt (25 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 4 stored_archive).
