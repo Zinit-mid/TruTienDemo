@@ -20,6 +20,7 @@ mod ktx2;
 mod messiah_texture;
 mod pcx;
 mod qoi;
+mod spr;
 pub(crate) use pcx::is_pcx;
 mod unity_texture;
 mod vtf;
@@ -57,6 +58,8 @@ pub fn decode(asset: &Asset) -> Result<RgbaImage> {
         ktx2::decode(&data)
     } else if data.starts_with(b"qoif") {
         qoi::decode(&data)
+    } else if data.starts_with(b"SPR\0") {
+        spr::decode(&data)
     } else if data.starts_with(b"VTF\0") {
         vtf::decode(&data)
     } else {

@@ -55,6 +55,9 @@ fn graphics(head: &[u8], ext: &str) -> Option<&'static str> {
     if head.starts_with(b"qoif") && head.len() >= 14 {
         return Some("QOI");
     }
+    if head.starts_with(b"SPR\0") && head.len() >= 32 {
+        return Some("SPR");
+    }
     if head.starts_with(b"DDS ") {
         return Some("DDS");
     }
@@ -883,6 +886,11 @@ fn include_game_entry(entry: &walkdir::DirEntry) -> bool {
             && entry.path().parent().is_some_and(is_unity_data)))
 }
 
+fn is_macos_metadata(entry: &walkdir::DirEntry) -> bool {
+    let name = entry.file_name().to_string_lossy();
+    name == "__MACOSX" || name.starts_with("._")
+}
+
 fn scan_path(
     path: &Path,
     game: Option<&GameFolders>,
@@ -893,7 +901,9 @@ fn scan_path(
     let mut count = 0;
     let mut reported_folders = HashSet::new();
     let mut mpk_folders = HashMap::new();
-    for item in entries.filter_entry(|entry| game.is_none() || include_game_entry(entry)) {
+    for item in entries.filter_entry(|entry| {
+        !is_macos_metadata(entry) && (game.is_none() || include_game_entry(entry))
+    }) {
         check()?;
         let item = match item {
             Ok(item) if item.file_type().is_file() => item,
