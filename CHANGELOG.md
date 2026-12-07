@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.61
+
+- Ưu tiên nhận diện PACK INDEX16 hợp lệ trước Quake PAK, sửa nhãn nguồn.
+- Hỗ trợ tên phần MPK đánh số có đệm 0 và thêm kiểm thử hồi quy.
+
 ## 0.18.60
 
 - Cập nhật trực tiếp trong ứng dụng: tải bộ cài, xác minh SHA-256, sao lưu thư viện và mở Windows Installer.
