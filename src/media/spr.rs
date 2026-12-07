@@ -4,6 +4,30 @@ use image::{Rgba, RgbaImage};
 const HEADER_SIZE: usize = 32;
 const MAX_SPR_SIDE: u32 = 8192;
 
+pub fn summary(head: &[u8]) -> Option<String> {
+    if head.len() < HEADER_SIZE || !head.starts_with(b"SPR\0") {
+        return None;
+    }
+    let w = u16::from_le_bytes([head[4], head[5]]);
+    let h = u16::from_le_bytes([head[6], head[7]]);
+    let frames = usize::from(u16::from_le_bytes([head[12], head[13]]));
+    let directions = usize::from(u16::from_le_bytes([head[16], head[17]]));
+    if frames == 0 {
+        return None;
+    }
+    let (cols, rows) = if frames == 1 {
+        (1, 1)
+    } else if directions > 1 && frames.is_multiple_of(directions) {
+        (frames / directions, directions)
+    } else {
+        let cols = frames.min(8);
+        (cols, frames.div_ceil(cols))
+    };
+    Some(format!(
+        "Kingsoft SPR ({frames} khung, {directions} hướng, lưới {cols}×{rows}, ô {w}×{h})"
+    ))
+}
+
 pub fn decode(data: &[u8]) -> Result<RgbaImage> {
     ensure!(
         data.len() >= HEADER_SIZE && data.starts_with(b"SPR\0"),

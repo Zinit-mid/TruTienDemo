@@ -22,6 +22,7 @@ mod pcx;
 mod qoi;
 mod spr;
 pub(crate) use pcx::is_pcx;
+pub(crate) use spr::summary as spr_summary;
 mod unity_texture;
 mod vtf;
 

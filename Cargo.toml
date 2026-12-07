@@ -3,7 +3,7 @@ resolver = "2"
 
 [package]
 name = "game-asset-studio"
-version = "0.18.65"
+version = "0.18.66"
 edition = "2021"
 rust-version = "1.95"
 build = "build.rs"
