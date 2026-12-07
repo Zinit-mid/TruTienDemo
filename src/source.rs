@@ -1368,7 +1368,7 @@ mod game_scan_tests {
             2,
             32 + payload.len() as u32,
             10,
-            0x2000_0001,
+            0x1000_0001,
         ] {
             fixture.extend(word.to_le_bytes());
         }

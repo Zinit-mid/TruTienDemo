@@ -1,3 +1,10 @@
+# Kiểm thử sau v0.18.62 (Linux x86_64)
+
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 114 bài kiểm thử đạt (25 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 4 stored_archive).
+- Bổ sung giải nén UCL NRV2B (`0x20` / `0x01`) cho `PACK INDEX16` với kiểm tra kích thước đầu ra, giới hạn bộ nhớ 64 MiB, giữ tương thích ngược JSON SQLite cũ (`stored_size`/`compression` mặc định `None`), bỏ qua an toàn cờ chưa xác minh (`0x10`). Chưa nghiệm thu trên `setting.pak` thật hoặc máy Windows thật.
+- Bổ sung ca tích hợp end-to-end `messiah_mpk_standard_zstd_end_to_end_image_and_mesh` cho khung Zstandard chuẩn (`28 b5 2f fd`) chứa PNG và mesh tĩnh Messiah (quét, xem trước, xuất nguyên bản, đối chiếu byte và hash SQLite theo batch, giữ nguyên khung bị cắt ngắn).
+- Sửa `catalog::backup` dùng `strip_prefix(".backup-")` thay vì cắt chuỗi `[8..]` và gom cập nhật hash theo transaction trong `jobs::export`.
+
 # Kiểm thử v0.18.58
 
 - Fixture KTX2 R8/RG8, lật ngang và metadata lỗi. CI lần đầu dừng ở Rustfmt; đã sửa định dạng và chạy lại.

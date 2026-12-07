@@ -129,6 +129,10 @@ pub struct StoredArchiveOrigin {
     pub preload_size: u16,
     pub crc32: Option<u32>,
     pub part: Option<VpkPart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<u8>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -321,6 +325,21 @@ pub fn set_hash(db: &Connection, id: &str, hash: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn set_hashes(db: &Connection, hashes: &[(String, String)]) -> Result<()> {
+    if hashes.is_empty() {
+        return Ok(());
+    }
+    let transaction = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    {
+        let mut statement = transaction.prepare_cached("UPDATE asset SET sha256=?2 WHERE id=?1")?;
+        for (id, hash) in hashes {
+            statement.execute(params![id, hash])?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
 pub fn get_state<T: for<'de> Deserialize<'de>>(db: &Connection, key: &str) -> Result<Option<T>> {
     let value: Option<String> = db
         .query_row("SELECT value FROM state WHERE key=?1", [key], |r| r.get(0))
@@ -392,14 +411,13 @@ pub fn backup(db: &Connection, destination: &Path) -> Result<PathBuf> {
             .ok_or_else(|| anyhow::anyhow!("Đường dẫn UTF-8 không hợp lệ"))?],
     )?;
     staging.as_file().sync_all()?;
-    let backup_name = format!(
-        "thu-vien-{}.sqlite3",
-        &staging
-            .path()
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()[8..]
-    );
+    let file_name = staging
+        .path()
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let suffix = file_name.strip_prefix(".backup-").unwrap_or(&file_name);
+    let backup_name = format!("thu-vien-{suffix}.sqlite3");
     let path = destination.join(backup_name);
     staging.persist_noclobber(&path)?;
     Ok(path)

@@ -5656,3 +5656,107 @@ fn messiah_mesh_exports_normalized_tangents_and_skips_invalid_frames() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn messiah_mpk_standard_zstd_end_to_end_image_and_mesh() -> Result<()> {
+    fn raw_zstd_frame(data: &[u8]) -> Vec<u8> {
+        let size = data.len() as u32;
+        let mut bytes = vec![0x28, 0xb5, 0x2f, 0xfd, 0xa0];
+        bytes.extend(size.to_le_bytes());
+        let mut blocks = data.chunks(128 * 1024).peekable();
+        while let Some(block) = blocks.next() {
+            let last = u32::from(blocks.peek().is_none());
+            bytes.extend(&(((block.len() as u32) << 3) | last).to_le_bytes()[..3]);
+            bytes.extend(block);
+        }
+        bytes
+    }
+
+    let temp = tempfile::tempdir()?;
+    let png_path = temp.path().join("sample.png");
+    png(&png_path)?;
+    let png = fs::read(&png_path)?;
+    let mesh = messiah_mesh_fixture::pack(true, [0, 1, 2, 3, 4, 5], 48, None);
+    let zstd_png = raw_zstd_frame(&png);
+    let zstd_mesh = raw_zstd_frame(&mesh);
+    let truncated = zstd_png[..zstd_png.len() - 4].to_vec();
+
+    let mut blob = Vec::new();
+    let mut records = Vec::new();
+    for (id, entry) in [
+        (0x10u64, zstd_png.as_slice()),
+        (0x20u64, zstd_mesh.as_slice()),
+        (0x30u64, truncated.as_slice()),
+    ] {
+        records.push((id, blob.len() as u32, entry.len() as u32, 0));
+        blob.extend_from_slice(entry);
+    }
+
+    let pack = temp.path().join("StandardZstd.mpk");
+    fs::write(&pack, &blob)?;
+    fs::write(
+        temp.path().join("StandardZstd.mpkinfo"),
+        mpk_fixture::index(&records, false),
+    )?;
+
+    let db = catalog::database(&temp.path().join("standard_zstd.sqlite3"))?;
+    let (assets, summary) = scan(vec![pack], &db)?;
+    assert_eq!(assets.len(), 4);
+    assert!(summary.log.iter().any(|line| line.contains("giữ nguyên 1")));
+
+    let image = assets
+        .iter()
+        .find(|asset| asset.group == Group::Image)
+        .expect("PNG entry decoded from standard Zstandard frame");
+    assert_eq!(image.format, "PNG");
+    let decoded = game_asset_studio::media::decode(image)?;
+    assert!(decoded.width() > 0 && decoded.height() > 0);
+    assert_eq!(game_asset_studio::source::bytes(image, 1 << 20)?, png);
+
+    let model_asset = assets
+        .iter()
+        .find(|asset| asset.group == Group::Model)
+        .expect("Messiah mesh entry decoded from standard Zstandard frame");
+    let preview = model::preview(model_asset)?;
+    assert_eq!(preview.surface_pose(None, 0.0, false).surfaces.len(), 2);
+    assert_eq!(
+        game_asset_studio::source::bytes(model_asset, 1 << 20)?,
+        mesh
+    );
+
+    let kept = assets
+        .iter()
+        .find(|asset| asset.name.starts_with("0000000000000030."))
+        .expect("Truncated frame preserved");
+    assert_eq!(game_asset_studio::source::bytes(kept, 1 << 20)?, truncated);
+
+    let out_dir = temp.path().join("out");
+    fs::create_dir_all(&out_dir)?;
+    let control = Control::default();
+    jobs::execute(
+        &db,
+        &Job::Export {
+            assets: vec![image.clone(), model_asset.clone()],
+            target: out_dir.clone(),
+            format: Format::Original,
+        },
+        &control,
+        |_| {},
+    )?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("manifest.json"))?)?;
+    let exported = manifest["assets"].as_array().unwrap();
+    assert_eq!(exported.len(), 2);
+    let exported_png = out_dir.join(exported[0]["path"].as_str().unwrap());
+    let exported_mesh = out_dir.join(exported[1]["path"].as_str().unwrap());
+    assert_eq!(fs::read(exported_png)?, png);
+    assert_eq!(fs::read(exported_mesh)?, mesh);
+
+    // Verify batched hash updates were persisted in SQLite
+    let reloaded = catalog::assets(&db)?;
+    for id in [&image.id, &model_asset.id] {
+        let found = reloaded.iter().find(|a| &a.id == id).unwrap();
+        assert!(found.sha256.is_some());
+    }
+    Ok(())
+}

@@ -808,8 +808,12 @@ fn export(
 ) -> Result<()> {
     run.progress.total = Some(assets.len());
     let mut entries = Vec::with_capacity(assets.len());
+    let mut pending_hashes: Vec<(String, String)> = Vec::new();
     for asset in assets {
-        run.control.check()?;
+        if let Err(error) = run.control.check() {
+            let _ = catalog::set_hashes(db, &pending_hashes);
+            return Err(error);
+        }
         let mut entry = ManifestEntry {
             id: asset.id.clone(),
             name: asset.name.clone(),
@@ -898,7 +902,11 @@ fn export(
         match operation {
             Ok((name, sha256, bytes)) => {
                 if actual == Format::Original {
-                    catalog::set_hash(db, &asset.id, &sha256)?;
+                    pending_hashes.push((asset.id.clone(), sha256.clone()));
+                    if pending_hashes.len() >= 256 {
+                        catalog::set_hashes(db, &pending_hashes)?;
+                        pending_hashes.clear();
+                    }
                 }
                 if let Some(reason) = &entry.fallback {
                     run.warn(format!("{}: {reason}. Đã xuất nguyên bản.", asset.name));
@@ -915,12 +923,16 @@ fn export(
                 entry.error = Some(format!("{error:#}"));
                 run.warn(format!("{}: {error:#}", asset.name));
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                let _ = catalog::set_hashes(db, &pending_hashes);
+                return Err(error);
+            }
         }
         run.progress.done += 1;
         run.change(asset.name.clone());
         entries.push(entry);
     }
+    catalog::set_hashes(db, &pending_hashes)?;
     ensure!(
         fs::symlink_metadata(target)?.is_dir(),
         "Thư mục xuất không hợp lệ"

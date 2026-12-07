@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 0.18.63
+
+- PACK INDEX16 hỗ trợ giải nén cờ UCL NRV2B (`0x20`/`0x01`) với giới hạn bộ nhớ và kiểm tra kích thước đầu ra, tương thích ngược thư viện SQLite cũ; giữ an toàn các cờ nén chưa xác minh (`0x10`).
+- Bổ sung kiểm thử end-to-end cho MPK khung Zstandard chuẩn chứa PNG và mesh tĩnh Messiah.
+- Tối ưu cập nhật SHA-256 theo batch transaction khi xuất nguyên bản hàng loạt và sửa cắt tiền tố tên bản sao lưu SQLite an toàn hơn.
+
 ## 0.18.62
 
 - MPK hỗ trợ khung Zstandard chuẩn có khai báo kích thước, kiểm tra giới hạn và dữ liệu lỗi.
