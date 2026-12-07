@@ -1,5 +1,10 @@
 # Thay đổi
 
+## 0.18.62
+
+- MPK hỗ trợ khung Zstandard chuẩn có khai báo kích thước, kiểm tra giới hạn và dữ liệu lỗi.
+- PACK INDEX16 hiển thị số mục theo cờ nén chưa hỗ trợ; không đánh dấu các mục này là đã giải nén.
+
 ## 0.18.61
 
 - Ưu tiên nhận diện PACK INDEX16 hợp lệ trước Quake PAK, sửa nhãn nguồn.

@@ -21,6 +21,7 @@ const BLOCK_HEADER_SIZE: usize = 8;
 enum Compression {
     Lz4,
     Zstandard,
+    StandardFrame,
 }
 
 impl Compression {
@@ -28,6 +29,7 @@ impl Compression {
         match head.get(..4)? {
             b"ZZZ4" => Some(Self::Lz4),
             b"ZSTD" => Some(Self::Zstandard),
+            b"\x28\xb5\x2f\xfd" => Some(Self::StandardFrame),
             _ => None,
         }
     }
@@ -36,6 +38,7 @@ impl Compression {
         match self {
             Self::Lz4 => "ZZZ4",
             Self::Zstandard => "ZSTD",
+            Self::StandardFrame => "Zstandard",
         }
     }
 }
@@ -377,6 +380,7 @@ fn scan_pack(
             [b'E', b'Z', b'S', b'T', ..] => "ezst",
             [b'Z', b'Z', b'Z', b'4', ..] => "zzz4",
             [b'Z', b'S', b'T', b'D', ..] => "zstd",
+            [0x28, 0xb5, 0x2f, 0xfd, ..] => "zstd",
             [b'B', b'K', b'H', b'D', ..] => "bnk",
             _ => detect(head, "").1,
         };
@@ -424,7 +428,7 @@ fn scan_pack(
     }
     if undecoded != 0 {
         emit(ScanItem::Warning(format!(
-            "{}: giữ nguyên {undecoded} mục ZZZ4/ZSTD hỏng hoặc vượt giới hạn giải nén",
+            "{}: giữ nguyên {undecoded} mục ZZZ4/ZSTD/Zstandard hỏng hoặc vượt giới hạn giải nén",
             archive.display()
         )))?;
     }
@@ -454,7 +458,30 @@ fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
         head.len() >= BLOCK_HEADER_SIZE,
         "Đầu khối nén MPK bị cắt ngắn"
     );
-    let size = word(head, 4) as usize;
+    let codec = Compression::detect(head).context("Kiểu khối nén MPK chưa hỗ trợ")?;
+    let size = if matches!(codec, Compression::StandardFrame) {
+        let descriptor = head[4];
+        ensure!(descriptor & 3 == 0, "Khung Zstandard yêu cầu từ điển");
+        let single = descriptor & 0x20 != 0;
+        let flag = descriptor >> 6;
+        ensure!(
+            single || flag != 0,
+            "Khung Zstandard thiếu kích thước khai báo"
+        );
+        let at = if single { 5 } else { 6 };
+        let n = 1usize << flag;
+        let field = head
+            .get(at..at + n)
+            .context("Đầu khung Zstandard bị cắt ngắn")?;
+        let mut bytes = [0; 8];
+        bytes[..n].copy_from_slice(field);
+        let size = u64::from_le_bytes(bytes)
+            .checked_add(if n == 2 { 256 } else { 0 })
+            .context("Kích thước khung vượt giới hạn")?;
+        usize::try_from(size)?
+    } else {
+        word(head, 4) as usize
+    };
     ensure!(
         (9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size)
             && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(size as u64)),
@@ -479,9 +506,25 @@ fn decode_entry_with(
     expected: usize,
     mut sink: impl FnMut(&[u8]),
 ) -> Result<()> {
+    ensure!(
+        (9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size)
+            && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(expected as u64)),
+        "Kích thước khối nén MPK vượt giới hạn"
+    );
     let mut header = [0; BLOCK_HEADER_SIZE];
     input.read_exact(&mut header)?;
     let codec = Compression::detect(&header).context("Kiểu khối nén MPK đã thay đổi")?;
+    if matches!(codec, Compression::StandardFrame) {
+        let mut body = input.take(stored_size - BLOCK_HEADER_SIZE as u64);
+        crate::zstd_frame::decode_with(
+            header.as_slice().chain(&mut body),
+            expected,
+            MAX_COMPRESSED_ENTRY_BYTES,
+            sink,
+        )?;
+        ensure!(body.limit() == 0, "Khung Zstandard bị cắt ngắn");
+        return Ok(());
+    }
     ensure!(
         decoded_size(&header, stored_size)? == expected,
         "Kích thước khối nén MPK đã thay đổi"
@@ -505,6 +548,7 @@ fn decode_entry_with(
             sink(&decoded);
             Ok(())
         }
+        Compression::StandardFrame => unreachable!(),
         Compression::Zstandard => {
             crate::messiah_zstd::decode_with(header.as_slice().chain(&mut body), expected, sink)?;
             ensure!(body.limit() == 0, "Khối ZSTD ngắn hơn kích thước lưu");
@@ -584,6 +628,22 @@ pub(super) fn read_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_zstd_frame_decodes() -> Result<()> {
+        // Single segment, three-byte raw final block.
+        let frame = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 3, 0x19, 0, 0, b'a', b'b', b'c',
+        ];
+        assert_eq!(decoded_size(&frame, frame.len() as u64)?, 3);
+        assert_eq!(
+            decode_entry(frame.as_slice(), frame.len() as u64, 3)?,
+            b"abc"
+        );
+        assert!(decode_entry(frame.as_slice(), frame.len() as u64, 4).is_err());
+        assert!(decode_entry(&frame[..11], 12, 3).is_err());
+        Ok(())
+    }
 
     #[test]
     fn padded_shard_names_match_index() -> Result<()> {
