@@ -467,11 +467,18 @@ fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
         ensure!(single || flag != 0, "Khung Zstandard thiếu kích thước khai báo");
         let at = if single { 5 } else { 6 };
         let n = 1usize << flag;
-        let field = head.get(at..at+n).context("Đầu khung Zstandard bị cắt ngắn")?;
+        let field = head
+            .get(at..at + n)
+            .context("Đầu khung Zstandard bị cắt ngắn")?;
         let mut bytes = [0; 8];
         bytes[..n].copy_from_slice(field);
-        usize::try_from(u64::from_le_bytes(bytes).checked_add(if n == 2 {256} else {0}).context("Kích thước khung vượt giới hạn")?)?
-    } else { word(head, 4) as usize };
+        let size = u64::from_le_bytes(bytes)
+            .checked_add(if n == 2 { 256 } else { 0 })
+            .context("Kích thước khung vượt giới hạn")?;
+        usize::try_from(size)?
+    } else {
+        word(head, 4) as usize
+    };
     ensure!(
         (9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size)
             && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(size as u64)),
@@ -496,13 +503,22 @@ fn decode_entry_with(
     expected: usize,
     mut sink: impl FnMut(&[u8]),
 ) -> Result<()> {
-    ensure!((9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size) && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(expected as u64)), "Kích thước khối nén MPK vượt giới hạn");
+    ensure!(
+        (9..=MAX_COMPRESSED_ENTRY_BYTES).contains(&stored_size)
+            && (1..=MAX_COMPRESSED_ENTRY_BYTES).contains(&(expected as u64)),
+        "Kích thước khối nén MPK vượt giới hạn"
+    );
     let mut header = [0; BLOCK_HEADER_SIZE];
     input.read_exact(&mut header)?;
     let codec = Compression::detect(&header).context("Kiểu khối nén MPK đã thay đổi")?;
     if matches!(codec, Compression::StandardFrame) {
         let mut body = input.take(stored_size - BLOCK_HEADER_SIZE as u64);
-        crate::zstd_frame::decode_with(header.as_slice().chain(&mut body), expected, MAX_COMPRESSED_ENTRY_BYTES, sink)?;
+        crate::zstd_frame::decode_with(
+            header.as_slice().chain(&mut body),
+            expected,
+            MAX_COMPRESSED_ENTRY_BYTES,
+            sink,
+        )?;
         ensure!(body.limit() == 0, "Khung Zstandard bị cắt ngắn");
         return Ok(());
     }
@@ -615,7 +631,10 @@ mod tests {
         // Single segment, three-byte raw final block.
         let frame = [0x28, 0xb5, 0x2f, 0xfd, 0x20, 3, 0x19, 0, 0, b'a', b'b', b'c'];
         assert_eq!(decoded_size(&frame, frame.len() as u64)?, 3);
-        assert_eq!(decode_entry(frame.as_slice(), frame.len() as u64, 3)?, b"abc");
+        assert_eq!(
+            decode_entry(frame.as_slice(), frame.len() as u64, 3)?,
+            b"abc"
+        );
         assert!(decode_entry(frame.as_slice(), frame.len() as u64, 4).is_err());
         assert!(decode_entry(&frame[..11], 12, 3).is_err());
         Ok(())
