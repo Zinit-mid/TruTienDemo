@@ -280,6 +280,23 @@ fn inspect_record(
     }));
     let mut asset = identified(origin, &name, size, &head);
     asset.modified_ns = stamp;
+    if asset.group == crate::catalog::Group::Unknown && record.compression.is_some() {
+        let stem = archive
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if stem.starts_with("map_") || stem == "map" {
+            asset.group = crate::catalog::Group::Map;
+        } else if stem.starts_with("audio") || stem.starts_with("sound") {
+            asset.group = crate::catalog::Group::Audio;
+        } else if matches!(
+            stem.as_str(),
+            "setting" | "script" | "task_publish" | "l10n" | "misc"
+        ) {
+            asset.group = crate::catalog::Group::Data;
+        }
+    }
     if asset.detail.is_none() {
         asset.detail = Some(format!("Tệp bên trong {format}"));
     }
