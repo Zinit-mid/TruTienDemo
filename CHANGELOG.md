@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.64
+
+- Đưa nút **Cập nhật** lên thanh đầu trang ngay cạnh mục **Tự động** để kiểm tra và tự tải + cài đặt bản mới trực tiếp.
+
 ## 0.18.63
 
 - PACK INDEX16 hỗ trợ giải nén cờ UCL NRV2B (`0x20`/`0x01`) với giới hạn bộ nhớ và kiểm tra kích thước đầu ra, tương thích ngược thư viện SQLite cũ; giữ an toàn các cờ nén chưa xác minh (`0x10`).

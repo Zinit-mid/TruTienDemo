@@ -38,6 +38,60 @@ pub(super) struct Updater {
 }
 
 impl Updater {
+    pub(super) fn show_header_button(&mut self, ui: &mut egui::Ui, library: Option<&Path>) {
+        if self.installing.is_some() {
+            ui.label("Đang cập nhật…");
+            ui.spinner();
+            return;
+        }
+        match &self.check {
+            Check::Checking(_) => {
+                ui.label("Đang kiểm tra…");
+                ui.spinner();
+            }
+            Check::Available { release, .. } => {
+                let label = format!("Cập nhật v{}", release.version());
+                let enabled = cfg!(windows) && library.is_some() && release.installer().is_some();
+                let button = egui::Button::new(RichText::new(label).strong());
+                if ui
+                    .add_enabled(enabled, button)
+                    .on_hover_text("Tự tải bộ cài MSI, sao lưu thư viện và cài đặt ngay")
+                    .on_disabled_hover_text(
+                        "Cài cập nhật tự động trên Windows sau khi tác vụ hiện tại kết thúc.",
+                    )
+                    .clicked()
+                {
+                    #[cfg(windows)]
+                    if let (Some(package), Some(library)) = (release.installer(), library) {
+                        let package = package.clone();
+                        let library = library.to_path_buf();
+                        self.installing = Some(background(ui.ctx(), move || {
+                            let directory = tempfile::Builder::new()
+                                .prefix("GameAssetStudio-update-")
+                                .tempdir()?;
+                            let path = update::download(&package, directory.path())?;
+                            update::install(&package, &path, &library)?;
+                            let _ = directory.keep();
+                            Ok(())
+                        }));
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+            Check::Idle | Check::Current | Check::Failed(_) => {
+                let hover = match &self.check {
+                    Check::Current => "Bạn đang dùng phiên bản mới nhất. Bấm để kiểm tra lại.",
+                    Check::Failed(error) => error.as_str(),
+                    _ => "Kiểm tra và cài đặt bản cập nhật mới",
+                };
+                if ui.button("Cập nhật").on_hover_text(hover).clicked() {
+                    self.check =
+                        Check::Checking(background(ui.ctx(), || update::check(CURRENT_VERSION)));
+                }
+            }
+        }
+    }
+
     pub(super) fn show(&mut self, ui: &mut egui::Ui, library: Option<&Path>) {
         let busy = matches!(
             self.check,

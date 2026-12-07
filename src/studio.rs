@@ -1042,6 +1042,10 @@ impl Studio {
                     if changed {
                         self.save_settings(ctx);
                     }
+                    let library =
+                        (self.db.is_some() && self.job.is_none() && self.restore_task.is_none())
+                            .then_some(self.db_path.as_path());
+                    self.updater.show_header_button(ui, library);
                 });
             });
             ui.add_space(7.0);
