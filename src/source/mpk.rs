@@ -464,7 +464,10 @@ fn decoded_size(head: &[u8], stored_size: u64) -> Result<usize> {
         ensure!(descriptor & 3 == 0, "Khung Zstandard yêu cầu từ điển");
         let single = descriptor & 0x20 != 0;
         let flag = descriptor >> 6;
-        ensure!(single || flag != 0, "Khung Zstandard thiếu kích thước khai báo");
+        ensure!(
+            single || flag != 0,
+            "Khung Zstandard thiếu kích thước khai báo"
+        );
         let at = if single { 5 } else { 6 };
         let n = 1usize << flag;
         let field = head
@@ -629,7 +632,9 @@ mod tests {
     #[test]
     fn standard_zstd_frame_decodes() -> Result<()> {
         // Single segment, three-byte raw final block.
-        let frame = [0x28, 0xb5, 0x2f, 0xfd, 0x20, 3, 0x19, 0, 0, b'a', b'b', b'c'];
+        let frame = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 3, 0x19, 0, 0, b'a', b'b', b'c',
+        ];
         assert_eq!(decoded_size(&frame, frame.len() as u64)?, 3);
         assert_eq!(
             decode_entry(frame.as_slice(), frame.len() as u64, 3)?,
