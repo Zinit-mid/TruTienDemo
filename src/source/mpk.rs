@@ -180,10 +180,8 @@ impl PackSets {
                     .find_map(|at| {
                         let index = by_stem.get(&name[..at])?;
                         let suffix = &name[at..];
-                        if suffix.starts_with('0') {
-                            return None;
-                        }
-                        Some((*index, suffix.parse().ok()?))
+                        let number = suffix.parse().ok()?;
+                        (number != 0).then_some((*index, number))
                     })
             });
             if let Some((index, number)) = selected {
@@ -580,5 +578,22 @@ pub(super) fn read_entry(
         run(&mut decoded.as_slice())
     } else {
         run(&mut input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padded_shard_names_match_index() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let index = temp.path().join("assets.mpkinfo");
+        let archive = temp.path().join("assets001.mpk");
+        fs::write(&index, [])?;
+        fs::write(&archive, [])?;
+        let sets = PackSets::open(temp.path(), &mut |_| Ok(()), &|| Ok(()))?;
+        assert_eq!(sets.by_archive.get(&archive), Some(&(index, 1)));
+        Ok(())
     }
 }

@@ -110,12 +110,12 @@ pub(super) fn scan(
         let directory = if valve {
             valve_directory(&mut file, length, check)?
         } else {
-            match quake_directory(&mut file, length, check) {
+            match indexed_pack_directory(&mut file, length, check) {
                 Ok(directory) => directory,
                 Err(_) => {
                     check()?;
                     file.seek(SeekFrom::Start(0))?;
-                    indexed_pack_directory(&mut file, length, check)?
+                    quake_directory(&mut file, length, check)?
                 }
             }
         };
@@ -161,7 +161,12 @@ pub(super) fn scan(
             &mut file,
             &mut names,
         ) {
-            Ok(asset) => emit(ScanItem::Asset(asset))?,
+            Ok(mut asset) => {
+                if asset.detail.as_deref() == Some("Tệp bên trong Quake PAK") {
+                    asset.detail = Some(format!("Tệp bên trong {}", directory.format));
+                }
+                emit(ScanItem::Asset(asset))?;
+            }
             Err(error) => emit(ScanItem::Warning(format!("{location}: {error:#}")))?,
         }
     }
