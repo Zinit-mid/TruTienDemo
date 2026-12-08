@@ -1,3 +1,7 @@
+# Kiểm thử v0.18.67 (Linux x86_64)
+
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 118 bài kiểm thử đạt (thêm `source::pck::tests::opens_embedded_pck_with_relative_base_in_exe`).
+
 # Kiểm thử v0.18.65 – v0.18.66 (Linux x86_64)
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 117 bài kiểm thử đạt (28 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 4 stored_archive).

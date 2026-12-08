@@ -40,13 +40,44 @@ pub(super) struct Entry {
     pub checksum: [u8; 16],
 }
 
+pub(super) fn embedded_range<R: Read + Seek>(
+    input: &mut R,
+    length: u64,
+) -> Result<Option<(u64, u64)>> {
+    if length < 12 {
+        return Ok(None);
+    }
+    input.seek(SeekFrom::Start(length - 12))?;
+    let pck_size = read_u64(input)?;
+    let trailer = take_bytes::<4>(input)?;
+    if &trailer != b"GDPC" {
+        return Ok(None);
+    }
+    let Some(pck_start) = (length - 12).checked_sub(pck_size) else {
+        return Ok(None);
+    };
+    if pck_size < 40 {
+        return Ok(None);
+    }
+    input.seek(SeekFrom::Start(pck_start))?;
+    if &take_bytes::<4>(input)? != b"GDPC" {
+        return Ok(None);
+    }
+    Ok(Some((pck_start, length - 12)))
+}
+
 impl<R: Read + Seek> Directory<R> {
     pub fn open(input: R, length: u64) -> Result<Self> {
         let mut file = BufReader::new(input);
-        ensure!(
-            &take_bytes::<4>(&mut file)? == b"GDPC",
-            "Thiếu chữ ký Godot PCK"
-        );
+        let magic = take_bytes::<4>(&mut file)?;
+        let (pck_start, pck_end) = if &magic == b"GDPC" {
+            (0, length)
+        } else if let Some((start, end)) = embedded_range(&mut file, length)? {
+            file.seek(SeekFrom::Start(start + 4))?;
+            (start, end)
+        } else {
+            bail!("Thiếu chữ ký Godot PCK");
+        };
         let version = read_u32(&mut file)?;
         ensure!(
             (2..=4).contains(&version),
@@ -64,21 +95,35 @@ impl<R: Read + Seek> Directory<R> {
             flags & !RELATIVE_BASE == 0,
             "Cờ PCK chưa hỗ trợ: {flags:#x}"
         );
-        // A standalone pack has its header at byte zero, so both base conventions agree here.
-        let file_base = read_u64(&mut file)?;
-        let (directory, directory_end, file_end) = if version == 2 {
-            (96, file_base, length)
+        let raw_file_base = read_u64(&mut file)?;
+        let relative = flags & RELATIVE_BASE != 0;
+        let file_base = if relative {
+            pck_start
+                .checked_add(raw_file_base)
+                .context("Vị trí dữ liệu PCK tràn số")?
         } else {
-            let directory = read_u64(&mut file)?;
-            (directory, length, directory)
+            raw_file_base
+        };
+        let (directory, directory_end, file_end) = if version == 2 {
+            (pck_start + 96, file_base, pck_end)
+        } else {
+            let raw_dir = read_u64(&mut file)?;
+            let directory = if relative {
+                pck_start
+                    .checked_add(raw_dir)
+                    .context("Vị trí danh mục PCK tràn số")?
+            } else {
+                raw_dir
+            };
+            (directory, pck_end, directory)
         };
         ensure!(
             directory
                 .checked_add(4)
                 .is_some_and(|end| end <= directory_end)
-                && directory_end <= length
+                && directory_end <= pck_end
                 && file_base <= file_end
-                && file_base >= 40,
+                && file_base >= pck_start + 40,
             "Vị trí danh mục hoặc dữ liệu PCK không hợp lệ"
         );
         file.seek(SeekFrom::Start(directory))?;
@@ -230,4 +275,70 @@ fn take_bytes<const N: usize>(input: &mut impl Read) -> Result<[u8; N]> {
     let mut data = [0; N];
     input.read_exact(&mut data).context("PCK kết thúc sớm")?;
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn opens_embedded_pck_with_relative_base_in_exe() -> Result<()> {
+        let mut exe = b"MZ\x90\x00FAKE_EXE_HEADER_BYTES_FOR_TEST".to_vec();
+        let pck_start = exe.len() as u64;
+
+        let payload = b"embedded godot asset bytes";
+        let checksum: [u8; 16] = Md5::digest(payload).into();
+        let path = b"res://icon.bin";
+        let padded_path_len = (path.len() + 3) & !3;
+
+        let mut pck = Vec::new();
+        pck.extend_from_slice(b"GDPC");
+        pck.extend_from_slice(&3u32.to_le_bytes()); // format v3
+        pck.extend_from_slice(&4u32.to_le_bytes()); // major
+        pck.extend_from_slice(&3u32.to_le_bytes()); // minor
+        pck.extend_from_slice(&0u32.to_le_bytes()); // patch
+        pck.extend_from_slice(&RELATIVE_BASE.to_le_bytes());
+        let file_base = 96u64;
+        let dir_offset = file_base + payload.len() as u64;
+        pck.extend_from_slice(&file_base.to_le_bytes());
+        pck.extend_from_slice(&dir_offset.to_le_bytes());
+        pck.resize(file_base as usize, 0);
+        pck.extend_from_slice(payload);
+
+        // Directory at dir_offset
+        pck.extend_from_slice(&1u32.to_le_bytes()); // 1 entry
+        pck.extend_from_slice(&(padded_path_len as u32).to_le_bytes());
+        pck.extend_from_slice(path);
+        pck.resize(pck.len() + (padded_path_len - path.len()), 0);
+        pck.extend_from_slice(&0u64.to_le_bytes()); // relative offset
+        pck.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        pck.extend_from_slice(&checksum);
+        pck.extend_from_slice(&0u32.to_le_bytes()); // flags
+
+        let pck_size = pck.len() as u64;
+        exe.extend_from_slice(&pck);
+        exe.extend_from_slice(&pck_size.to_le_bytes());
+        exe.extend_from_slice(b"GDPC");
+
+        let total = exe.len() as u64;
+        let mut cursor = Cursor::new(&exe);
+        assert_eq!(
+            embedded_range(&mut cursor, total)?,
+            Some((pck_start, total - 12))
+        );
+
+        let mut dir = Directory::open(Cursor::new(&exe), total)?;
+        assert_eq!(dir.version, 3);
+        assert_eq!(dir.count(), 1);
+        let record = dir.next_record()?.unwrap();
+        let entry = dir.entry(record)?.unwrap();
+        assert_eq!(entry.path, "icon.bin");
+        assert_eq!(entry.offset, pck_start + file_base);
+        assert_eq!(
+            &exe[entry.offset as usize..(entry.offset + entry.length) as usize],
+            payload
+        );
+        Ok(())
+    }
 }
