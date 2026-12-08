@@ -87,12 +87,12 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([0-9.]+)"$').Matches[0].Groups[1].Value
-          $previousVersion = '0.18.46'
+          $previousVersion = '0.18.64'
           $previousName = "Game-Asset-Studio-$previousVersion-Windows-x64.msi"
           $previousPath = Join-Path $env:RUNNER_TEMP $previousName
           curl.exe --fail --location --retry 2 --output $previousPath "https://github.com/Zinit-mid/TruTienDemo/releases/download/v$previousVersion/$previousName"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash -LiteralPath $previousPath).Hash -ne 'f7ce4fa365a96013058d5291ad44c4ca71487efd4eafa9a28a177090b248df3d') {
+          if ((Get-FileHash -LiteralPath $previousPath).Hash -ne '30c3a9580ea04aab84a9c83bf1fa03b12f4fab8ef9c980ee03557ebd3045f330') {
             throw 'Previous MSI checksum mismatch.'
           }
           ./installer/build.ps1 -Version $version -StudioExe dist/Game-Asset-Studio.exe -Destination installer-dist -TestInstall -PreviousInstaller $previousPath -PreviousVersion $previousVersion
