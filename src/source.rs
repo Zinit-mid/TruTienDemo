@@ -710,6 +710,16 @@ pub(crate) fn inspect(path: &Path) -> Result<Asset> {
     let head = prefix(&mut file)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut asset = identified(Origin::File(path.to_owned()), &name, size, &head);
+    if asset.group == Group::Unknown
+        && pck::embedded_range(&mut file, size)
+            .ok()
+            .flatten()
+            .is_some()
+    {
+        asset.group = Group::Archive;
+        asset.format = "PCK".to_owned();
+        asset.detail = Some("Gói Godot PCK nhúng trong tệp thực thi.".into());
+    }
     if serialized::recognizable(&head, size)
         || (asset.group == Group::Unknown && suffix(&name) == "assets")
     {
@@ -917,13 +927,20 @@ fn scan_path(
                 continue;
             }
         };
-        if game.is_some()
-            && matches!(
-                suffix(&item.file_name().to_string_lossy()).as_str(),
-                "exe" | "dll" | "pdb"
-            )
-        {
+        let ext = suffix(&item.file_name().to_string_lossy());
+        if game.is_some() && matches!(ext.as_str(), "dll" | "pdb") {
             continue;
+        }
+        if game.is_some() && ext == "exe" {
+            let has_pck = open_file(item.path())
+                .and_then(|mut f| {
+                    let len = f.metadata()?.len();
+                    Ok(pck::embedded_range(&mut f, len)?.is_some())
+                })
+                .unwrap_or(false);
+            if !has_pck {
+                continue;
+            }
         }
         let asset = match inspect(item.path()) {
             Ok(asset) => asset,

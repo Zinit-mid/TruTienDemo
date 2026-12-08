@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 0.18.67
+
+- Hỗ trợ nhận diện, quét và trích xuất gói **Godot PCK nhúng trong tệp `.exe`** (kiểm tra trailer `GDPC` cuối tệp và cờ `RELATIVE_BASE`).
+
 ## 0.18.66
 
 - Hiển thị sẵn thông số lưới sprite Kingsoft **SPR** (số khung hình, số hướng, lưới cột×hàng, kích thước ô) trong khung Xem trước để dễ cắt sprite sheet sang Godot/Bevy.
