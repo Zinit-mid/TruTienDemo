@@ -2,7 +2,8 @@
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 126 bài kiểm thử đạt (36 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 5 stored_archive).
 - Bổ sung cổng gọi công cụ ngoài XCE CLI (`src/jobs/xce.rs`, `Job::ProduceXce`, cấu hình `xce_cli` và tạo nhân vật trong Cài đặt `src/studio.rs`) kèm 3 bài kiểm thử (`builds_xce_cli_args_and_omits_rig_bones_for_creature`, `finds_glb_from_stdout_json_within_target_only`, `produce_xce_runs_cli_imports_glb_and_reports_errors`).
-- Bao gồm toàn bộ thay đổi đã qua CI Windows x64 ở PR #27 (nâng giới hạn 200.000 tam giác, PBR/normal/morph 3D, `MeshRenderer` tĩnh Unity, tệp phụ glTF PAK/VPK, `KTXorientation` KTX 1; [Lượt CI PR #27](https://github.com/Zinit-mid/TruTienDemo/actions/runs/50451504565)). Chưa chạy lượt CI Windows x64 cho phần XCE CLI và phát hành `v0.18.68`.
+- Bao gồm toàn bộ thay đổi đã qua CI Windows x64 ở PR #27 (nâng giới hạn 200.000 tam giác, PBR/normal/morph 3D, `MeshRenderer` tĩnh Unity, tệp phụ glTF PAK/VPK, `KTXorientation` KTX 1; [Lượt CI PR #27](https://github.com/Zinit-mid/TruTienDemo/actions/runs/50451504565)).
+- Windows x64 CI cho `v0.18.68` (gồm cổng XCE CLI): đã qua `Format`, `Lint`, `Tests`, `Build and checksum`, `Build and test MSI` và smoke test mở app Windows với sprite mẫu. [Lượt CI Windows x64 v0.18.68](https://github.com/Zinit-mid/TruTienDemo/actions/runs/50465006700).
 
 # Kiểm thử v0.18.67 (Linux x86_64)
 
