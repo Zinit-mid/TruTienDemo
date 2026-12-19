@@ -3,7 +3,10 @@ use anyhow::Context;
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use game_asset_studio::{
     catalog::{self, Asset, Group},
-    jobs::{self, queue, Control, Job, Mode, Progress, Summary},
+    jobs::{
+        self, queue, Control, Job, Mode, Progress, Summary, XceProfile, XceRequest, XCE_PROFILES,
+        XCE_RIG_TIERS,
+    },
     media::{
         self, ColorKey, Format, GridLayout, GridPadding, ImageEdit, SpriteClipEdit, SpriteOrder,
         SpriteSetup,
@@ -87,6 +90,8 @@ struct Settings {
     godot_atlas_page_size: Option<u32>,
     #[serde(default)]
     hide_thumbnails: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    xce_cli: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -100,6 +105,7 @@ impl Default for Settings {
             godot_atlas: false,
             godot_atlas_page_size: None,
             hide_thumbnails: false,
+            xce_cli: None,
         }
     }
 }
@@ -206,6 +212,8 @@ pub struct Studio {
     summary: Option<Summary>,
     last_mpk_scan: Option<Summary>,
     show_mpk_scan: bool,
+    xce_profile: XceProfile,
+    xce_rig_bones: u32,
     message: String,
 }
 
@@ -295,6 +303,8 @@ impl Studio {
             summary: state.summary,
             last_mpk_scan: state.last_mpk_scan,
             show_mpk_scan: false,
+            xce_profile: XceProfile::RealFemale,
+            xce_rig_bones: 56,
             message,
         }
     }
@@ -1914,64 +1924,168 @@ impl Studio {
                 }
             }
             View::Settings => {
-                let mut changed = ui
-                    .checkbox(&mut self.settings.dark, "Giao diện tối")
-                    .changed();
-                ui.horizontal(|ui| {
-                    ui.label("Tỷ lệ giao diện");
-                    changed |= ui
-                        .add(
-                            egui::Slider::new(&mut self.settings.scale, 0.85..=1.4)
-                                .step_by(0.05)
-                                .fixed_decimals(2),
-                        )
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut changed = ui
+                        .checkbox(&mut self.settings.dark, "Giao diện tối")
                         .changed();
-                });
-                let mut smart_scan = !self.settings.scan_all_files;
-                if ui
-                    .checkbox(&mut smart_scan, "Tự tìm dữ liệu game")
-                    .changed()
-                {
-                    self.settings.scan_all_files = !smart_scan;
-                    changed = true;
-                }
-                if changed {
-                    self.save_settings(ctx);
-                }
-                ui.separator();
-                ui.label("Thư viện SQLite");
-                ui.label(self.db_path.display().to_string());
-                if ui
-                    .add_enabled(
-                        self.db.is_some() && self.job.is_none() && self.suspended.is_none(),
-                        egui::Button::new("Sao lưu thư viện"),
-                    )
-                    .clicked()
-                {
-                    if let (Some(db), Some(destination)) = (
-                        &self.db,
-                        rfd::FileDialog::new()
-                            .set_title("Chọn thư mục sao lưu")
-                            .pick_folder(),
-                    ) {
-                        self.message = match catalog::backup(db, &destination) {
-                            Ok(path) => format!("Đã sao lưu tới {}", path.display()),
-                            Err(error) => format!("Sao lưu thất bại: {error:#}"),
-                        };
+                    ui.horizontal(|ui| {
+                        ui.label("Tỷ lệ giao diện");
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.settings.scale, 0.85..=1.4)
+                                    .step_by(0.05)
+                                    .fixed_decimals(2),
+                            )
+                            .changed();
+                    });
+                    let mut smart_scan = !self.settings.scan_all_files;
+                    if ui
+                        .checkbox(&mut smart_scan, "Tự tìm dữ liệu game")
+                        .changed()
+                    {
+                        self.settings.scan_all_files = !smart_scan;
+                        changed = true;
                     }
-                }
-                if ui
-                    .add_enabled(self.can_restore(), egui::Button::new("Khôi phục thư viện…"))
-                    .on_disabled_hover_text("Đợi tác vụ hiện tại kết thúc trước khi khôi phục.")
-                    .clicked()
-                {
-                    self.pick_restore_file(ctx);
-                }
-                ui.separator();
-                let library =
-                    (self.db.is_some() && self.job.is_none() && self.restore_task.is_none())
-                        .then_some(self.db_path.as_path());
-                self.updater.show(ui, library);
+                    if changed {
+                        self.save_settings(ctx);
+                    }
+                    ui.separator();
+                    ui.label("Thư viện SQLite");
+                    ui.label(self.db_path.display().to_string());
+                    if ui
+                        .add_enabled(
+                            self.db.is_some() && self.job.is_none() && self.suspended.is_none(),
+                            egui::Button::new("Sao lưu thư viện"),
+                        )
+                        .clicked()
+                    {
+                        if let (Some(db), Some(destination)) = (
+                            &self.db,
+                            rfd::FileDialog::new()
+                                .set_title("Chọn thư mục sao lưu")
+                                .pick_folder(),
+                        ) {
+                            self.message = match catalog::backup(db, &destination) {
+                                Ok(path) => format!("Đã sao lưu tới {}", path.display()),
+                                Err(error) => format!("Sao lưu thất bại: {error:#}"),
+                            };
+                        }
+                    }
+                    if ui
+                        .add_enabled(self.can_restore(), egui::Button::new("Khôi phục thư viện…"))
+                        .on_disabled_hover_text("Đợi tác vụ hiện tại kết thúc trước khi khôi phục.")
+                        .clicked()
+                    {
+                        self.pick_restore_file(ctx);
+                    }
+                    ui.separator();
+                    ui.label(RichText::new("Công cụ ngoài — XCE CLI").strong());
+                    ui.label("Gọi XCE cài riêng trên máy để tạo mẫu nhân vật GLB rồi tự nạp vào thư viện.");
+                    let mut cli_text = self
+                        .settings
+                        .xce_cli
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default();
+                    let mut cli_changed = false;
+                    ui.horizontal(|ui| {
+                        ui.label("Đường dẫn xce:");
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(&mut cli_text)
+                                .hint_text("Ví dụ: xce hoặc C:\\XCE\\xce.exe")
+                                .desired_width(280.0),
+                        );
+                        if edit.changed() {
+                            let trimmed = cli_text.trim();
+                            self.settings.xce_cli = (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+                            cli_changed = true;
+                        }
+                        if ui.button("Chọn tệp…").clicked() {
+                            if let Some(picked) = rfd::FileDialog::new()
+                                .set_title("Chọn tệp thực thi XCE CLI")
+                                .pick_file()
+                            {
+                                self.settings.xce_cli = Some(picked);
+                                cli_changed = true;
+                            }
+                        }
+                        if self.settings.xce_cli.is_some() && ui.button("Xóa").clicked() {
+                            self.settings.xce_cli = None;
+                            cli_changed = true;
+                        }
+                    });
+                    if cli_changed {
+                        self.save_settings(ctx);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label("Mẫu nhân vật:");
+                        egui::ComboBox::from_id_salt("xce_profile_combo")
+                            .selected_text(self.xce_profile.label())
+                            .show_ui(ui, |ui| {
+                                for profile in XCE_PROFILES {
+                                    ui.selectable_value(
+                                        &mut self.xce_profile,
+                                        profile,
+                                        profile.label(),
+                                    );
+                                }
+                            });
+                        if self.xce_profile.supports_rig_bones() {
+                            ui.label("Số xương:");
+                            egui::ComboBox::from_id_salt("xce_bones_combo")
+                                .selected_text(format!("{} xương", self.xce_rig_bones))
+                                .show_ui(ui, |ui| {
+                                    for bones in XCE_RIG_TIERS {
+                                        ui.selectable_value(
+                                            &mut self.xce_rig_bones,
+                                            bones,
+                                            format!("{bones} xương"),
+                                        );
+                                    }
+                                });
+                        }
+                    });
+                    let xce_ready = self.can_submit() && self.settings.xce_cli.is_some();
+                    if ui
+                        .add_enabled(xce_ready, egui::Button::new("Tạo nhân vật GLB bằng XCE…"))
+                        .on_disabled_hover_text(
+                            "Cấu hình đường dẫn XCE CLI ở trên và đảm bảo thư viện sẵn sàng.",
+                        )
+                        .clicked()
+                    {
+                        if let Some(executable) = self.settings.xce_cli.clone() {
+                            if let Some(parent) = rfd::FileDialog::new()
+                                .set_title("Chọn thư mục lưu nhân vật XCE")
+                                .pick_folder()
+                            {
+                                match jobs::output_dir(&parent) {
+                                    Ok(target) => {
+                                        let request = XceRequest {
+                                            executable,
+                                            profile: self.xce_profile,
+                                            rig_bones: self
+                                                .xce_profile
+                                                .supports_rig_bones()
+                                                .then_some(self.xce_rig_bones),
+                                            count: 4,
+                                            size: 256,
+                                        };
+                                        self.start(Job::ProduceXce { target, request }, ctx);
+                                    }
+                                    Err(error) => {
+                                        self.message =
+                                            format!("Không tạo được thư mục đầu ra: {error:#}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ui.separator();
+                    let library =
+                        (self.db.is_some() && self.job.is_none() && self.restore_task.is_none())
+                            .then_some(self.db_path.as_path());
+                    self.updater.show(ui, library);
+                });
             }
             View::Formats => {
                 egui::ScrollArea::vertical().show(ui, |ui| {

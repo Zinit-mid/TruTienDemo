@@ -22,7 +22,9 @@ mod bevy_sprite;
 mod godot_sprite;
 pub mod queue;
 mod rar;
+mod xce;
 pub use rar::can_extract as can_extract_rar;
+pub use xce::{XceProfile, XceRequest, XCE_PROFILES, XCE_RIG_TIERS};
 
 pub const PENDING: &str = "pending_job";
 pub const LAST_RUN: &str = "last_run";
@@ -91,6 +93,10 @@ pub enum Job {
         padding: GridPadding,
         clips: Vec<NamedSpriteClip>,
     },
+    ProduceXce {
+        target: PathBuf,
+        request: XceRequest,
+    },
     Hash {
         assets: Vec<Asset>,
     },
@@ -109,6 +115,7 @@ impl Job {
             Self::Sprites { .. } => "Tách khung sprite",
             Self::GodotSpriteBatch { .. } => "Xuất các chuyển động Godot",
             Self::BevySpriteBatch { .. } => "Xuất các chuyển động Bevy",
+            Self::ProduceXce { .. } => "Tạo nhân vật 3D (XCE CLI)",
             Self::Hash { .. } => "Tính SHA-256",
         }
     }
@@ -352,6 +359,13 @@ pub fn execute(
             clips,
         } => (
             bevy_sprite::write(target, asset, *grid, *padding, clips, &mut run),
+            Some(target.clone()),
+        ),
+        Job::ProduceXce { target, request } => (
+            xce::produce(db, request, target, &mut run).map(|(folder, asset)| {
+                imported_folder = Some(folder);
+                imported_asset = asset;
+            }),
             Some(target.clone()),
         ),
         Job::Hash { assets } => (hash(db, assets, &mut run), None),

@@ -1,11 +1,8 @@
-# Kiểm thử sau v0.18.67 (Linux x86_64)
+# Kiểm thử v0.18.68 (Linux x86_64)
 
-- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 123 bài kiểm thử đạt (33 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 5 stored_archive).
-- Nâng `MAX_TRIANGLES` trong `src/model/motion.rs` từ 13.333 lên 200.000 tam giác (`loads_high_poly_mesh_up_to_raised_triangle_limit`).
-- Mục 1 (3D & glTF): thêm `NORMAL`/`TANGENT` đỉnh và độ dời morph (`morph_targets_update_vertex_normals_and_tangents`), đọc texture PBR metallic/roughness, normal map và emissive trong `src/model/appearance.rs`, nâng cấp shader Cook-Torrance GGX PBR trong `src/model_view.rs`, và hỗ trợ đọc tệp phụ glTF từ gói PAK/VPK (`gltf_inside_quake_pak_loads_external_buffer_and_pbr_textures`).
-- Mục 2 (Unity): hỗ trợ vật liệu cơ bản và Texture2D cho `MeshRenderer` tĩnh (Class ID 23) ghép qua `MeshFilter` (Class ID 33) cùng `SerializedFile` (`finds_static_mesh_renderer_material_and_texture`).
-- Mục 4 (KTX 1): đọc và áp dụng metadata hướng ảnh `KTXorientation` (`ktx_applies_orientation_metadata`).
-- Mục 5 (Windows x64): CI Windows x64 đã qua `Format`, `Lint`, `Tests`, `Build and checksum`, `Build and test MSI` và smoke test mở app Windows với sprite mẫu. [Lượt CI Windows x64](https://github.com/Zinit-mid/TruTienDemo/actions/runs/50451504565).
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 126 bài kiểm thử đạt (36 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 5 stored_archive).
+- Bổ sung cổng gọi công cụ ngoài XCE CLI (`src/jobs/xce.rs`, `Job::ProduceXce`, cấu hình `xce_cli` và tạo nhân vật trong Cài đặt `src/studio.rs`) kèm 3 bài kiểm thử (`builds_xce_cli_args_and_omits_rig_bones_for_creature`, `finds_glb_from_stdout_json_within_target_only`, `produce_xce_runs_cli_imports_glb_and_reports_errors`).
+- Bao gồm toàn bộ thay đổi đã qua CI Windows x64 ở PR #27 (nâng giới hạn 200.000 tam giác, PBR/normal/morph 3D, `MeshRenderer` tĩnh Unity, tệp phụ glTF PAK/VPK, `KTXorientation` KTX 1; [Lượt CI PR #27](https://github.com/Zinit-mid/TruTienDemo/actions/runs/50451504565)). Chưa chạy lượt CI Windows x64 cho phần XCE CLI và phát hành `v0.18.68`.
 
 # Kiểm thử v0.18.67 (Linux x86_64)
 
