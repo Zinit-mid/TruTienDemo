@@ -205,7 +205,13 @@ pub(super) fn produce(
     super::scan(db, std::slice::from_ref(&glb_path), false, run)?;
     let imported = catalog::assets(db)?
         .into_iter()
-        .find(|asset| matches!(&asset.origin, catalog::Origin::File(path) if path == &glb_path))
+        .find(|asset| {
+            matches!(
+                &asset.origin,
+                catalog::Origin::File(path)
+                    if path == &glb_path || same_file::is_same_file(path, &glb_path).unwrap_or(false)
+            )
+        })
         .map(|asset| asset.id);
     run.progress.done = 2;
     run.change(glb_path.display().to_string());
