@@ -312,6 +312,75 @@ fn extend_prefix(file: &mut File, offset: u64, length: u64, head: &mut Vec<u8>) 
     Ok(())
 }
 
+pub(super) fn dependency(asset: &Asset, relative: &str, limit: u64) -> Result<Vec<u8>> {
+    let Origin::StoredArchive(entry) = &asset.origin else {
+        return Err(anyhow::anyhow!("Nguồn không phải mục PAK/VPK"));
+    };
+    let normalized = entry.path.replace('\\', "/");
+    let prefix = normalized.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let target = if prefix.is_empty() {
+        relative.to_owned()
+    } else {
+        format!("{prefix}/{relative}")
+    };
+    let mut file = open_stamped(&entry.archive, entry.archive_size, asset.modified_ns)?;
+    let no_cancel = || Ok(());
+    let directory = if entry.crc32.is_some() {
+        valve_directory(&mut file, entry.archive_size, &no_cancel)?
+    } else if entry.compression.is_some() {
+        indexed_pack_directory(&mut file, entry.archive_size, &no_cancel)?
+    } else {
+        quake_directory(&mut file, entry.archive_size, &no_cancel)?
+    };
+    let record = directory
+        .records
+        .into_iter()
+        .find(|record| record.path == target || record.path.eq_ignore_ascii_case(&target))
+        .ok_or_else(|| anyhow::anyhow!("Thiếu tệp phụ {target} trong gói"))?;
+    let size = u64::from(record.preload_size)
+        .checked_add(record.size)
+        .context("Kích thước mục không hợp lệ")?;
+    let (offset, part) = if let Some(index) = record.part {
+        let part_file = part_path(&entry.archive, index)?;
+        let meta = std::fs::metadata(&part_file)
+            .with_context(|| format!("Thiếu tệp dữ liệu VPK {}", part_file.display()))?;
+        range_end(record.offset, record.size, meta.len())?;
+        (
+            record.offset,
+            Some(VpkPart {
+                index,
+                size: meta.len(),
+                modified_ns: modified_ns(&meta),
+            }),
+        )
+    } else if record.compression.is_some() {
+        let stored = record
+            .stored_size
+            .context("Thiếu kích thước nén của mục PACK")?;
+        (directory.data.offset(record.offset, stored)?, None)
+    } else {
+        (directory.data.offset(record.offset, record.size)?, None)
+    };
+    let dep = Asset {
+        name: record.path.rsplit('/').next().unwrap_or("tệp").to_owned(),
+        origin: Origin::StoredArchive(Box::new(StoredArchiveOrigin {
+            archive: entry.archive.clone(),
+            archive_size: entry.archive_size,
+            path: record.path,
+            offset,
+            preload_offset: record.preload_offset,
+            preload_size: record.preload_size,
+            crc32: record.crc32,
+            part,
+            stored_size: record.stored_size,
+            compression: record.compression,
+        })),
+        size,
+        ..asset.clone()
+    };
+    super::bytes(&dep, limit)
+}
+
 pub(super) fn read(
     entry: &StoredArchiveOrigin,
     size: u64,

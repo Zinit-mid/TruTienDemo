@@ -609,6 +609,8 @@ mod tests {
             vertices: [[-1.0, -1.0, z], [1.0, -1.0, z], [0.0, 1.0, z]]
                 .map(|position| SurfaceVertex {
                     position,
+                    normal: [0.0, 0.0, 1.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
                     color,
                     uv: [0.0; 2],
                 })

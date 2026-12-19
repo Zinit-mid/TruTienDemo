@@ -8,9 +8,9 @@ use gltf::{
 use std::collections::{HashMap, HashSet};
 
 mod morph;
-use morph::MorphTrack;
+use morph::{MorphTarget, MorphTrack};
 
-const MAX_TRIANGLES: usize = 13_333;
+const MAX_TRIANGLES: usize = 200_000;
 const MAX_NODES: usize = 32_768;
 const MAX_KEYFRAMES: usize = 1_000_000;
 const MAX_ATTRIBUTES: usize = 2_000_000;
@@ -33,6 +33,8 @@ pub struct Surface {
 #[derive(Clone, Copy)]
 pub struct SurfaceVertex {
     pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub tangent: [f32; 4],
     pub uv: [f32; 2],
     pub color: [f32; 4],
 }
@@ -162,11 +164,13 @@ struct Primitive {
     textured: bool,
     vertices: Vec<Vertex>,
     triangles: Vec<[usize; 3]>,
-    morph_positions: Vec<Option<Vec<Vec3>>>,
+    morph_targets: Vec<MorphTarget>,
 }
 
 struct Vertex {
     point: Vec3,
+    normal: Option<Vec3>,
+    tangent: Option<Vec4>,
     uv: [f32; 2],
     color: [f32; 4],
     weights: Vec<(usize, f32)>,
@@ -464,24 +468,24 @@ impl Scene {
             let active_targets: Vec<_> = weights
                 .into_iter()
                 .flatten()
-                .zip(&primitive.morph_positions)
-                .filter_map(|(&weight, target)| {
-                    target
-                        .as_deref()
-                        .filter(|_| weight != 0.0)
-                        .map(|deltas| (weight, deltas))
-                })
+                .zip(&primitive.morph_targets)
+                .filter_map(|(&weight, target)| (weight != 0.0).then_some((weight, target)))
                 .collect();
+            let node_world = world[primitive.node];
             let points: Vec<_> = primitive
                 .vertices
                 .iter()
                 .enumerate()
                 .map(|(index, vertex)| {
-                    let position = active_targets
-                        .iter()
-                        .fold(vertex.point, |point, (weight, deltas)| {
-                            point + deltas[index] * *weight
-                        });
+                    let position =
+                        active_targets
+                            .iter()
+                            .fold(vertex.point, |point, (weight, target)| {
+                                target
+                                    .positions
+                                    .as_deref()
+                                    .map_or(point, |deltas| point + deltas[index] * *weight)
+                            });
                     let point = if let Some(palette) = palette {
                         // The joint palette is in world space, so applying the mesh node again would double-transform it.
                         vertex
@@ -492,11 +496,68 @@ impl Scene {
                             })
                             .sum()
                     } else {
-                        world[primitive.node].transform_point3(position)
+                        node_world.transform_point3(position)
                     };
                     normalize(point)
                 })
                 .collect();
+            let (normals, tangents) = if solid {
+                let mut normals = Vec::with_capacity(primitive.vertices.len());
+                let mut tangents = Vec::with_capacity(primitive.vertices.len());
+                for (index, vertex) in primitive.vertices.iter().enumerate() {
+                    let normal = vertex.normal.map_or([0.0; 3], |base| {
+                        let morphed =
+                            active_targets.iter().fold(base, |value, (weight, target)| {
+                                target
+                                    .normals
+                                    .as_deref()
+                                    .map_or(value, |deltas| value + deltas[index] * *weight)
+                            });
+                        let transformed: Vec3 = if let Some(palette) = palette {
+                            vertex
+                                .weights
+                                .iter()
+                                .map(|&(joint, weight)| {
+                                    palette[joint].transform_vector3(morphed) * weight
+                                })
+                                .sum()
+                        } else {
+                            node_world.transform_vector3(morphed)
+                        };
+                        transformed.normalize_or_zero().to_array()
+                    });
+                    let tangent = vertex.tangent.map_or([0.0; 4], |base| {
+                        let morphed = active_targets.iter().fold(
+                            base.truncate(),
+                            |value, (weight, target)| {
+                                target
+                                    .tangents
+                                    .as_deref()
+                                    .map_or(value, |deltas| value + deltas[index] * *weight)
+                            },
+                        );
+                        let transformed: Vec3 = if let Some(palette) = palette {
+                            vertex
+                                .weights
+                                .iter()
+                                .map(|&(joint, weight)| {
+                                    palette[joint].transform_vector3(morphed) * weight
+                                })
+                                .sum()
+                        } else {
+                            node_world.transform_vector3(morphed)
+                        };
+                        let unit = transformed.normalize_or_zero();
+                        let sign = if base.w < 0.0 { -1.0 } else { 1.0 };
+                        [unit.x, unit.y, unit.z, sign]
+                    });
+                    normals.push(normal);
+                    tangents.push(tangent);
+                }
+                (normals, tangents)
+            } else {
+                (Vec::new(), Vec::new())
+            };
             let mut surface = Surface {
                 material: primitive.material,
                 textured: primitive.textured,
@@ -510,6 +571,8 @@ impl Scene {
                 if solid {
                     surface.vertices.extend(triangle.map(|index| SurfaceVertex {
                         position: points[index],
+                        normal: normals[index],
+                        tangent: tangents[index],
                         uv: primitive.vertices[index].uv,
                         color: primitive.vertices[index].color,
                     }));
@@ -616,14 +679,25 @@ fn read_meshes<'a>(
                 .collect();
             let count = positions.len();
             let material = primitive.material();
-            let base_texture = material.pbr_metallic_roughness().base_color_texture();
+            let pbr = material.pbr_metallic_roughness();
+            let base_texture = pbr.base_color_texture();
             let transform = base_texture
                 .as_ref()
                 .and_then(|info| info.texture_transform());
             let uv_set = transform
                 .as_ref()
                 .and_then(|t| t.tex_coord())
-                .or_else(|| base_texture.as_ref().map(|info| info.tex_coord()));
+                .or_else(|| base_texture.as_ref().map(|info| info.tex_coord()))
+                .or_else(|| {
+                    material
+                        .normal_texture()
+                        .map(|info| info.tex_coord())
+                        .or_else(|| {
+                            pbr.metallic_roughness_texture()
+                                .map(|info| info.tex_coord())
+                        })
+                        .or_else(|| material.emissive_texture().map(|info| info.tex_coord()))
+                });
             let uvs = uv_set
                 .and_then(|set| {
                     if primitive.get(&Semantic::TexCoords(set))?.count() != count {
@@ -638,6 +712,18 @@ fn read_meshes<'a>(
                     material.index().map_or(0, |id| id + 1)
                 ));
             }
+            let normals = primitive
+                .get(&Semantic::Normals)
+                .filter(|accessor| accessor.count() == count)
+                .and_then(|_| reader.read_normals())
+                .map(|values| values.collect::<Vec<_>>())
+                .filter(|values| values.len() == count);
+            let tangents = primitive
+                .get(&Semantic::Tangents)
+                .filter(|accessor| accessor.count() == count)
+                .and_then(|_| reader.read_tangents())
+                .map(|values| values.collect::<Vec<_>>())
+                .filter(|values| values.len() == count);
             let colors = primitive
                 .get(&Semantic::Colors(0))
                 .filter(|accessor| accessor.count() == count)
@@ -747,6 +833,18 @@ fn read_meshes<'a>(
                         }
                         vertices.push(Vertex {
                             point: Vec3::from_array(point),
+                            normal: normals
+                                .as_ref()
+                                .and_then(|values| values.get(source))
+                                .copied()
+                                .filter(|v| v.iter().all(|c| c.is_finite()))
+                                .map(Vec3::from_array),
+                            tangent: tangents
+                                .as_ref()
+                                .and_then(|values| values.get(source))
+                                .copied()
+                                .filter(|v| v.iter().all(|c| c.is_finite()))
+                                .map(Vec4::from_array),
                             uv: preview_uv(uvs.as_ref().map(|uv| uv[source]), transform.as_ref()),
                             color: colors
                                 .as_ref()
@@ -762,8 +860,7 @@ fn read_meshes<'a>(
                 triangles.push(triangle);
             }
             remaining -= triangles.len();
-            let morph_positions =
-                morph::positions(&primitive, data, count, &remap, &mut attributes)?;
+            let morph_targets = morph::targets(&primitive, data, count, &remap, &mut attributes)?;
             result.push(Primitive {
                 node,
                 skin,
@@ -771,7 +868,7 @@ fn read_meshes<'a>(
                 textured: uvs.is_some(),
                 vertices,
                 triangles,
-                morph_positions,
+                morph_targets,
             });
             if remaining == 0 && indices.next().is_some() {
                 warnings.push(format!("Xem trước tối đa {MAX_TRIANGLES} tam giác"));
@@ -920,4 +1017,136 @@ fn read_clips<'a>(
         ));
     }
     clips
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn indexed_gltf(triangles: usize) -> (gltf::Document, Vec<Vec<u8>>) {
+        let mut buffer = Vec::with_capacity(36 + triangles * 12);
+        for vertex in [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            for coord in vertex {
+                buffer.extend_from_slice(&coord.to_le_bytes());
+            }
+        }
+        let index_offset = buffer.len();
+        for _ in 0..triangles {
+            for index in [0_u32, 1, 2] {
+                buffer.extend_from_slice(&index.to_le_bytes());
+            }
+        }
+        let index_bytes = triangles * 12;
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{
+                "primitives": [{
+                    "attributes": { "POSITION": 0 },
+                    "indices": 1
+                }]
+            }],
+            "buffers": [{ "byteLength": buffer.len() }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": index_offset, "byteLength": index_bytes }
+            ],
+            "accessors": [
+                {
+                    "bufferView": 0,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0.0, 0.0, 0.0],
+                    "max": [1.0, 1.0, 0.0]
+                },
+                {
+                    "bufferView": 1,
+                    "componentType": 5125,
+                    "count": triangles * 3,
+                    "type": "SCALAR"
+                }
+            ]
+        });
+        let parsed = gltf::Gltf::from_slice(doc.to_string().as_bytes()).expect("valid gltf");
+        (parsed.document, vec![buffer])
+    }
+
+    #[test]
+    fn loads_high_poly_mesh_up_to_raised_triangle_limit() -> Result<()> {
+        let (doc, buffers) = indexed_gltf(15_000);
+        let scene = Scene::read(&doc, &buffers)?;
+        assert_eq!(scene.primitives[0].triangles.len(), 15_000);
+        assert!(scene.notice().is_none());
+
+        let (capped_doc, capped_buffers) = indexed_gltf(MAX_TRIANGLES + 1);
+        let capped = Scene::read(&capped_doc, &capped_buffers)?;
+        assert_eq!(capped.primitives[0].triangles.len(), MAX_TRIANGLES);
+        assert_eq!(
+            capped.notice().as_deref(),
+            Some("Xem trước tối đa 200000 tam giác")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn morph_targets_update_vertex_normals_and_tangents() -> Result<()> {
+        let mut buffer = Vec::new();
+        let push_f32s = |buf: &mut Vec<u8>, values: &[f32]| {
+            let offset = buf.len();
+            for v in values {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            (offset, buf.len() - offset)
+        };
+        let (pos_off, pos_len) = push_f32s(&mut buffer, &[0., 0., 0., 1., 0., 0., 0., 1., 0.]);
+        let (nrm_off, nrm_len) = push_f32s(&mut buffer, &[0., 0., 1., 0., 0., 1., 0., 0., 1.]);
+        let (tan_off, tan_len) = push_f32s(
+            &mut buffer,
+            &[1., 0., 0., -1., 1., 0., 0., -1., 1., 0., 0., -1.],
+        );
+        let (dnrm_off, dnrm_len) = push_f32s(&mut buffer, &[0., 1., 0., 0., 1., 0., 0., 1., 0.]);
+        let (dtan_off, dtan_len) = push_f32s(&mut buffer, &[0., 1., 0., 0., 1., 0., 0., 1., 0.]);
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0, "weights": [1.0] }],
+            "meshes": [{
+                "primitives": [{
+                    "attributes": { "POSITION": 0, "NORMAL": 1, "TANGENT": 2 },
+                    "targets": [{ "NORMAL": 3, "TANGENT": 4 }]
+                }]
+            }],
+            "buffers": [{ "byteLength": buffer.len() }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len },
+                { "buffer": 0, "byteOffset": nrm_off, "byteLength": nrm_len },
+                { "buffer": 0, "byteOffset": tan_off, "byteLength": tan_len },
+                { "buffer": 0, "byteOffset": dnrm_off, "byteLength": dnrm_len },
+                { "buffer": 0, "byteOffset": dtan_off, "byteLength": dtan_len }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0., 0., 0.], "max": [1., 1., 0.] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3" }
+            ]
+        });
+        let parsed = gltf::Gltf::from_slice(doc.to_string().as_bytes())?;
+        let scene = Scene::read(&parsed.document, &[buffer])?;
+        let pose = scene.pose(None, 0.0, false, true);
+        let vertex = pose.surfaces[0].vertices[0];
+        let expected = std::f32::consts::FRAC_1_SQRT_2;
+        assert!((vertex.normal[1] - expected).abs() < 1e-5);
+        assert!((vertex.normal[2] - expected).abs() < 1e-5);
+        assert!((vertex.tangent[0] - expected).abs() < 1e-5);
+        assert!((vertex.tangent[1] - expected).abs() < 1e-5);
+        assert_eq!(vertex.tangent[3], -1.0);
+        Ok(())
+    }
 }

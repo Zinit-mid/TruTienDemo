@@ -60,6 +60,57 @@ pub(in crate::source) fn find(
     if renderers.next().is_some() {
         return Ok(Vec::new());
     }
+    if selected.is_none() {
+        let mut filters = directory
+            .objects
+            .iter()
+            .filter(|object| object.class_id == 33);
+        let mut owners = std::collections::HashSet::new();
+        for object in filters.by_ref().take(MAX_RENDERERS) {
+            let bytes = read_prefix(&mut read, object, 24)?;
+            let mut reader = Reader::new(&bytes);
+            let Ok((go_file, go_id)) = reader.pointer() else {
+                continue;
+            };
+            if go_file == 0 && go_id != 0 && reader.pointer().ok() == Some((0, mesh_id)) {
+                owners.insert(go_id);
+            }
+        }
+        if filters.next().is_none() && !owners.is_empty() {
+            let mut mesh_renderers = directory
+                .objects
+                .iter()
+                .filter(|object| object.class_id == 23);
+            for object in mesh_renderers.by_ref().take(MAX_RENDERERS) {
+                let bytes = read_prefix(&mut read, object, MAX_RENDERER_PREFIX)?;
+                let mut head = Reader::new(&bytes);
+                let Ok((go_file, go_id)) = head.pointer() else {
+                    continue;
+                };
+                if go_file != 0 || !owners.contains(&go_id) {
+                    continue;
+                }
+                let mut reader = Reader::new(&bytes);
+                let Ok(slots) = reader.renderer_material_slots() else {
+                    continue;
+                };
+                if slots.len() != count * 12 {
+                    return Ok(Vec::new());
+                }
+                let mut reader = Reader::new(slots);
+                let pointers = (0..count)
+                    .map(|_| reader.pointer())
+                    .collect::<Result<Vec<_>>>()?;
+                if selected.as_ref().is_some_and(|prior| prior != &pointers) {
+                    return Ok(Vec::new());
+                }
+                selected = Some(pointers);
+            }
+            if mesh_renderers.next().is_some() {
+                return Ok(Vec::new());
+            }
+        }
+    }
     let Some(selected) = selected else {
         return Ok(Vec::new());
     };
@@ -184,4 +235,103 @@ fn vector(reader: &mut Reader<'_>) -> Result<[f32; 4]> {
         ensure!(value.is_finite(), "Material Unity có giá trị không hữu hạn");
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::SerializedSource;
+    use crate::source::serialized::Object;
+    use std::path::PathBuf;
+
+    fn write_string(out: &mut Vec<u8>, value: &str) {
+        out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        out.extend_from_slice(value.as_bytes());
+        while !out.len().is_multiple_of(4) {
+            out.push(0);
+        }
+    }
+
+    fn write_ptr(out: &mut Vec<u8>, file: i32, id: i64) {
+        out.extend_from_slice(&file.to_le_bytes());
+        out.extend_from_slice(&id.to_le_bytes());
+    }
+
+    #[test]
+    fn finds_static_mesh_renderer_material_and_texture() -> Result<()> {
+        let mut blob = Vec::new();
+        let mut push = |class_id: i32, path_id: i64, data: &[u8]| -> Object {
+            let offset = blob.len() as u64;
+            blob.extend_from_slice(data);
+            Object {
+                path_id,
+                offset,
+                size: data.len() as u64,
+                class_id,
+            }
+        };
+
+        let mut filter = Vec::new();
+        write_ptr(&mut filter, 0, 10); // GameObject 10
+        write_ptr(&mut filter, 0, 100); // Mesh 100
+
+        let mut renderer = Vec::new();
+        write_ptr(&mut renderer, 0, 10); // GameObject 10
+        renderer.resize(68, 0); // Renderer prefix
+        renderer.extend_from_slice(&1_u32.to_le_bytes()); // 1 material slot
+        write_ptr(&mut renderer, 0, 200); // Material 200
+
+        let mut mat = Vec::new();
+        write_string(&mut mat, "StaticMat");
+        write_ptr(&mut mat, 0, 0); // Shader
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // Valid keywords
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // Invalid keywords
+        mat.extend_from_slice(&[0; 12]); // Lightmap/instancing/queue
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // String tags
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // Disabled passes
+        mat.extend_from_slice(&1_u32.to_le_bytes()); // 1 texture property
+        write_string(&mut mat, "_BaseMap");
+        write_ptr(&mut mat, 0, 300); // Texture2D 300
+        for v in [1.0_f32, 1.0, 0.0, 0.0] {
+            mat.extend_from_slice(&v.to_le_bytes());
+        }
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // Ints
+        mat.extend_from_slice(&0_u32.to_le_bytes()); // Floats
+        mat.extend_from_slice(&1_u32.to_le_bytes()); // 1 color
+        write_string(&mut mat, "_BaseColor");
+        for v in [0.25_f32, 0.5, 0.75, 1.0] {
+            mat.extend_from_slice(&v.to_le_bytes());
+        }
+
+        let directory = Directory {
+            version: 22,
+            engine: "2022.3.1f1".to_owned(),
+            platform: 19,
+            objects: vec![
+                push(33, 50, &filter),
+                push(23, 51, &renderer),
+                push(21, 200, &mat),
+                push(28, 300, &[0; 16]),
+            ],
+        };
+        let mesh = UnityObjectOrigin {
+            source: SerializedSource::File {
+                path: PathBuf::from("test.assets"),
+                size: blob.len() as u64,
+            },
+            path_id: 100,
+            class_id: 43,
+            offset: 0,
+        };
+        let found = find(directory, 100, 1, &mesh, None, |offset, size| {
+            Ok(blob[offset as usize..(offset + size) as usize].to_vec())
+        })?;
+        assert_eq!(found.len(), 1);
+        let surface = found[0].as_ref().expect("static material");
+        assert_eq!(surface.name, "StaticMat");
+        assert_eq!(surface.color, [0.25, 0.5, 0.75, 1.0]);
+        let tex = surface.texture.as_ref().expect("base texture");
+        assert_eq!(tex.asset.name, "Texture2D-300");
+        Ok(())
+    }
 }
