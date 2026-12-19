@@ -132,6 +132,9 @@ fn description(job: &Job) -> String {
         | Job::BevySpriteBatch { asset, target, .. } => {
             format!("{} → {}", asset.name, name(target))
         }
+        Job::ProduceXce { target, request } => {
+            format!("{} → {}", request.profile.cli_name(), name(target))
+        }
         Job::Hash { assets } => match assets.as_slice() {
             [asset] => asset.name.clone(),
             _ => format!("{} tài nguyên", assets.len()),

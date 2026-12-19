@@ -1,5 +1,14 @@
 # Thay đổi
 
+## 0.18.68
+
+- Nâng giới hạn dựng lưới 3D từ 13.333 lên **200.000 tam giác** (hỗ trợ đầy đủ nhân vật đa lưới 60k–150k tam giác cho cả xem 3D và dựng sprite 4/8/16/32 hướng).
+- Nâng cấp khung xem OpenGL 3D lên **PBR metallic/roughness** (Cook-Torrance GGX), hỗ trợ **normal map**, **texture phát sáng (emissive)** và độ dời **`NORMAL`/`TANGENT`** của morph target.
+- Hỗ trợ nạp tệp phụ glTF (`.bin`, texture) bên trong gói **Quake PAK / Valve VPK**.
+- Hỗ trợ vật liệu cơ bản và `Texture2D` cho **Unity `MeshRenderer` tĩnh** ghép qua `MeshFilter` trong cùng `SerializedFile`.
+- Hỗ trợ metadata hướng ảnh **`KTXorientation`** cho **KTX 1**.
+- Bổ sung cổng gọi **công cụ ngoài XCE CLI** trong **Cài đặt** để tạo nhân vật GLB theo mẫu (`real-female`, `real-male`, `male`, `creature`) và bậc xương (`20`–`256`), rồi tự động nạp vào thư viện SQLite.
+
 ## 0.18.67
 
 - Hỗ trợ nhận diện, quét và trích xuất gói **Godot PCK nhúng trong tệp `.exe`** (kiểm tra trailer `GDPC` cuối tệp và cờ `RELATIVE_BASE`).
