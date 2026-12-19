@@ -1,3 +1,12 @@
+# Kiểm thử sau v0.18.67 (Linux x86_64)
+
+- `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 123 bài kiểm thử đạt (33 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 5 stored_archive).
+- Nâng `MAX_TRIANGLES` trong `src/model/motion.rs` từ 13.333 lên 200.000 tam giác (`loads_high_poly_mesh_up_to_raised_triangle_limit`).
+- Mục 1 (3D & glTF): thêm `NORMAL`/`TANGENT` đỉnh và độ dời morph (`morph_targets_update_vertex_normals_and_tangents`), đọc texture PBR metallic/roughness, normal map và emissive trong `src/model/appearance.rs`, nâng cấp shader Cook-Torrance GGX PBR trong `src/model_view.rs`, và hỗ trợ đọc tệp phụ glTF từ gói PAK/VPK (`gltf_inside_quake_pak_loads_external_buffer_and_pbr_textures`).
+- Mục 2 (Unity): hỗ trợ vật liệu cơ bản và Texture2D cho `MeshRenderer` tĩnh (Class ID 23) ghép qua `MeshFilter` (Class ID 33) cùng `SerializedFile` (`finds_static_mesh_renderer_material_and_texture`).
+- Mục 4 (KTX 1): đọc và áp dụng metadata hướng ảnh `KTXorientation` (`ktx_applies_orientation_metadata`).
+- Mục 5 (Windows x64): chưa chạy CI/nghiệm thu giao diện OpenGL trực tiếp trên Windows; cần đẩy nhánh/PR để kích hoạt workflow `.github/workflows/windows.yml`.
+
 # Kiểm thử v0.18.67 (Linux x86_64)
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 118 bài kiểm thử đạt (thêm `source::pck::tests::opens_embedded_pck_with_relative_base_in_exe`).

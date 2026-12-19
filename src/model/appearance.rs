@@ -23,8 +23,14 @@ pub struct Texture {
 
 pub struct Material {
     pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub normal_scale: f32,
     pub emissive: [f32; 3],
     pub texture: Option<usize>,
+    pub metallic_roughness_texture: Option<usize>,
+    pub normal_texture: Option<usize>,
+    pub emissive_texture: Option<usize>,
     pub alpha_mode: AlphaMode,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
@@ -35,8 +41,14 @@ impl Default for Material {
     fn default() -> Self {
         Self {
             base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 0.85,
+            normal_scale: 1.0,
             emissive: [0.0; 3],
             texture: None,
+            metallic_roughness_texture: None,
+            normal_texture: None,
+            emissive_texture: None,
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: 0.5,
             double_sided: false,
@@ -71,40 +83,58 @@ impl Appearance {
         let mut warnings = Vec::new();
         let mut attempted = HashSet::new();
         let mut budget = PIXEL_BUDGET;
+        let mut load_texture = |texture: Option<gltf::Texture<'_>>| -> Option<usize> {
+            let texture = texture?;
+            let index = texture.index();
+            if attempted.insert(index) {
+                if attempted.len() <= TEXTURE_LIMIT {
+                    match read_texture(asset, &texture, buffers, budget) {
+                        Ok(value) => {
+                            budget -=
+                                u64::from(value.pixels.width()) * u64::from(value.pixels.height());
+                            result.textures.insert(index, value);
+                        }
+                        Err(error) => warnings.push(format!("Texture #{}: {error:#}", index + 1)),
+                    }
+                } else if attempted.len() == TEXTURE_LIMIT + 1 {
+                    warnings.push(format!(
+                        "Chỉ đọc tối đa {TEXTURE_LIMIT} texture cho khung xem"
+                    ));
+                }
+            }
+            result.textures.contains_key(&index).then_some(index)
+        };
         for material in doc
             .materials()
             .filter(|item| item.index().is_some_and(|id| used.contains(&id)))
         {
             let pbr = material.pbr_metallic_roughness();
-            let texture = pbr.base_color_texture().map(|info| info.texture());
-            let texture_id = texture.as_ref().map(gltf::Texture::index);
-            if let Some(texture) = texture {
-                let index = texture.index();
-                if attempted.insert(index) {
-                    if attempted.len() <= TEXTURE_LIMIT {
-                        match read_texture(asset, &texture, buffers, budget) {
-                            Ok(value) => {
-                                budget -= u64::from(value.pixels.width())
-                                    * u64::from(value.pixels.height());
-                                result.textures.insert(index, value);
-                            }
-                            Err(error) => {
-                                warnings.push(format!("Texture #{}: {error:#}", index + 1))
-                            }
-                        }
-                    } else if attempted.len() == TEXTURE_LIMIT + 1 {
-                        warnings.push(format!(
-                            "Chỉ đọc tối đa {TEXTURE_LIMIT} texture cho khung xem"
-                        ));
-                    }
-                }
-            }
+            let texture = load_texture(pbr.base_color_texture().map(|info| info.texture()));
+            let metallic_roughness_texture =
+                load_texture(pbr.metallic_roughness_texture().map(|info| info.texture()));
+            let normal = material.normal_texture();
+            let normal_scale = normal
+                .as_ref()
+                .map_or(1.0, gltf::material::NormalTexture::scale);
+            let normal_texture = load_texture(normal.map(|info| info.texture()));
+            let emissive_texture =
+                load_texture(material.emissive_texture().map(|info| info.texture()));
             result.materials.insert(
                 material.index().unwrap(),
                 Material {
                     base_color: pbr.base_color_factor(),
+                    metallic: pbr.metallic_factor().clamp(0.0, 1.0),
+                    roughness: pbr.roughness_factor().clamp(0.0, 1.0),
+                    normal_scale: if normal_scale.is_finite() {
+                        normal_scale
+                    } else {
+                        1.0
+                    },
                     emissive: material.emissive_factor(),
-                    texture: texture_id.filter(|id| result.textures.contains_key(id)),
+                    texture,
+                    metallic_roughness_texture,
+                    normal_texture,
+                    emissive_texture,
                     alpha_mode: material.alpha_mode(),
                     alpha_cutoff: material.alpha_cutoff().unwrap_or(0.5),
                     double_sided: material.double_sided(),

@@ -4,13 +4,57 @@ use gltf::accessor::{DataType, Dimensions, Iter};
 
 const MAX_TARGETS: usize = 256;
 
-pub(super) fn positions<'a, 'b>(
+pub(super) struct MorphTarget {
+    pub(super) positions: Option<Vec<Vec3>>,
+    pub(super) normals: Option<Vec<Vec3>>,
+    pub(super) tangents: Option<Vec<Vec3>>,
+}
+
+fn read_vec3_delta<'a, 'b>(
+    accessor: Option<gltf::Accessor<'a>>,
+    label: &str,
+    data: impl Fn(gltf::Buffer<'a>) -> Option<&'b [u8]> + Copy,
+    count: usize,
+    remap: &HashMap<usize, usize>,
+    attributes: &mut usize,
+) -> Result<Option<Vec<Vec3>>> {
+    let Some(accessor) = accessor else {
+        return Ok(None);
+    };
+    *attributes = attributes.saturating_add(count);
+    ensure!(
+        *attributes <= MAX_ATTRIBUTES,
+        "Morph target vượt giới hạn dữ liệu xem trước"
+    );
+    ensure!(
+        accessor.count() == count
+            && accessor.dimensions() == Dimensions::Vec3
+            && accessor.data_type() == DataType::F32,
+        "Dữ liệu {label} của morph target không hợp lệ"
+    );
+    let values = Iter::<[f32; 3]>::new(accessor, data)
+        .ok_or_else(|| anyhow!("Thiếu dữ liệu {label} của morph target"))?;
+    let mut deltas = vec![Vec3::ZERO; remap.len()];
+    let mut decoded = 0;
+    for (index, value) in values.enumerate() {
+        let value = Vec3::from_array(value);
+        ensure!(value.is_finite(), "Tọa độ morph target không hợp lệ");
+        if let Some(&vertex) = remap.get(&index) {
+            deltas[vertex] = value;
+            decoded += 1;
+        }
+    }
+    ensure!(decoded == remap.len(), "Thiếu đỉnh của morph target");
+    Ok(Some(deltas))
+}
+
+pub(super) fn targets<'a, 'b>(
     primitive: &gltf::Primitive<'a>,
     data: impl Fn(gltf::Buffer<'a>) -> Option<&'b [u8]> + Copy,
     count: usize,
     remap: &HashMap<usize, usize>,
     attributes: &mut usize,
-) -> Result<Vec<Option<Vec<Vec3>>>> {
+) -> Result<Vec<MorphTarget>> {
     let targets = primitive.morph_targets();
     ensure!(
         targets.len() <= MAX_TARGETS,
@@ -18,34 +62,32 @@ pub(super) fn positions<'a, 'b>(
     );
     targets
         .map(|target| {
-            let Some(accessor) = target.positions() else {
-                return Ok(None);
-            };
-            *attributes = attributes.saturating_add(count);
-            ensure!(
-                *attributes <= MAX_ATTRIBUTES,
-                "Morph target vượt giới hạn dữ liệu xem trước"
-            );
-            ensure!(
-                accessor.count() == count
-                    && accessor.dimensions() == Dimensions::Vec3
-                    && accessor.data_type() == DataType::F32,
-                "Dữ liệu POSITION của morph target không hợp lệ"
-            );
-            let values = Iter::<[f32; 3]>::new(accessor, data)
-                .ok_or_else(|| anyhow!("Thiếu dữ liệu POSITION của morph target"))?;
-            let mut deltas = vec![Vec3::ZERO; remap.len()];
-            let mut decoded = 0;
-            for (index, value) in values.enumerate() {
-                let value = Vec3::from_array(value);
-                ensure!(value.is_finite(), "Tọa độ morph target không hợp lệ");
-                if let Some(&vertex) = remap.get(&index) {
-                    deltas[vertex] = value;
-                    decoded += 1;
-                }
-            }
-            ensure!(decoded == remap.len(), "Thiếu đỉnh của morph target");
-            Ok(Some(deltas))
+            Ok(MorphTarget {
+                positions: read_vec3_delta(
+                    target.positions(),
+                    "POSITION",
+                    data,
+                    count,
+                    remap,
+                    attributes,
+                )?,
+                normals: read_vec3_delta(
+                    target.normals(),
+                    "NORMAL",
+                    data,
+                    count,
+                    remap,
+                    attributes,
+                )?,
+                tangents: read_vec3_delta(
+                    target.tangents(),
+                    "TANGENT",
+                    data,
+                    count,
+                    remap,
+                    attributes,
+                )?,
+            })
         })
         .collect()
 }
@@ -57,7 +99,7 @@ pub(super) fn default_weights(
     let mut defaults: HashMap<usize, Vec<f32>> = HashMap::new();
     for primitive in primitives {
         let node = &nodes[primitive.node];
-        let count = primitive.morph_positions.len();
+        let count = primitive.morph_targets.len();
         if let Some(previous) = defaults.get(&primitive.node) {
             ensure!(
                 previous.len() == count,

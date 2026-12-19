@@ -320,3 +320,120 @@ fn vtf_channel_layouts_preserve_color_and_alpha() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn gltf_inside_quake_pak_loads_external_buffer_and_pbr_textures() -> Result<()> {
+    let png = |rgba: [u8; 4]| -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let img = image::RgbaImage::from_pixel(1, 1, image::Rgba(rgba));
+        img.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )?;
+        Ok(bytes)
+    };
+    let mut bin = Vec::new();
+    for v in [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+        bin.extend_from_slice(&v.to_le_bytes());
+    }
+    let uv_offset = bin.len();
+    for v in [0.0_f32, 0.0, 1.0, 0.0, 0.0, 1.0] {
+        bin.extend_from_slice(&v.to_le_bytes());
+    }
+    let gltf_json = serde_json::json!({
+        "asset": { "version": "2.0" },
+        "scene": 0,
+        "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{
+            "primitives": [{
+                "attributes": { "POSITION": 0, "TEXCOORD_0": 1 },
+                "material": 0
+            }]
+        }],
+        "materials": [{
+            "pbrMetallicRoughness": {
+                "baseColorTexture": { "index": 0 },
+                "metallicFactor": 0.8,
+                "roughnessFactor": 0.35,
+                "metallicRoughnessTexture": { "index": 1 }
+            },
+            "normalTexture": { "index": 2, "scale": 0.75 },
+            "emissiveFactor": [0.5, 0.25, 0.1],
+            "emissiveTexture": { "index": 3 }
+        }],
+        "textures": [
+            { "source": 0 },
+            { "source": 1 },
+            { "source": 2 },
+            { "source": 3 }
+        ],
+        "images": [
+            { "uri": "base.png" },
+            { "uri": "mr.png" },
+            { "uri": "normal.png" },
+            { "uri": "emissive.png" }
+        ],
+        "buffers": [{ "uri": "hero.bin", "byteLength": bin.len() }],
+        "bufferViews": [
+            { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+            { "buffer": 0, "byteOffset": uv_offset, "byteLength": 24 }
+        ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0., 0., 0.], "max": [1., 1., 0.] },
+            { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }
+        ]
+    })
+    .to_string()
+    .into_bytes();
+
+    let entries: Vec<(&str, Vec<u8>)> = vec![
+        ("models/hero.gltf", gltf_json),
+        ("models/hero.bin", bin),
+        ("models/base.png", png([200, 120, 40, 255])?),
+        ("models/mr.png", png([0, 128, 220, 255])?),
+        ("models/normal.png", png([128, 128, 255, 255])?),
+        ("models/emissive.png", png([255, 100, 0, 255])?),
+    ];
+    let mut body = Vec::new();
+    let mut records = Vec::new();
+    for (name, data) in &entries {
+        let offset = 12 + body.len() as u32;
+        body.extend_from_slice(data);
+        records.push((*name, offset, data.len() as u32));
+    }
+    let directory = 12 + body.len() as u32;
+    let mut pak = b"PACK".to_vec();
+    pak.extend(directory.to_le_bytes());
+    pak.extend((records.len() as u32 * 64).to_le_bytes());
+    pak.extend(body);
+    for (name, offset, length) in records {
+        let mut field = [0; 56];
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        pak.extend(field);
+        pak.extend(offset.to_le_bytes());
+        pak.extend(length.to_le_bytes());
+    }
+
+    let temp = tempfile::tempdir()?;
+    let pak_path = temp.path().join("pbr.pak");
+    fs::write(&pak_path, &pak)?;
+    let db = catalog::database(&temp.path().join("library.sqlite3"))?;
+    let (items, _) = scan(&db, &pak_path, false)?;
+    let model_asset = items
+        .iter()
+        .find(|asset| asset.name == "hero.gltf")
+        .expect("hero.gltf in PAK");
+    let preview = game_asset_studio::model::preview(model_asset)?;
+    assert!(preview.notice.is_none(), "notice: {:?}", preview.notice);
+    assert_eq!(preview.appearance.textures.len(), 4);
+    let mat = preview.appearance.material(Some(0));
+    assert!((mat.metallic - 0.8).abs() < 1e-6);
+    assert!((mat.roughness - 0.35).abs() < 1e-6);
+    assert!((mat.normal_scale - 0.75).abs() < 1e-6);
+    assert!(mat.texture.is_some());
+    assert!(mat.metallic_roughness_texture.is_some());
+    assert!(mat.normal_texture.is_some());
+    assert!(mat.emissive_texture.is_some());
+    Ok(())
+}

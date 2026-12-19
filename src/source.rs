@@ -532,6 +532,14 @@ pub(crate) fn pck_dependency(asset: &Asset, relative: &str, limit: u64) -> Resul
     Err(anyhow!("Thiếu tệp phụ res://{name} trong PCK"))
 }
 
+pub(crate) fn stored_archive_dependency(
+    asset: &Asset,
+    relative: &str,
+    limit: u64,
+) -> Result<Vec<u8>> {
+    stored_archive::dependency(asset, relative, limit)
+}
+
 fn scan_unity(
     path: &Path,
     mut asset: Asset,
