@@ -1,3 +1,11 @@
+# Kiểm thử 0.19.0
+
+- Trình sửa dùng Three.js, Chromium headless, Linux x86_64. Kiểm tra WebGL với An 0.3 từ dự án Game-Demo, không đưa model vào kho. Hiển thị 96.748 tam giác, 80 xương, hai clip. Một lượt tự động giới hạn 25 giây hết thời gian chờ tải xuống. Lượt đầy đủ xuất được ZIP bốn clip. Lượt kiểm tra xử lý dữ liệu tạm dừng vẽ nền để thử thêm clip gió.
+- ZIP thử thứ hai đọc lại được hero.glb, manifest.json, README.txt. Giữ tên mixamorig:LeftHand, mixamorig:RightHand, 80 xương, Idle_Rig và Walk_Rig. Có thêm clip chuyển xoay cùng rig, clip phối và clip morph gió. Tệp xuất nạp được trong bản sao trình xem An bằng Babylon.js, thử Đi bộ và quan sát ảnh kết quả.
+- Thử GLB tam giác tự tạo làm phụ kiện và công trình. Đọc lại scene.glb, kiểm tra manifest đặt cờ ở RightHand và vật thể ở [3, 0, 0]. Đã thử gộp đỉnh, 54.128 xuống 54.112 trên lưới xử lý. Không đo khả năng tăng tốc FPS.
+- Ba bài kiểm thử Node đạt, gồm bù xoay tư thế gốc, bỏ qua tên xương trùng và phối quaternion. Chưa thử rig khác thực tế, thiết bị cảm ứng, MSI và trình duyệt mặc định Windows.
+- Rust Linux 1.100.1 · cargo fmt --all -- --check, cargo clippy --workspace --all-targets --locked -- -D warnings và cargo test --workspace --locked đạt. Tổng 127 bài Rust.
+
 # Kiểm thử v0.18.68 (Linux x86_64)
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 cảnh báo) và `cargo test --workspace --locked`: 126 bài kiểm thử đạt (36 unit lib, 14 unit main, 1 godot_resource, 69 pipeline, 1 qoi, 5 stored_archive).

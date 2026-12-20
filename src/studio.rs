@@ -30,6 +30,7 @@ const PANEL: Color32 = Color32::from_rgb(23, 33, 50);
 const OUTLINE: Color32 = Color32::from_rgb(48, 64, 86);
 
 mod audio;
+mod development;
 mod game_picker;
 mod library_restore;
 mod task_queue;
@@ -45,6 +46,7 @@ enum View {
     Favorites,
     Duplicates,
     InstalledGames,
+    Development,
     Group(Group),
     Queue,
     Log,
@@ -59,6 +61,7 @@ impl View {
             Self::Favorites => "Yêu thích",
             Self::Duplicates => "Tệp trùng",
             Self::InstalledGames => "Game đã cài",
+            Self::Development => "Game Development Studio",
             Self::Group(group) => group.label(),
             Self::Queue => "Hàng đợi tác vụ",
             Self::Log => "Nhật ký tác vụ",
@@ -70,7 +73,12 @@ impl View {
     fn library(self) -> bool {
         !matches!(
             self,
-            Self::InstalledGames | Self::Queue | Self::Log | Self::Settings | Self::Formats
+            Self::Development
+                | Self::InstalledGames
+                | Self::Queue
+                | Self::Log
+                | Self::Settings
+                | Self::Formats
         )
     }
 }
@@ -1074,6 +1082,7 @@ impl Studio {
                     self.nav(ui, View::Favorites);
                     self.nav(ui, View::Duplicates);
                     self.nav(ui, View::InstalledGames);
+                    self.nav(ui, View::Development);
                     section(ui, "NHÓM TÀI NGUYÊN");
                     for group in Group::ALL {
                         self.nav(ui, View::Group(group));
@@ -1833,6 +1842,7 @@ impl Studio {
                     self.scan_installed_game(directory, ctx);
                 }
             }
+            View::Development => development::show(ui, &self.db_path, &mut self.message),
             View::Queue => self.queue_view(ctx, ui),
             View::Log => {
                 let mut open = None;

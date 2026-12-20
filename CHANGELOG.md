@@ -1,5 +1,12 @@
 # Thay đổi
 
+## 0.19.0
+
+- Thêm Game Development Studio trong thư viện. Mở và lưu công cụ WebGL 2 dùng ngoại tuyến.
+- Chỉnh tỷ lệ, morph và vật liệu, chuyển xoay theo tên xương, phối clip, thử gió, gắn GLB tĩnh và bố trí cảnh.
+- Gộp đỉnh trùng, giới hạn ảnh, nạp kiểm tra lại GLB trước khi tải và đóng gói ZIP cho Game-Demo.
+
+
 ## 0.18.68
 
 - Nâng giới hạn dựng lưới 3D từ 13.333 lên **200.000 tam giác** (hỗ trợ đầy đủ nhân vật đa lưới 60k–150k tam giác cho cả xem 3D và dựng sprite 4/8/16/32 hướng).

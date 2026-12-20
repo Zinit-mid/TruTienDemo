@@ -6,3 +6,4 @@
 /downloaded_tools/
 *.sqlite3*
 *.log
+/development/node_modules/

@@ -1,5 +1,8 @@
 # Phụ thuộc
 
+Studio 3D ngoại tuyến dùng three 0.180.0 và fflate 0.8.2 (MIT, nhúng thông báo bản quyền trong studio.html). esbuild 0.25.12 chỉ dùng lúc dựng. Khóa phụ thuộc tại development/package-lock.json.
+
+
 | Thành phần | Dùng cho | Giấy phép package |
 |---|---|---|
 | eframe/egui 0.31 | UI native, OpenGL | MIT hoặc Apache-2.0 |

@@ -1,5 +1,8 @@
 # Phạm vi hỗ trợ
 
+Game Development Studio nhận GLB tự chứa, hỗ trợ chỉnh tỷ lệ và vật liệu, chuyển kênh xoay, phối clip, thử gió, gắn vật thể tĩnh và xuất ZIP. Chi tiết trong [hướng dẫn](development/README.md).
+
+
 | Loại | Nhận diện / liệt kê | Xem trước | Xuất |
 |---|---|---|---|
 | Tệp rời, thư mục | Tự tìm vùng dữ liệu Unity trong một hoặc nhiều thư mục cài, tìm thêm gói UnityFS, SerializedFile, PCK và ZIP bên ngoài vùng dữ liệu, lọc theo thư mục nguồn, chọn nhiều tệp, kéo thả, hủy/tạm dừng, lưu tác vụ | Theo định dạng | Nguyên bản hoặc chuyển định dạng ảnh |

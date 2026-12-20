@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; worker-src blob:"
+  />
+  <title>Game Development Studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0c121b;
+      color: #e9eef7;
+      font: 15px/1.5 system-ui;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      height: 100dvh;
+    }
+    header,
+    footer,
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer,
+    aside,
+    nav {
+      background: #141e2b;
+      padding: 14px 18px;
+    }
+    header {
+      border-bottom: 1px solid #344455;
+    }
+    header strong {
+      font-size: 19px;
+      margin-right: auto;
+    }
+    small,
+    footer {
+      color: #acbfd1;
+    }
+    main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 192px 1fr 328px;
+    }
+    nav,
+    aside {
+      overflow: auto;
+    }
+    nav {
+      flex-direction: column;
+      align-items: stretch;
+      flex-wrap: nowrap;
+      border-right: 1px solid #283747;
+      padding: 18px 10px;
+    }
+    nav button {
+      border: 0;
+      text-align: left;
+      background: transparent;
+    }
+    aside {
+      border-left: 1px solid #283747;
+    }
+    button,
+    input,
+    select {
+      color: inherit;
+      font: inherit;
+      max-width: 100%;
+      border-radius: 6px;
+      accent-color: #62dbbb;
+    }
+    button,
+    select,
+    input[type="number"] {
+      background: #202e40;
+      border: 1px solid #394b5e;
+      padding: 8px 11px;
+      cursor: pointer;
+    }
+    button:hover,
+    .active {
+      background: #264847;
+      color: #93f4d6;
+    }
+    .primary {
+      background: #74e6c0;
+      border-color: #74e6c0;
+      color: #092521;
+      font-weight: 650;
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0 0 16px;
+    }
+    h3 {
+      font-size: 15px;
+      color: #80e6cd;
+      margin-top: 22px;
+    }
+    label {
+      display: block;
+      margin: 12px 0;
+    }
+    select,
+    input[type="range"] {
+      display: block;
+      width: 100%;
+      margin-top: 5px;
+    }
+    input[type="color"] {
+      vertical-align: middle;
+      width: 64px;
+    }
+    output {
+      float: right;
+      color: #90e5cc;
+    }
+    #stage {
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 50% 38%, #374e5c, #101a26 75%);
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      padding: 12px;
+    }
+    #empty strong {
+      font-size: 24px;
+    }
+    #tools {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+    }
+    footer {
+      justify-content: space-between;
+      font-size: 14px;
+      padding: 10px 15px;
+    }
+    #status {
+      overflow-wrap: anywhere;
+      max-width: 100%;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    aside button {
+      margin: 3px 0;
+    }
+    #name {
+      color: #8dedcc;
+      overflow-wrap: anywhere;
+    }
+    nav small {
+      letter-spacing: 1.5px;
+      margin: 10px;
+    }
+    #stats {
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 880px) {
+      main {
+        grid-template-columns: 1fr 290px;
+        grid-template-rows: auto 1fr;
+      }
+      nav {
+        grid-column: span 2;
+        flex-direction: row;
+        padding: 5px;
+      }
+      nav button {
+        white-space: nowrap;
+      }
+      nav small {
+        display: none;
+      }
+      header strong {
+        font-size: 16px;
+      }
+      body {
+        font-size: 13px;
+      }
+      header {
+        padding: 6px;
+      }
+    }
+  </style>
+  <header>
+    <strong>Game Development Studio</strong><button id="open">Mở GLB</button
+    ><button id="save" disabled>Xuất GLB</button
+    ><button class="primary" id="pack" disabled>Gói Game-Demo</button>
+  </header>
+  <main>
+    <nav><small>CÔNG CỤ 3D</small></nav>
+    <div id="stage">
+      <canvas></canvas>
+      <div id="empty">
+        <strong>Mở mô hình đầu tiên</strong>
+        <p>Kéo tệp GLB vào đây hoặc chọn từ máy.</p>
+        <button class="primary" id="start">Chọn mô hình</button>
+      </div>
+      <div id="tools" class="row">
+        <button id="fit">Toàn cảnh</button><button id="turn">Xoay</button
+        ><button id="grid">Lưới</button>
+      </div>
+    </div>
+    <aside>
+      <div id="name"></div>
+      <section></section>
+    </aside>
+  </main>
+  <footer>
+    <span id="status">Xử lý trên máy • Không gửi tệp qua mạng</span
+    ><span id="stats"></span>
+  </footer>
+  <script>
+    /*APP*/
+  </script>
+</html>

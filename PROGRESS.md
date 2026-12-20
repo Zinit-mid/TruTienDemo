@@ -1,5 +1,8 @@
 # Tiến độ
 
+0.19.0 · Thêm studio 3D ngoại tuyến. Xem development/README.md. Còn kiểm tra thực tế trên Windows, rig khác hệ trục, va chạm tóc/vải và mã nạp bản đồ trong Game-Demo.
+
+
 - KTX2 hỗ trợ hướng ảnh và kênh R8/RG8.
 
 - Bổ sung KTX2 Zstandard; Basis, ETC và ASTC vẫn chưa hỗ trợ.

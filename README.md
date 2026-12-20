@@ -1,5 +1,8 @@
 # Game Asset Studio
 
+**Mới ở 0.19.0** · Chọn Game Development Studio bên trái để mở trình sửa GLB ngoại tuyến trong trình duyệt. Xem [hướng dẫn và giới hạn](development/README.md).
+
+
 Ứng dụng desktop Rust tiếng Việt để quét, xem trước và xuất tài nguyên game mà bạn có quyền sử dụng. Xử lý tài nguyên offline trên Windows 10/11 x64. Ứng dụng hỗ trợ tệp rời, ZIP, Godot PCK, UnityFS, ảnh 2D, lưới sprite và xem chuyển động glTF/GLB có texture. Xem [phạm vi hỗ trợ](FEATURES.md) trước khi nhập định dạng riêng của engine.
 
 ## Cài trên Windows
